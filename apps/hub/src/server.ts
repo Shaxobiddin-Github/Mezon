@@ -22,6 +22,7 @@ import {
   createSqliteRulesStore,
   SqliteFiscalStore,
   createSqliteTaxSettingsStore,
+  createSqliteLoyaltyStore,
   createSqliteCustomerStore,
   createSqliteHubAuthStore,
   createSqliteOrderStore,
@@ -108,6 +109,7 @@ import {
 import { HubLanService } from './lan-service.js';
 import { registerPaymentRoutes } from './payment-routes.js';
 import { registerDemoRoutes } from './demo-routes.js';
+import { registerLoyaltyRoutes } from './loyalty-routes.js';
 import { HubPaymentService } from './payment-service.js';
 import { HubMarkingService } from './marking-service.js';
 import { registerSyncConflictRoutes } from './sync-conflicts-routes.js';
@@ -696,6 +698,17 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
     );
     registerRulesRoutes(app, authService, rulesService, cartService, () => BigInt(clock.now()));
     registerFiscalRoutes(app, authService, fiscalService);
+    registerLoyaltyRoutes(
+      app,
+      authService,
+      createSqliteLoyaltyStore({
+        connection,
+        getRuntimeContext: () => {
+          const ctx = store.getActiveRuntimeContext();
+          return ctx ? { uow: ctx.uow, organizationId: ctx.config.organizationId } : null;
+        },
+      }),
+    );
     const markingDriver = options.markingDriver ?? new FakeMarkingDriver();
     const paymentDriver = options.paymentDriver ?? new FakePaymentDriver();
     registerDemoRoutes(app, authService, {

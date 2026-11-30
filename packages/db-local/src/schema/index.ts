@@ -231,6 +231,10 @@ export const localHubConfig = localSchemaRegistry.defineTable(
      * Owner-only switch; off by default, so a cashier can never record a fake QR payment.
      */
     demoModeEnabled: sqliteBoolean('demo_mode_enabled').notNull().default(false),
+    /** C25 bonus points: switch, earn share and largest share of a receipt (basis points). */
+    loyaltyEnabled: sqliteBoolean('loyalty_enabled').notNull().default(false),
+    loyaltyEarnBp: sqliteInt('loyalty_earn_bp').notNull().default(100),
+    loyaltyMaxRedeemBp: sqliteInt('loyalty_max_redeem_bp').notNull().default(5000),
   }),
   (self) => [
     uniqueIndex('uidx_local_hub_config_singleton').on(self.singletonGuard),
@@ -3556,5 +3560,43 @@ export const localLanTerminals = localSchemaRegistry.defineTable(
       sql`(${self.status} = 'active' AND ${self.revokedAtMs} IS NULL) OR (${self.status} = 'revoked' AND ${self.revokedAtMs} IS NOT NULL)`,
     ),
     check('chk_local_lan_terminals_name', sql`length(trim(${self.name})) BETWEEN 1 AND 60`),
+  ],
+);
+
+/**
+ * C25 bonus points of customers (`FACT`, synced, pulled by every store of the organization so a
+ * customer's points work in all shops). One point = one so'm, stored in tiyin; `points` is signed:
+ * earn/return-of-spent > 0, redeem/take-back < 0. The balance is the sum.
+ */
+export const loyaltyLedger = localSchemaRegistry.defineTable(
+  {
+    name: 'loyalty_ledger',
+    tableClass: 'FACT',
+    tenantScope: 'store',
+    pullScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    customerId: sqliteUuidV7('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    entryType: text('entry_type').notNull(),
+    points: sqliteMoney('points').notNull(),
+    saleId: sqliteUuidV7('sale_id').references(() => sales.id),
+    returnId: sqliteUuidV7('return_id').references(() => returns.id),
+    createdByUserId: sqliteUuidV7('created_by_user_id')
+      .notNull()
+      .references(() => users.id),
+  }),
+  (self) => [
+    index('idx_loyalty_ledger_org_customer').on(self.organizationId, self.customerId),
+    index('idx_loyalty_ledger_org_sale')
+      .on(self.organizationId, self.saleId)
+      .where(sql`${self.saleId} IS NOT NULL`),
+    check(
+      'chk_loyalty_ledger_entry_type',
+      sql`${self.entryType} IN ('earn', 'redeem', 'void_reverse', 'return_reverse', 'adjust')`,
+    ),
+    check('chk_loyalty_ledger_points_nonzero', sql`${self.points} <> 0`),
   ],
 );

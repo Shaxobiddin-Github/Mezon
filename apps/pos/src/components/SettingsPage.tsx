@@ -5,6 +5,7 @@ import type { HubApiClient } from '../api/hub-client.js';
 import type { TerminalInfo } from '../bridge.js';
 import { ConnectionsModal } from './ConnectionsPanels.js';
 import { IntegrationsPanel } from './IntegrationsPanel.js';
+import { LoyaltySettingsPanel } from './LoyaltySettingsPanel.js';
 import { SyncConflictsModal } from './SyncConflictsModal.js';
 import { Icon } from './Icon.js';
 
@@ -18,7 +19,9 @@ export function SettingsPage(props: {
   readonly onCatalogLoaded?: () => void;
 }) {
   const { api, role, terminalInfo, onError, onIntegrationsChanged, onCatalogLoaded } = props;
-  const [tab, setTab] = useState<'connections' | 'integrations' | 'sync'>('connections');
+  const [tab, setTab] = useState<'connections' | 'integrations' | 'sync' | 'loyalty'>(
+    'connections',
+  );
   return (
     <section className="pos-page" data-testid="settings-page">
       <header className="pos-page-header">
@@ -60,6 +63,17 @@ export function SettingsPage(props: {
             <Icon name="refresh" />
             {t('settings.tabSync')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'loyalty'}
+            className={tab === 'loyalty' ? 'pos-segmented-active' : ''}
+            data-testid="settings-tab-loyalty"
+            onClick={() => setTab('loyalty')}
+          >
+            <Icon name="star" />
+            {t('loyalty.settings.tab')}
+          </button>
         </div>
       </header>
       <div className="pos-page-host">
@@ -79,6 +93,8 @@ export function SettingsPage(props: {
             {...(onIntegrationsChanged ? { onChanged: onIntegrationsChanged } : {})}
             {...(onCatalogLoaded ? { onCatalogLoaded } : {})}
           />
+        ) : tab === 'loyalty' ? (
+          <LoyaltySettingsPanel api={api} isOwner={role === 'owner'} />
         ) : (
           <SyncConflictsModal api={api} onClose={() => undefined} onError={onError} />
         )}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { applyReturnLoyaltySync, reverseSaleLoyaltyOnVoidSync } from './loyalty-repo.js';
 import { appendAuditInTxSync } from './audit-log.js';
 import { releaseSaleMarksInTxSync } from './marking-repo.js';
 import {
@@ -902,6 +903,14 @@ export class SqliteReturnStore {
         schemaVersion: 1,
       });
 
+      // C25: a voided receipt moves no bonus points
+      reverseSaleLoyaltyOnVoidSync(session, {
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        saleId: saleRow.id,
+        actorUserId: validActorId,
+      });
+
       // 6) Restore inventory cleanly (V5 skips non-tracked lines automatically)
       for (const line of lineRows) {
         const lineLegs = legsBySaleLineId.get(line.id) ?? [];
@@ -1188,6 +1197,8 @@ export class SqliteReturnStore {
       let totalRefundTiyin = 0n;
       let totalNetTiyin = 0n;
       let totalVatTiyin = 0n;
+      // C25: the returned share of the order discount (its bonus part goes back as points)
+      let returnedOrderDiscountTiyin = 0n;
 
       for (let i = 0; i < validItems.length; i += 1) {
         const item = validItems[i];
@@ -1245,6 +1256,12 @@ export class SqliteReturnStore {
         totalRefundTiyin += moneyToTiyin(amounts.refundAmount);
         totalNetTiyin += moneyToTiyin(amounts.netExVat);
         totalVatTiyin += moneyToTiyin(amounts.vatTotal);
+        const soldMilli = quantityToMilli(origLine.qty);
+        if (soldMilli > 0n) {
+          returnedOrderDiscountTiyin +=
+            (moneyToTiyin(origLine.allocatedOrderDiscount) * quantityToMilli(amounts.qty)) /
+            soldMilli;
+        }
 
         plannedLines.push({
           sortOrder: i,
@@ -1380,6 +1397,19 @@ export class SqliteReturnStore {
         schemaVersion: 1,
       });
       const returnId = returnWrite.entityId;
+
+      // C25: bonus points follow the return (earned share taken back, spent share given back)
+      applyReturnLoyaltySync(session, {
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        saleId: saleRow.id,
+        returnId,
+        actorUserId: validActorId,
+        saleTotalFinalTiyin: moneyToTiyin(saleRow.totalFinal),
+        saleOrderDiscountTiyin: moneyToTiyin(saleRow.orderDiscountAmount),
+        refundTiyin: totalRefundTiyin,
+        returnedOrderDiscountTiyin,
+      });
 
       const insertedLines: (typeof returnLines.$inferSelect)[] = [];
       for (const planned of plannedLines) {

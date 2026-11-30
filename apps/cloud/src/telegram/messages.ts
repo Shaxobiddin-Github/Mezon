@@ -48,6 +48,8 @@ export interface CustomerCardFigures {
   readonly customerName: string;
   readonly balanceTiyin: bigint;
   readonly overdueTiyin: bigint;
+  /** C25 bonus points (tiyin). */
+  readonly pointsTiyin?: bigint;
   readonly recentDebts: readonly {
     readonly receiptCode: string | null;
     readonly amountTiyin: bigint;
@@ -61,6 +63,9 @@ export function formatCustomerCard(c: CustomerCardFigures, locale: Locale, tz: s
   const lines = [
     t('telegram.debts.head', { shop: clip(c.shopName), name: clip(c.customerName) }, locale),
   ];
+  if (c.pointsTiyin !== undefined && c.pointsTiyin > 0n) {
+    lines.push(t('telegram.debts.points', { amount: som(c.pointsTiyin, locale) }, locale));
+  }
   if (c.balanceTiyin <= 0n) {
     lines.push(t('telegram.debts.none', undefined, locale));
     return lines.join('\n');

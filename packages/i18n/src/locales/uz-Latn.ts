@@ -588,6 +588,25 @@ export const UZ_LATN_MESSAGES = {
   'telegram.shop.none': 'Bu doʻkonda onlayn buyurtma hali yoqilmagan.',
   'telegram.lang.choose': 'Tilni tanlang:',
   'telegram.lang.done': 'Til oʻzgartirildi.',
+  'payment.bonus.balance': 'Bonus ballar:',
+  'payment.bonus.use': 'Bonus bilan toʻlash (soʻm)',
+  'payment.bonus.max': '{amount} ishlatish',
+  'payment.bonus.none': 'Ishlatmaslik',
+  'payment.bonus.nothing': 'Bu chekda ball ishlatib boʻlmaydi.',
+  'error.LOYALTY_DISABLED': 'Bu doʻkonda bonus ballar oʻchirilgan.',
+  'error.LOYALTY_NOT_ENOUGH':
+    'Mijozda yetarli bonus ball yoʻq yoki chekning ruxsat etilgan qismidan oshdi.',
+  'loyalty.settings.tab': 'Bonus ballar',
+  'loyalty.settings.title': 'Bonus ballar',
+  'loyalty.settings.hint':
+    'Mijoz har bir xariddan toʻlagan pulining bir qismini ball qilib oladi (1 ball = 1 soʻm) va keyingi xaridda ular bilan toʻlaydi. Ballar hamma doʻkonlaringizda ishlaydi.',
+  'loyalty.settings.enabled': 'Bonus ballar yoqilgan',
+  'loyalty.settings.earn': 'Har xariddan qaytadigan qism, %',
+  'loyalty.settings.maxRedeem': 'Chekning ball bilan toʻlanadigan eng koʻp qismi, %',
+  'loyalty.settings.bad': 'Foizni toʻgʻri yozing: qaytadigan qism 0–20 %, toʻlov qismi 0–100 %.',
+  'loyalty.settings.saved': 'Saqlandi.',
+  'loyalty.settings.ownerOnly': 'Bu qoidalarni faqat egasi oʻzgartiradi.',
+  'telegram.debts.points': 'Bonus ballaringiz: {amount}',
   'error.CART_EMPTY': 'Savat boʻsh.',
 
   // T3.1 Catalog management (MXIK, qadoq kodi, QQS)

@@ -211,6 +211,7 @@ describe('@mezon/db-local - Schema foundation, registry, pragmas, and bigint saf
       ['local_lan_identity', 'LOCAL'],
       ['local_lan_pairing_codes', 'LOCAL'],
       ['local_lan_terminals', 'LOCAL'],
+      ['loyalty_ledger', 'FACT'],
     ]);
     expect(() =>
       validateSqliteSchemaRegistry(
@@ -452,7 +453,7 @@ describe('@mezon/db-local - Schema foundation, registry, pragmas, and bigint saf
       const migCountRow = conn.sqlite
         .prepare('SELECT COUNT(*) as cnt FROM __drizzle_migrations')
         .get() as { cnt: bigint };
-      expect(migCountRow.cnt).toBe(29n);
+      expect(migCountRow.cnt).toBe(30n);
     } finally {
       conn.close();
     }

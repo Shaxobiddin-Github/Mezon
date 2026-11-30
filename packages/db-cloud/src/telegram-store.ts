@@ -62,6 +62,8 @@ export interface TelegramCustomerCard {
   readonly customerName: string;
   readonly balanceTiyin: bigint;
   readonly overdueTiyin: bigint;
+  /** C25: bonus points (tiyin; 1 point = 1 so'm). */
+  readonly pointsTiyin: bigint;
   /** Latest credit sales (newest first, at most 5): receipt code, amount, when, due date. */
   readonly recentDebts: readonly {
     readonly receiptCode: string | null;
@@ -522,8 +524,14 @@ export class CloudTelegramStore {
               LIMIT 5`,
             [org, link.customer_id],
           );
+          const pts = await client.query<{ total: string }>(
+            `SELECT COALESCE(SUM(points), 0)::text AS total FROM loyalty_ledger
+              WHERE organization_id = $1 AND customer_id = $2::uuid`,
+            [org, link.customer_id],
+          );
           const d = debts.get(link.customer_id);
           out.push({
+            pointsTiyin: BigInt(pts.rows[0]?.total ?? '0'),
             organizationId: org,
             shopName: name.rows[0]?.name ?? 'Guzar',
             customerName: link.full_name,

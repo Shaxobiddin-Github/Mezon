@@ -310,6 +310,10 @@ export interface StoredHubCartConfigRow {
   readonly cashierMaxDiscountAmount: Money;
   readonly quickSaleDefaultMxik: string | null;
   readonly quickSaleDefaultVatRateBp: number | null;
+  /** C25 bonus points settings. */
+  readonly loyaltyEnabled: boolean;
+  readonly loyaltyEarnBp: number;
+  readonly loyaltyMaxRedeemBp: number;
 }
 
 export function toDiscountSettings(row: StoredHubCartConfigRow): StoredCartDiscountSettings {
@@ -378,6 +382,9 @@ export function readHubConfigRowInDbSync(
       cashierMaxDiscountAmount: localHubConfig.cashierMaxDiscountAmount,
       quickSaleDefaultMxik: localHubConfig.quickSaleDefaultMxik,
       quickSaleDefaultVatRateBp: localHubConfig.quickSaleDefaultVatRateBp,
+      loyaltyEnabled: localHubConfig.loyaltyEnabled,
+      loyaltyEarnBp: localHubConfig.loyaltyEarnBp,
+      loyaltyMaxRedeemBp: localHubConfig.loyaltyMaxRedeemBp,
     })
     .from(localHubConfig)
     .where(eq(localHubConfig.organizationId, organizationId))
@@ -557,8 +564,12 @@ export function evaluateCartRowInDbSync(params: {
     readonly approvedByUserId: UuidV7 | null;
     readonly approvedAmount: Money | null;
   };
+  /** C25: bonus points to spend on this receipt (completeSale only). */
+  readonly bonusRedeem?: Money;
 }): {
   readonly detail: StoredCartDetailRecord;
+  /** C25: the part of the order discount paid with points. */
+  readonly bonusDiscount: Money;
   readonly hubConfig: StoredHubCartConfigRow;
   readonly lineRows: readonly (typeof localCartLines.$inferSelect)[];
   readonly productsById: Map<UuidV7, typeof products.$inferSelect>;
@@ -619,6 +630,7 @@ export function evaluateCartRowInDbSync(params: {
     policy: settings.cashierDiscountLimit,
     overrideApprovedByUserId: discInput.approvedByUserId,
     overrideApprovedAmount: discInput.approvedAmount,
+    ...(params.bonusRedeem !== undefined ? { bonusRedeem: params.bonusRedeem } : {}),
   });
 
   let priceWarningsCount = 0;
@@ -698,6 +710,7 @@ export function evaluateCartRowInDbSync(params: {
 
   return {
     detail,
+    bonusDiscount: evaluation.bonusDiscount,
     hubConfig,
     lineRows,
     productsById,
@@ -1898,6 +1911,7 @@ export class SqliteCartStore {
         subtotalAfterPromo: detail.subtotalAfterPromo,
         requestedOrderDiscount: detail.requestedOrderDiscount,
         effectiveOrderDiscount: detail.effectiveOrderDiscount,
+        bonusDiscount: moneyFromTiyin(0n),
         totalFinal: detail.totalFinal,
         totalNetExVat: detail.totalNetExVat,
         totalVat: detail.totalVat,

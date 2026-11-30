@@ -204,6 +204,13 @@
       "when": 1795765460582,
       "tag": "0028_product_images",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1795770148196,
+      "tag": "0029_loyalty",
+      "breakpoints": true
     }
   ]
 }

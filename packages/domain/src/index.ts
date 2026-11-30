@@ -511,3 +511,14 @@ export {
   markedUnitsFromQtyMilli,
   parseMarkingCode,
 } from './marking.js';
+
+export {
+  LOYALTY_ENTRY_TYPES,
+  type LoyaltyEntryType,
+  type LoyaltySettings,
+  DEFAULT_LOYALTY_SETTINGS,
+  validateLoyaltySettings,
+  computeEarnedPoints,
+  maxRedeemablePoints,
+  computeReturnPointReversal,
+} from './loyalty.js';
