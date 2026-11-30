@@ -61,6 +61,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      # C24: the bot opens <PUBLIC_BASE_URL>/s/<slug> as a Telegram Mini App (https origin)
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://${CLOUD_DOMAIN}}
     depends_on:
       postgres:
         condition: service_healthy
