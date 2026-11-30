@@ -1,0 +1,26 @@
+# C26 cloud kassa for ONE shop (copy the service for each shop with its own name, volume, domain
+# and key). Runs next to the cloud stack on the same private network:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml -f docker-compose.kassa.yml up -d --build kassa-1
+#
+# In the Cloudflare dashboard add a public hostname KASSA1_DOMAIN -> http://kassa-1:47821.
+# Nothing is published on the host.
+services:
+  kassa-1:
+    build:
+      context: ..
+      dockerfile: deploy/kassa.Dockerfile
+      target: kassa
+    container_name: mezon-kassa-1
+    restart: unless-stopped
+    environment:
+      HUB_PUBLIC_ORIGIN: https://${KASSA1_DOMAIN:?KASSA1_DOMAIN is required}
+      # base64 of 32 random bytes (openssl rand -base64 32); lives only in deploy/.env
+      HUB_DATA_KEY: ${KASSA1_DATA_KEY:?KASSA1_DATA_KEY is required}
+    volumes:
+      - mezon_kassa1_data:/data
+    networks:
+      - mezon_internal
+
+volumes:
+  mezon_kassa1_data:

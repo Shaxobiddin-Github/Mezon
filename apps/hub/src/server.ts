@@ -164,6 +164,12 @@ export interface CreateHubServerOptions {
    * terminals exist. Left unset (tests), the listener starts only through `listenLan`.
    */
   readonly lanPort?: number;
+  /**
+   * C26 cloud kassa: the public https origin (e.g. https://non.guzar.uz) when the hub runs on a
+   * server behind a TLS proxy. The terminal listener then speaks plain HTTP, starts with the hub,
+   * and pairing is bound to this origin.
+   */
+  readonly lanPublicOrigin?: string;
   /** T3.7 marking operator port; default: the Fake (no real operator until T3.0). */
   readonly markingDriver?: MarkingDriver;
   /** T3.6 QR payment provider port; default: the Fake (no real provider until T3.0). */
@@ -644,6 +650,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       nowMs: () => clock.now(),
       nextId: () => idGen.nextId(),
       terminalLimit: () => licenceService.lanTerminalLimit(),
+      publicOrigin: options.lanPublicOrigin ?? null,
     });
     lanServiceRef = lanService;
     let lanListener: LanListener | null = null;
@@ -874,7 +881,10 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
         pullWorker.start();
         fiscalWorker.start();
         licenceService.start();
-        if (lanPort !== undefined && lanService.hasActiveTerminals()) {
+        if (
+          lanPort !== undefined &&
+          (options.lanPublicOrigin !== undefined || lanService.hasActiveTerminals())
+        ) {
           // Paired terminals must reach the hub after a restart; a busy port must not stop the hub.
           await startLan({ port: lanPort }).catch((err: unknown) => {
             logger.error(

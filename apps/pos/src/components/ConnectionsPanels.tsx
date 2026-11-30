@@ -22,6 +22,12 @@ function Fingerprint({ value, testId }: { readonly value: string; readonly testI
  * v1: a fresh install joins an existing shop as a second cash register (LAN terminal).
  * Shown on the first-setup screen; the desktop main process does the pinned TLS pairing.
  */
+/** C26: what the owner types ("non.guzar.uz", "https://Non.Guzar.uz/") → "https://non.guzar.uz". */
+export function cloudOrigin(raw: string): string {
+  const s = raw.trim().toLowerCase().replace(/\/+$/, '');
+  return s.startsWith('https://') ? s : `https://${s.replace(/^http:\/\//, '')}`;
+}
+
 export function TerminalPairForm({ onCancel }: { readonly onCancel?: () => void }) {
   const bridge = window.mezonBridge;
   const [host, setHost] = useState('');
@@ -31,6 +37,9 @@ export function TerminalPairForm({ onCancel }: { readonly onCancel?: () => void 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paired, setPaired] = useState<string | null>(null);
+  // C26: the phone can also join a cloud kassa over the internet (no shop computer).
+  const canCloud = bridge?.thinClient === true;
+  const [cloud, setCloud] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -39,8 +48,8 @@ export function TerminalPairForm({ onCancel }: { readonly onCancel?: () => void 
     setError(null);
     try {
       const res = await bridge.pairAsTerminal({
-        host: host.trim(),
-        port: Number(port),
+        host: cloud ? cloudOrigin(host) : host.trim(),
+        port: cloud ? 443 : Number(port),
         code: code.trim(),
         terminalName: name.trim(),
       });
@@ -75,37 +84,65 @@ export function TerminalPairForm({ onCancel }: { readonly onCancel?: () => void 
   return (
     <div className="pos-auth-container" data-testid="terminal-pair-form">
       <h2>{t('terminal.pair.title')}</h2>
-      <p>{t('terminal.pair.hint')}</p>
+      <p>{cloud ? t('terminal.cloud.hint') : t('terminal.pair.hint')}</p>
+      {canCloud && (
+        <div className="pos-segmented" role="tablist" data-testid="terminal-mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!cloud}
+            className={!cloud ? 'pos-segmented-active' : ''}
+            data-testid="terminal-mode-lan"
+            onClick={() => setCloud(false)}
+          >
+            {t('terminal.cloud.lan')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={cloud}
+            className={cloud ? 'pos-segmented-active' : ''}
+            data-testid="terminal-mode-cloud"
+            onClick={() => setCloud(true)}
+          >
+            {t('terminal.cloud.cloud')}
+          </button>
+        </div>
+      )}
       <form onSubmit={(e) => void submit(e)}>
         <div className="pos-form-group">
           <label className="pos-form-label" htmlFor="terminal-host">
-            {t('terminal.pair.host')}
+            {cloud ? t('terminal.cloud.address') : t('terminal.pair.host')}
           </label>
           <input
             id="terminal-host"
             className="pos-input"
             data-testid="terminal-host-input"
-            placeholder="192.168.1.10"
+            placeholder={cloud ? 'non.guzar.uz' : '192.168.1.10'}
+            inputMode={cloud ? 'url' : undefined}
+            autoCapitalize="none"
             value={host}
             onChange={(e) => setHost(e.target.value)}
             required
             autoFocus
           />
         </div>
-        <div className="pos-form-group">
-          <label className="pos-form-label" htmlFor="terminal-port">
-            {t('terminal.pair.port')}
-          </label>
-          <input
-            id="terminal-port"
-            className="pos-input"
-            data-testid="terminal-port-input"
-            inputMode="numeric"
-            value={port}
-            onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, ''))}
-            required
-          />
-        </div>
+        {!cloud && (
+          <div className="pos-form-group">
+            <label className="pos-form-label" htmlFor="terminal-port">
+              {t('terminal.pair.port')}
+            </label>
+            <input
+              id="terminal-port"
+              className="pos-input"
+              data-testid="terminal-port-input"
+              inputMode="numeric"
+              value={port}
+              onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, ''))}
+              required
+            />
+          </div>
+        )}
         <div className="pos-form-group">
           <label className="pos-form-label" htmlFor="terminal-code">
             {t('terminal.pair.code')}

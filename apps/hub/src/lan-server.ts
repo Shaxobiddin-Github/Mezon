@@ -69,12 +69,21 @@ export async function startLanListener(o: {
   readonly proxySecret: string;
   readonly bodyLimit?: number;
 }): Promise<LanListener> {
-  const tls = await o.lanService.tlsMaterial();
-  const lan = Fastify({
-    https: { key: tls.keyPem, cert: tls.certPem, minVersion: 'TLSv1.2' },
-    logger: false,
-    bodyLimit: o.bodyLimit ?? 2 * 1024 * 1024,
-  });
+  const bodyLimit = o.bodyLimit ?? 2 * 1024 * 1024;
+  // C26 cloud kassa: TLS is terminated by the proxy in front (Cloudflare / Caddy); the listener
+  // speaks plain HTTP on the private network and the pairing is bound to the public origin.
+  // Both server kinds expose the same routing API; one type keeps the hooks below simple.
+  const lan: FastifyInstance = o.lanService.behindProxy
+    ? Fastify({ logger: false, bodyLimit, trustProxy: true })
+    : await (async () => {
+        const tls = await o.lanService.tlsMaterial();
+        return Fastify({
+          https: { key: tls.keyPem, cert: tls.certPem, minVersion: 'TLSv1.2' },
+          logger: false,
+          bodyLimit,
+        });
+      })();
+  const channelId = o.lanService.behindProxy ? await o.lanService.channelId() : null;
   lan.removeAllContentTypeParsers();
   lan.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => {
     done(null, body);
@@ -97,9 +106,9 @@ export async function startLanListener(o: {
     }
   });
 
-  lan.get('/lan/hello', () => ({
+  lan.get('/lan/hello', async () => ({
     service: 'mezon-hub-lan',
-    fingerprint256: tls.fingerprint256,
+    fingerprint256: channelId ?? (await o.lanService.channelId()),
   }));
 
   lan.post('/lan/pair', async (request, reply) => {
@@ -155,7 +164,8 @@ export async function startLanListener(o: {
   await lan.listen({ host: o.host, port: o.port });
   const address = lan.server.address();
   const port = typeof address === 'object' && address !== null ? address.port : o.port;
-  return { port, fingerprint256: tls.fingerprint256, close: () => lan.close() };
+  const fingerprint256 = channelId ?? (await o.lanService.channelId());
+  return { port, fingerprint256, close: () => lan.close() };
 }
 
 const IdParams = z.strictObject({ id: z.string() });

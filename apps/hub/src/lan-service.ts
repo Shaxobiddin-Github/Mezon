@@ -95,8 +95,26 @@ export class HubLanService {
         readonly maxTerminals: number | null;
         readonly state: string;
       }>;
+      /**
+       * C26 cloud kassa: the public https origin when the hub runs on a server behind a TLS
+       * proxy. Pairing proofs are then bound to `origin:<origin>` (the phone checks the origin's
+       * real certificate) instead of the hub's self-signed certificate fingerprint.
+       */
+      readonly publicOrigin?: string | null;
     },
   ) {}
+
+  /** What pairing proofs are bound to: the public origin (cloud) or the TLS fingerprint (LAN). */
+  async channelId(): Promise<string> {
+    const origin = this.o.publicOrigin ?? null;
+    if (origin !== null) return `origin:${origin}`;
+    return (await this.tlsMaterial()).fingerprint256;
+  }
+
+  /** True when the hub runs as a cloud kassa (plain HTTP behind a TLS proxy). */
+  get behindProxy(): boolean {
+    return (this.o.publicOrigin ?? null) !== null;
+  }
 
   private async maxTerminals(): Promise<number | null> {
     return this.o.terminalLimit ? (await this.o.terminalLimit()).maxTerminals : null;
@@ -157,9 +175,8 @@ export class HubLanService {
   }
 
   async status(): Promise<{ readonly fingerprint256: string; readonly activeTerminals: number }> {
-    const m = await this.tlsMaterial();
     return {
-      fingerprint256: m.fingerprint256,
+      fingerprint256: await this.channelId(),
       activeTerminals: listLanTerminalsSync(this.sqlite, this.org()).filter(
         (t) => t.status === 'active',
       ).length,
@@ -179,7 +196,7 @@ export class HubLanService {
       if (active >= max) throw this.planLimit(max);
     }
     const org = this.org();
-    const { fingerprint256 } = await this.tlsMaterial();
+    const fingerprint256 = await this.channelId();
     const bytes = randomBytes(10);
     const raw = Array.from(bytes, (b) => CODE_ALPHABET[b & 31]).join('');
     const nowMs = this.o.nowMs();
@@ -210,7 +227,7 @@ export class HubLanService {
     readonly hubProof: string;
   }> {
     const org = this.org();
-    const { fingerprint256 } = await this.tlsMaterial();
+    const fingerprint256 = await this.channelId();
     // Read before the transaction (async); the count itself is checked inside it.
     const max = await this.maxTerminals();
     const nowMs = this.o.nowMs();
