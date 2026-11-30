@@ -2049,3 +2049,41 @@ export const fiscalDocs = cloudSchemaRegistry.defineTable(
     ),
   ],
 );
+
+/**
+ * C25 bonus points of customers (`FACT`, synced, pulled by every store of the organization so a
+ * customer's points work in all shops). One point = one so'm, stored in tiyin; `points` is signed:
+ * earn/return-of-spent > 0, redeem/take-back < 0. The balance is the sum.
+ */
+export const loyaltyLedger = cloudSchemaRegistry.defineTable(
+  {
+    name: 'loyalty_ledger',
+    tableClass: 'FACT',
+    tenantScope: 'store',
+    pullScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    customerId: pgUuidV7('customer_id')
+      .notNull()
+      .references(() => customers.id),
+    entryType: text('entry_type').notNull(),
+    points: pgMoney('points').notNull(),
+    saleId: pgUuidV7('sale_id').references(() => sales.id),
+    returnId: pgUuidV7('return_id').references(() => returns.id),
+    createdByUserId: pgUuidV7('created_by_user_id')
+      .notNull()
+      .references(() => users.id),
+  }),
+  (self) => [
+    index('idx_loyalty_ledger_org_customer').on(self.organizationId, self.customerId),
+    index('idx_loyalty_ledger_org_sale')
+      .on(self.organizationId, self.saleId)
+      .where(sql`${self.saleId} IS NOT NULL`),
+    check(
+      'chk_loyalty_ledger_entry_type',
+      sql`${self.entryType} IN ('earn', 'redeem', 'void_reverse', 'return_reverse', 'adjust')`,
+    ),
+    check('chk_loyalty_ledger_points_nonzero', sql`${self.points} <> 0`),
+  ],
+);

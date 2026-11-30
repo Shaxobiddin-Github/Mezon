@@ -104,6 +104,10 @@ import {
   ListPriceTiersResponseSchema,
   type ReplacePriceTiersRequestDto,
   type FavoriteProductsResponseDto,
+  type CustomerLoyaltyResponseDto,
+  CustomerLoyaltyResponseSchema,
+  type LoyaltySettingsDto,
+  LoyaltySettingsSchema,
   type DashboardResponseDto,
   DashboardResponseSchema,
   type ReceiptPreviewResponseDto,
@@ -480,6 +484,33 @@ export class HubApiClient {
         favoritesOnly: query.favoritesOnly === true ? 'true' : undefined,
       },
       responseSchema: ListProductsResponseSchema,
+    });
+  }
+
+  // --- C25 bonus points ---
+
+  async getCustomerLoyalty(customerId: string): Promise<CustomerLoyaltyResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: `/customers/${encodeURIComponent(customerId)}/loyalty`,
+      responseSchema: CustomerLoyaltyResponseSchema,
+    });
+  }
+
+  async getLoyaltySettings(): Promise<LoyaltySettingsDto> {
+    return this.request({
+      method: 'GET',
+      path: '/settings/loyalty',
+      responseSchema: LoyaltySettingsSchema,
+    });
+  }
+
+  async setLoyaltySettings(input: LoyaltySettingsDto): Promise<LoyaltySettingsDto> {
+    return this.request({
+      method: 'PUT',
+      path: '/settings/loyalty',
+      body: input,
+      responseSchema: LoyaltySettingsSchema,
     });
   }
 

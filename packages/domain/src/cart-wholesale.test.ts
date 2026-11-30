@@ -118,3 +118,44 @@ describe('C20 wholesale tiers', () => {
     expect(moneyToTiyin(r.totalFinal)).toBe(2_250_000n);
   });
 });
+
+describe('C25 bonus redeem in the cart', () => {
+  it('is an order discount after the manual one, capped, and outside the cashier limit', () => {
+    const strict: CashierDiscountPolicy = {
+      percentUnlimited: false,
+      maxPercentBp: 0n,
+      amountUnlimited: false,
+      maxAmount: ZERO_MONEY,
+    };
+    const r = evaluateCart({
+      storeId: null,
+      nowMs: T0,
+      lines: [line(1, 3_000n, 1_000_000n), line(2, 1_000n, 500_000n, OTHER)],
+      promotions: [],
+      manualDiscount: { mode: 'none', percentBp: 0n, amount: ZERO_MONEY },
+      policy: strict,
+      overrideApprovedByUserId: null,
+      overrideApprovedAmount: null,
+      bonusRedeem: moneyFromTiyin(700_000n),
+    });
+    expect(moneyToTiyin(r.totalFinal)).toBe(3_500_000n - 700_000n);
+    expect(moneyToTiyin(r.bonusDiscount)).toBe(700_000n);
+    expect(r.discountOverrideRequired).toBe(false); // points are not a cashier discount
+    const allocated = r.lines.reduce((s, l) => s + moneyToTiyin(l.allocatedOrderDiscount), 0n);
+    expect(allocated).toBe(700_000n);
+
+    const over = evaluateCart({
+      storeId: null,
+      nowMs: T0,
+      lines: [line(1, 1_000n, 1_000_000n)],
+      promotions: [],
+      manualDiscount: { mode: 'amount', percentBp: 0n, amount: moneyFromTiyin(400_000n) },
+      policy: POLICY,
+      overrideApprovedByUserId: null,
+      overrideApprovedAmount: null,
+      bonusRedeem: moneyFromTiyin(5_000_000n),
+    });
+    expect(moneyToTiyin(over.bonusDiscount)).toBe(600_000n); // only what is left to pay
+    expect(moneyToTiyin(over.totalFinal)).toBe(0n);
+  });
+});

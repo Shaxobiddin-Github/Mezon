@@ -390,6 +390,10 @@ export {
   type CreateDebtAdjustmentRequestDto,
   CustomerLedgerMutationResponseSchema,
   type CustomerLedgerMutationResponseDto,
+  LoyaltySettingsSchema,
+  type LoyaltySettingsDto,
+  CustomerLoyaltyResponseSchema,
+  type CustomerLoyaltyResponseDto,
 } from './customer.js';
 
 export {

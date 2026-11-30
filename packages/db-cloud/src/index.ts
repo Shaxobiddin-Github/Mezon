@@ -66,6 +66,7 @@ export {
   productVariants,
   productBarcodes,
   productPriceTiers,
+  loyaltyLedger,
   productImages,
   priceChanges,
   batches,

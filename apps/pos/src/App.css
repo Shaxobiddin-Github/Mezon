@@ -3622,3 +3622,30 @@ html.pos-camera-live .pos-live * {
 .pos-dash-actions .pos-btn {
   justify-content: center;
 }
+
+/* ---------- C25: bonus points in the payment dialog ---------- */
+.pos-bonus-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.pos-bonus-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos-bonus-head svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+.pos-bonus-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}

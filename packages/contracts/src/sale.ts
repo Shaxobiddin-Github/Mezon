@@ -91,6 +91,8 @@ export const CompleteSaleRequestSchema = z
     payments: z
       .array(SalePaymentInputSchema)
       .max(64, 'At most 64 payment lines may be attached to one sale'),
+    /** C25: bonus points spent on this receipt (tiyin; 1 point = 1 so'm). Needs `customerId`. */
+    bonusRedeem: BoundedMoneyStringSchema.optional(),
   })
   .superRefine((val, ctx) => {
     let cashCount = 0;

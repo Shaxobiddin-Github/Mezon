@@ -54,6 +54,7 @@ import {
   recordSaleDebtInTxSync,
 } from './customer-repo.js';
 import { advanceReceiptSeqSync } from './device-state.js';
+import { assertBonusRedeemAllowedSync, recordSaleLoyaltySync } from './loyalty-repo.js';
 import {
   batches,
   cashMoves,
@@ -121,6 +122,8 @@ export interface CompleteSaleInput {
   readonly dueDays?: number | null;
   readonly creditOverrideApprovedByUserId?: UuidV7 | null;
   readonly payments: readonly SalePaymentInput[];
+  /** C25: bonus points spent on this receipt (an order discount; needs a customer). */
+  readonly bonusRedeem?: Money;
 }
 
 export interface StoredSaleLineRecord {
@@ -213,9 +216,13 @@ function computeCompleteSaleRequestHash(params: {
   readonly customerId: UuidV7 | null;
   readonly dueDays?: number | null;
   readonly payments: readonly SalePaymentInput[];
+  readonly bonusRedeemTiyin?: bigint;
 }): string {
   const canonical = canonicalizeCompleteSaleRequest(params);
-  return createHash('sha256').update(canonical).digest('hex');
+  // C25: a points payment is part of the request; without one the hash stays as before
+  const bonus = params.bonusRedeemTiyin ?? 0n;
+  const material = bonus > 0n ? `${canonical}|bonus:${bonus.toString()}` : canonical;
+  return createHash('sha256').update(material).digest('hex');
 }
 
 interface SerializedWarningJson {
@@ -513,6 +520,7 @@ export function completeSaleCoreInTxSync(
     totalPromoDiscount: evaluated.totalPromoDiscount,
     subtotalAfterPromo: evaluated.subtotalAfterPromo,
     requestedOrderDiscount: evaluated.effectiveOrderDiscount,
+    bonusDiscount: moneyFromTiyin(0n),
     effectiveOrderDiscount: evaluated.effectiveOrderDiscount,
     totalFinal: evaluated.totalFinal,
     totalNetExVat: evaluated.totalNetExVat,
@@ -1075,6 +1083,10 @@ export class SqliteSaleStore {
         ? parseUuidV7(input.creditOverrideApprovedByUserId)
         : null;
 
+    const bonusRedeemTiyin = input.bonusRedeem !== undefined ? moneyToTiyin(input.bonusRedeem) : 0n;
+    if (bonusRedeemTiyin < 0n) {
+      throw new DomainError('VALIDATION_ERROR', 'bonusRedeem must not be negative');
+    }
     const incomingRequestHash = computeCompleteSaleRequestHash({
       cartId,
       expectedTotal: input.expectedTotal,
@@ -1082,6 +1094,7 @@ export class SqliteSaleStore {
       customerId,
       dueDays,
       payments: input.payments,
+      bonusRedeemTiyin,
     });
 
     return ctx.uow.execute<CompleteSaleOutcome>((session) => {
@@ -1160,12 +1173,28 @@ export class SqliteSaleStore {
 
       // 3) Server-side recomputation at current clock time & shared completion core
       const nowMs = session.nowUnixMs();
-      const { detail, hubConfig, productsById, variantsById } = evaluateCartRowInDbSync({
-        db: session.db,
+      const { detail, bonusDiscount, hubConfig, productsById, variantsById } =
+        evaluateCartRowInDbSync({
+          db: session.db,
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          cartRow,
+          nowMs,
+          ...(bonusRedeemTiyin > 0n ? { bonusRedeem: moneyFromTiyin(bonusRedeemTiyin) } : {}),
+        });
+      const loyaltySettings = {
+        enabled: Boolean(hubConfig.loyaltyEnabled),
+        earnBp: hubConfig.loyaltyEarnBp,
+        maxRedeemBp: hubConfig.loyaltyMaxRedeemBp,
+      };
+      const appliedBonusTiyin = moneyToTiyin(bonusDiscount);
+      assertBonusRedeemAllowedSync(session.db, {
         organizationId: ctx.organizationId,
-        storeId: ctx.storeId,
-        cartRow,
-        nowMs,
+        customerId,
+        settings: loyaltySettings,
+        requestedTiyin: bonusRedeemTiyin,
+        appliedTiyin: appliedBonusTiyin,
+        dueBeforeBonusTiyin: moneyToTiyin(detail.totalFinal) + appliedBonusTiyin,
       });
 
       const negativeStockPolicy = parseNegativeStockPolicy(hubConfig.negativeStockPolicy);
@@ -1212,6 +1241,18 @@ export class SqliteSaleStore {
           overrideApprovedAtMs: detail.overrideApprovedAtMs,
           lines: detail.lines,
         },
+      });
+
+      // C25: points spent and earned, in the same transaction as the sale
+      recordSaleLoyaltySync(session, {
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        customerId,
+        saleId: sale.id,
+        actorUserId,
+        settings: loyaltySettings,
+        redeemedTiyin: appliedBonusTiyin,
+        paidTiyin: moneyToTiyin(sale.totalPaid),
       });
 
       // Mark cart `'completed'` inside the same transaction so subsequent conflicting requests get CART_NOT_OPEN

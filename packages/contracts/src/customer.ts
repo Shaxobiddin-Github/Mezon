@@ -304,3 +304,33 @@ export const CustomerLedgerMutationResponseSchema = z.strictObject({
 export type CustomerLedgerMutationResponseDto = z.infer<
   typeof CustomerLedgerMutationResponseSchema
 >;
+
+// ---------------------------------------------------------------------------
+// C25: bonus points
+// ---------------------------------------------------------------------------
+
+export const LoyaltySettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  /** Basis points of the paid amount earned as points (100 = 1 %), 0..2000. */
+  earnBp: z.number().int().min(0).max(2000),
+  /** Largest share of a receipt payable with points, basis points, 0..10000. */
+  maxRedeemBp: z.number().int().min(0).max(10_000),
+});
+export type LoyaltySettingsDto = z.infer<typeof LoyaltySettingsSchema>;
+
+export const CustomerLoyaltyResponseSchema = z.strictObject({
+  customerId: UuidV7Schema,
+  /** Signed tiyin (1 point = 1 so'm = 100 tiyin). */
+  balance: z.string().regex(/^-?\d+$/),
+  settings: LoyaltySettingsSchema,
+  recent: z.array(
+    z.strictObject({
+      id: UuidV7Schema,
+      entryType: z.enum(['earn', 'redeem', 'void_reverse', 'return_reverse', 'adjust']),
+      points: z.string().regex(/^-?\d+$/),
+      saleId: UuidV7Schema.nullable(),
+      createdAtMs: z.string().regex(/^\d+$/),
+    }),
+  ),
+});
+export type CustomerLoyaltyResponseDto = z.infer<typeof CustomerLoyaltyResponseSchema>;

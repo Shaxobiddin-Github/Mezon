@@ -269,6 +269,24 @@ export const ProductBarcodesPayloadSchema = z
   })
   .strict();
 
+/** C25 customer bonus points (FACT). */
+export const LoyaltyLedgerPayloadSchema = z
+  .object({
+    id: UuidV7Schema,
+    organizationId: UuidV7Schema,
+    storeId: UuidV7Schema,
+    deviceId: UuidV7Schema,
+    hlc: z.string().length(58),
+    createdAtMs: UnixMsPayloadSchema,
+    customerId: UuidV7Schema,
+    entryType: z.enum(['earn', 'redeem', 'void_reverse', 'return_reverse', 'adjust']),
+    points: MoneyPayloadSchema,
+    saleId: UuidV7Schema.nullable().optional(),
+    returnId: UuidV7Schema.nullable().optional(),
+    createdByUserId: UuidV7Schema,
+  })
+  .strict();
+
 /** C21 product photos (ATTR, base64 body). */
 export const ProductImagesPayloadSchema = z
   .object({
@@ -1148,6 +1166,7 @@ export const SYNC_PAYLOAD_SCHEMAS: Readonly<Record<string, z.ZodType<Record<stri
   product_barcodes: ProductBarcodesPayloadSchema,
   product_price_tiers: ProductPriceTiersPayloadSchema,
   product_images: ProductImagesPayloadSchema,
+  loyalty_ledger: LoyaltyLedgerPayloadSchema,
   price_changes: PriceChangesPayloadSchema,
   batches: BatchesPayloadSchema,
   stock_moves: StockMovesPayloadSchema,
@@ -1536,6 +1555,12 @@ export const SYNC_FOREIGN_REFERENCES: Readonly<Record<string, readonly ForeignKe
   ],
   product_price_tiers: [{ payloadKey: 'productId', targetEntity: 'products' }],
   product_images: [{ payloadKey: 'productId', targetEntity: 'products' }],
+  loyalty_ledger: [
+    { payloadKey: 'customerId', targetEntity: 'customers' },
+    { payloadKey: 'saleId', targetEntity: 'sales' },
+    { payloadKey: 'returnId', targetEntity: 'returns' },
+    { payloadKey: 'createdByUserId', targetEntity: 'users' },
+  ],
   price_changes: [
     { payloadKey: 'productId', targetEntity: 'products' },
     { payloadKey: 'variantId', targetEntity: 'product_variants' },

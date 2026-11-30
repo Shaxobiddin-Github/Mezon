@@ -123,6 +123,7 @@ export {
   productVariants,
   productBarcodes,
   productPriceTiers,
+  loyaltyLedger,
   productImages,
   localProductFavorites,
   priceChanges,
@@ -638,3 +639,14 @@ export {
   revokeLanTerminalSync,
   touchLanTerminalSync,
 } from './lan-repo.js';
+
+export {
+  readLoyaltyBalanceSync,
+  readLoyaltySettingsSync,
+  applyReturnLoyaltySync,
+  reverseSaleLoyaltyOnVoidSync,
+  type LoyaltyRuntimeContext,
+  type StoredLoyaltyEntry,
+  SqliteLoyaltyStore,
+  createSqliteLoyaltyStore,
+} from './loyalty-repo.js';

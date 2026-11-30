@@ -145,6 +145,8 @@ export interface CartEvaluationResult {
   readonly subtotalAfterPromo: Money;
   readonly requestedOrderDiscount: Money;
   readonly effectiveOrderDiscount: Money;
+  /** C25: the part of `effectiveOrderDiscount` paid with bonus points (0 without loyalty). */
+  readonly bonusDiscount: Money;
   readonly totalFinal: Money;
   readonly totalNetExVat: Money;
   readonly totalVat: Money;
@@ -608,6 +610,12 @@ export function evaluateCart(params: {
   readonly policy: CashierDiscountPolicy;
   readonly overrideApprovedByUserId: UuidV7 | null;
   readonly overrideApprovedAmount: Money | null;
+  /**
+   * C25 loyalty: bonus points spent on this receipt (1 point = 1 so'm). Applied as an order-level
+   * discount after the manual one, never above what is left to pay, and never counted against
+   * the cashier's manual discount limit.
+   */
+  readonly bonusRedeem?: Money;
 }): CartEvaluationResult {
   const activePromos = params.promotions.filter((p) =>
     isPromotionActiveAt(p, params.nowMs, params.storeId),
@@ -703,7 +711,18 @@ export function evaluateCart(params: {
     requestedOrderTiyin = rawAmt;
   }
 
-  const effectiveOrderTiyin = clampBigInt(requestedOrderTiyin, 0n, totalAfterPromoTiyin);
+  const effectiveManualTiyin = clampBigInt(requestedOrderTiyin, 0n, totalAfterPromoTiyin);
+  const requestedBonusTiyin =
+    params.bonusRedeem !== undefined ? moneyToTiyin(params.bonusRedeem) : 0n;
+  if (requestedBonusTiyin < 0n) {
+    throw new DomainError('VALIDATION_ERROR', 'Bonus redeem amount must not be negative');
+  }
+  const bonusTiyin = clampBigInt(
+    requestedBonusTiyin,
+    0n,
+    totalAfterPromoTiyin - effectiveManualTiyin,
+  );
+  const effectiveOrderTiyin = effectiveManualTiyin + bonusTiyin;
 
   // Allocate order discount across lines via T0.2 Largest Remainder Method
   let allocatedOrderDiscounts: Money[];
@@ -756,13 +775,15 @@ export function evaluateCart(params: {
 
   const subtotalAfterPromoMoney = moneyFromTiyin(totalAfterPromoTiyin);
   const effectiveOrderMoney = moneyFromTiyin(effectiveOrderTiyin);
+  // the cashier limit and supervisor approval look at the manual part only (C25)
+  const effectiveManualMoney = moneyFromTiyin(effectiveManualTiyin);
   const exceedsLimit = doesDiscountExceedCashierLimit(
-    effectiveOrderMoney,
+    effectiveManualMoney,
     subtotalAfterPromoMoney,
     params.policy,
   );
   const authorized = isCartManualDiscountAuthorized({
-    effectiveOrderDiscount: effectiveOrderMoney,
+    effectiveOrderDiscount: effectiveManualMoney,
     subtotalAfterPromo: subtotalAfterPromoMoney,
     policy: params.policy,
     overrideApprovedByUserId: params.overrideApprovedByUserId,
@@ -776,6 +797,7 @@ export function evaluateCart(params: {
     subtotalAfterPromo: subtotalAfterPromoMoney,
     requestedOrderDiscount: moneyFromTiyin(requestedOrderTiyin),
     effectiveOrderDiscount: effectiveOrderMoney,
+    bonusDiscount: moneyFromTiyin(bonusTiyin),
     totalFinal: moneyFromTiyin(totalFinalTiyin),
     totalNetExVat: moneyFromTiyin(totalNetExVatTiyin),
     totalVat: moneyFromTiyin(totalVatTiyin),

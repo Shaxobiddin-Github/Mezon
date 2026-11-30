@@ -165,6 +165,9 @@ export class HubSaleService {
       ...(input.dueDays !== undefined ? { dueDays: input.dueDays } : {}),
       creditOverrideApprovedByUserId,
       payments: mappedPayments,
+      ...(input.bonusRedeem !== undefined
+        ? { bonusRedeem: moneyFromTiyin(BigInt(input.bonusRedeem)) }
+        : {}),
     });
 
     return {

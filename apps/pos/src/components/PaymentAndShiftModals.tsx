@@ -107,17 +107,58 @@ export function PaymentModal({
   const [supervisorPin, setSupervisorPin] = useState('');
   const [networkRetryPending, setNetworkRetryPending] = useState(false);
   const [rulesBlocked, setRulesBlocked] = useState(false);
+  // C25 bonus points of the chosen customer and the part of this receipt paid with them.
+  const [loyalty, setLoyalty] = useState<{
+    readonly balance: bigint;
+    readonly maxRedeemBp: number;
+  } | null>(null);
+  const [bonusTiyin, setBonusTiyin] = useState(0n);
+  const customerIdForLoyalty = selectedCustomer?.id ?? null;
+
+  useEffect(() => {
+    setLoyalty(null);
+    setBonusTiyin(0n);
+    if (customerIdForLoyalty === null) return;
+    let alive = true;
+    api.getCustomerLoyalty(customerIdForLoyalty).then(
+      (res) => {
+        if (alive && res.settings.enabled) {
+          setLoyalty({ balance: BigInt(res.balance), maxRedeemBp: res.settings.maxRedeemBp });
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, customerIdForLoyalty]);
 
   if (!activeCart) {
     return null;
   }
 
-  let totalTiyin = 0n;
+  let cartTotalTiyin = 0n;
   try {
-    totalTiyin = BigInt(expectedTotalTiyin);
+    cartTotalTiyin = BigInt(expectedTotalTiyin);
   } catch {
-    totalTiyin = 0n;
+    cartTotalTiyin = 0n;
   }
+  const maxBonusTiyin =
+    loyalty === null || loyalty.balance <= 0n
+      ? 0n
+      : ((): bigint => {
+          const cap = (cartTotalTiyin * BigInt(loyalty.maxRedeemBp)) / 10_000n;
+          return loyalty.balance < cap ? loyalty.balance : cap;
+        })();
+  const appliedBonusTiyin = bonusTiyin > maxBonusTiyin ? maxBonusTiyin : bonusTiyin;
+  // what is left to pay after points
+  const totalTiyin = cartTotalTiyin - appliedBonusTiyin;
+  const setBonus = (next: bigint) => {
+    onInputsChanged();
+    const clamped = next < 0n ? 0n : next > maxBonusTiyin ? maxBonusTiyin : next;
+    setBonusTiyin(clamped);
+    setTenderedCashSom(tiyinToSomInputString((cartTotalTiyin - clamped).toString()));
+  };
 
   let debtTiyin = 0n;
   try {
@@ -217,7 +258,8 @@ export function PaymentModal({
 
       const res = await api.completeSale(activeCart.id, {
         clientRequestId: paymentClientRequestId,
-        expectedTotal: targetExpectedTotal,
+        expectedTotal: (BigInt(targetExpectedTotal) - appliedBonusTiyin).toString(),
+        ...(appliedBonusTiyin > 0n ? { bonusRedeem: appliedBonusTiyin.toString() } : {}),
         debtAmount: debtTiyin > 0n ? debtTiyin.toString() : undefined,
         customerId: selectedCustomer?.id ?? null,
         dueDays: parsedDueDays,
@@ -499,6 +541,60 @@ export function PaymentModal({
                 </div>
               ))}
             </div>
+
+            {loyalty !== null && (
+              <div className="pos-bonus-box" data-testid="payment-bonus-box">
+                <div className="pos-bonus-head">
+                  <Icon name="star" />
+                  <span>
+                    {t('payment.bonus.balance')}{' '}
+                    <strong data-testid="payment-bonus-balance">
+                      {formatTiyinToSom(loyalty.balance.toString())} {t('common.currency')}
+                    </strong>
+                  </span>
+                </div>
+                {maxBonusTiyin > 0n ? (
+                  <div className="pos-bonus-row">
+                    <input
+                      className="pos-input"
+                      inputMode="numeric"
+                      data-testid="payment-bonus-input"
+                      aria-label={t('payment.bonus.use')}
+                      value={
+                        appliedBonusTiyin > 0n
+                          ? tiyinToSomInputString(appliedBonusTiyin.toString())
+                          : ''
+                      }
+                      placeholder="0"
+                      onChange={(e) => {
+                        try {
+                          const raw = e.target.value.trim();
+                          setBonus(raw.length > 0 ? BigInt(parseSomInputToTiyinString(raw)) : 0n);
+                        } catch {
+                          // partial typing
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="pos-btn"
+                      data-testid="payment-bonus-max"
+                      onClick={() =>
+                        setBonus(appliedBonusTiyin === maxBonusTiyin ? 0n : maxBonusTiyin)
+                      }
+                    >
+                      {appliedBonusTiyin === maxBonusTiyin
+                        ? t('payment.bonus.none')
+                        : t('payment.bonus.max', {
+                            amount: formatTiyinToSom(maxBonusTiyin.toString()),
+                          })}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="pos-form-hint">{t('payment.bonus.nothing')}</p>
+                )}
+              </div>
+            )}
 
             <div className="pos-form-group">
               <label className="pos-form-label pos-label-icon" htmlFor="pay-debt-som">

@@ -1433,6 +1433,16 @@ describe('@mezon/db-local - T1.4 completeSale atomic TX, receipts, stock policy,
       // Same for T4.2 `local_carts.terminal_id` (today's cart code writes it); dropped before the upgrade.
       conn.sqlite.exec('ALTER TABLE local_carts ADD terminal_id text');
       // Same for C20 `product_price_tiers` (today's cart evaluation reads it); dropped below.
+      // Same for C25 loyalty settings on `local_hub_config` (today's sale code reads them).
+      conn.sqlite.exec(
+        'ALTER TABLE local_hub_config ADD loyalty_enabled integer DEFAULT 0 NOT NULL',
+      );
+      conn.sqlite.exec(
+        'ALTER TABLE local_hub_config ADD loyalty_earn_bp integer DEFAULT 100 NOT NULL',
+      );
+      conn.sqlite.exec(
+        'ALTER TABLE local_hub_config ADD loyalty_max_redeem_bp integer DEFAULT 5000 NOT NULL',
+      );
       conn.sqlite.exec(
         'CREATE TABLE product_price_tiers (id text PRIMARY KEY, organization_id text, device_id text, hlc text, created_at_ms integer, updated_at_ms integer, deleted_at_ms integer, product_id text, min_qty integer, unit_price integer)',
       );
@@ -1686,6 +1696,9 @@ describe('@mezon/db-local - T1.4 completeSale atomic TX, receipts, stock policy,
       conn.sqlite.exec('DROP TABLE local_audit_log');
       conn.sqlite.exec('ALTER TABLE local_carts DROP COLUMN terminal_id');
       conn.sqlite.exec('DROP TABLE product_price_tiers');
+      for (const col of ['loyalty_enabled', 'loyalty_earn_bp', 'loyalty_max_redeem_bp']) {
+        conn.sqlite.exec(`ALTER TABLE local_hub_config DROP COLUMN ${col}`);
+      }
       // Apply 0007 migration cleanly under PRAGMA foreign_keys = ON inside Drizzle transaction
       migrateLocalDatabase(conn.db, migDir);
 
