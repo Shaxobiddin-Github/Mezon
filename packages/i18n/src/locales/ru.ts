@@ -613,6 +613,11 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'loyalty.settings.saved': 'Сохранено.',
   'loyalty.settings.ownerOnly': 'Эти правила меняет только владелец.',
   'telegram.debts.points': 'Ваши бонусы: {amount}',
+  'terminal.cloud.lan': 'Компьютер магазина (Wi-Fi)',
+  'terminal.cloud.cloud': 'Облачная касса (интернет)',
+  'terminal.cloud.hint':
+    'Компьютер не нужен: телефон подключается к облачной кассе магазина через интернет. Адрес и одноразовый код даёт владелец.',
+  'terminal.cloud.address': 'Адрес кассы',
   'error.CART_EMPTY': 'Корзина пуста.',
 
   // T3.1 Catalog management (MXIK, qadoq kodi, QQS)

@@ -66,6 +66,20 @@ public class MezonHubPlugin extends Plugin {
         Integer port = call.getInt("port");
         String code = LanTls.normalizePairingCode(call.getString("code", ""));
         String name = call.getString("terminalName", "").trim();
+        // C26 cloud kassa: "https://..." instead of a LAN address.
+        String origin = host.startsWith("https://") ? LanTls.normalizeOrigin(host) : null;
+        if (host.startsWith("https://")) {
+            if (origin == null || code.isEmpty() || name.isEmpty() || name.length() > 60) {
+                call.resolve(failure("INVALID_INPUT"));
+                return;
+            }
+            if (store.read() != null) {
+                call.resolve(failure("ALREADY_TERMINAL"));
+                return;
+            }
+            pool.execute(() -> pairCloud(call, origin, code, name));
+            return;
+        }
         if (!HOST.matcher(host).matches() || port == null || port < 1 || port > 65535 || code.isEmpty() || name.isEmpty() || name.length() > 60) {
             call.resolve(failure("INVALID_INPUT"));
             return;
@@ -127,6 +141,55 @@ public class MezonHubPlugin extends Plugin {
         });
     }
 
+    /** C26: pairing with a cloud kassa; the proof is bound to its https origin. */
+    private void pairCloud(PluginCall call, String origin, String code, String name) {
+        String channel = LanTls.ORIGIN_PREFIX + origin;
+        try {
+            String nonce = LanTls.newNonce();
+            JSONObject body = new JSONObject();
+            body.put("terminalName", name);
+            body.put("nonce", nonce);
+            body.put("proof", LanTls.pairingProof(code, "terminal", channel, nonce));
+            Map<String, String> headers = new HashMap<>();
+            headers.put("content-type", "application/json");
+            LanTls.HubResponse res = LanTls.publicRequest(origin, "POST", "/lan/pair", headers, body.toString(), 15);
+            if (res.status != 200) {
+                call.resolve(failure("PAIRING_REJECTED"));
+                return;
+            }
+            JSONObject out = new JSONObject(res.body);
+            String expected = LanTls.pairingProof(code, "hub", channel, nonce);
+            if (!LanTls.constantTimeEquals(out.getString("hubProof"), expected)) {
+                call.resolve(failure("PAIRING_REJECTED"));
+                return;
+            }
+            int port = 443;
+            int colon = origin.lastIndexOf(':');
+            if (colon > "https://".length()) port = Integer.parseInt(origin.substring(colon + 1));
+            store.write(
+                new TerminalStore.Config(
+                    out.getString("terminalId"),
+                    out.getString("terminalKey"),
+                    name,
+                    origin,
+                    port,
+                    channel,
+                    System.currentTimeMillis()
+                )
+            );
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            ok.put("fingerprint256", channel);
+            call.resolve(ok);
+        } catch (SSLException e) {
+            call.resolve(failure("PAIRING_REJECTED"));
+        } catch (IOException e) {
+            call.resolve(failure("HUB_UNREACHABLE"));
+        } catch (Exception e) {
+            call.resolve(failure("PAIRING_REJECTED"));
+        }
+    }
+
     @PluginMethod
     public void leave(PluginCall call) {
         store.clear();
@@ -166,7 +229,9 @@ public class MezonHubPlugin extends Plugin {
         final String finalBody = body;
         pool.execute(() -> {
             try {
-                LanTls.HubResponse res = LanTls.pinnedRequest(c.hubHost, c.hubPort, c.fingerprint256, method, path, headers, finalBody, 10);
+                LanTls.HubResponse res = c.fingerprint256.startsWith(LanTls.ORIGIN_PREFIX)
+                    ? LanTls.publicRequest(c.hubHost, method, path, headers, finalBody, 15)
+                    : LanTls.pinnedRequest(c.hubHost, c.hubPort, c.fingerprint256, method, path, headers, finalBody, 10);
                 JSObject outHeaders = new JSObject();
                 for (Map.Entry<String, List<String>> h : res.headers.entrySet()) {
                     if (h.getKey() == null) continue;

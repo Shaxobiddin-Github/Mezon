@@ -147,6 +147,54 @@ final class LanTls {
         }
     }
 
+    /** C26: prefix of the channel id of a cloud kassa (pairing bound to its https origin). */
+    static final String ORIGIN_PREFIX = "origin:";
+
+    /** "https://Non.Guzar.uz/" -> "https://non.guzar.uz"; null when not an https origin without a path. */
+    static String normalizeOrigin(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.matches("^https://[a-z0-9.-]+(:[0-9]{1,5})?$") ? s : null;
+    }
+
+    private static final Map<Integer, OkHttpClient> PUBLIC = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * C26 cloud kassa: a request to the kassa's public https origin with the phone's normal
+     * certificate checks (system trust store, host name) — no pinning, the origin is the identity.
+     */
+    static HubResponse publicRequest(String origin, String method, String path, Map<String, String> headers, String body, int timeoutSeconds)
+        throws IOException {
+        Request.Builder rb = new Request.Builder().url(origin + path);
+        for (Map.Entry<String, String> h : headers.entrySet()) rb.header(h.getKey(), h.getValue());
+        RequestBody requestBody = null;
+        if (body != null) {
+            String type = headers.getOrDefault("content-type", "application/json");
+            requestBody = RequestBody.create(body.getBytes(StandardCharsets.UTF_8), MediaType.parse(type));
+        } else if ("POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method)) {
+            requestBody = RequestBody.create(new byte[0], null);
+        }
+        rb.method(method, requestBody);
+        OkHttpClient client = PUBLIC.computeIfAbsent(timeoutSeconds, t -> new OkHttpClient.Builder()
+            .connectTimeout(t, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(t, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(t, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build());
+        Request request = rb.build();
+        try {
+            return execute(client, request);
+        } catch (javax.net.ssl.SSLException e) {
+            throw e;
+        } catch (IOException e) {
+            client.connectionPool().evictAll();
+            if (!"GET".equals(method)) throw e;
+            return execute(client, request);
+        }
+    }
+
     private static HubResponse execute(OkHttpClient client, Request request) throws IOException {
         try (Response res = client.newCall(request).execute()) {
             ResponseBody rbody = res.body();

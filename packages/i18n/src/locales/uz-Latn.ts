@@ -607,6 +607,11 @@ export const UZ_LATN_MESSAGES = {
   'loyalty.settings.saved': 'Saqlandi.',
   'loyalty.settings.ownerOnly': 'Bu qoidalarni faqat egasi oʻzgartiradi.',
   'telegram.debts.points': 'Bonus ballaringiz: {amount}',
+  'terminal.cloud.lan': 'Doʻkon kompyuteri (Wi-Fi)',
+  'terminal.cloud.cloud': 'Bulut kassa (internet)',
+  'terminal.cloud.hint':
+    'Kompyuter kerak emas: telefon internet orqali doʻkonning bulut kassasiga ulanadi. Manzil va bir martalik kodni doʻkon egasi beradi.',
+  'terminal.cloud.address': 'Kassa manzili',
   'error.CART_EMPTY': 'Savat boʻsh.',
 
   // T3.1 Catalog management (MXIK, qadoq kodi, QQS)

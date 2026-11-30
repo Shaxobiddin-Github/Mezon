@@ -50,4 +50,22 @@ public class LanTlsTest {
         assertFalse(LanTls.constantTimeEquals(a, b));
         assertTrue(LanTls.constantTimeEquals(a, a));
     }
+
+    /** C26: the hub's lanPairingProof with the channel "origin:https://non.guzar.uz" (oracle). */
+    @Test
+    public void cloudKassaProofMatchesHub() {
+        assertEquals(
+            "0d1ba08bc592461a80dd19cd4f9fa2871ccece3421742e687a284602bdd5f702",
+            LanTls.pairingProof("ABCDE12345", "terminal", LanTls.ORIGIN_PREFIX + "https://non.guzar.uz", "nonce_ABCDEFGHIJKLMN")
+        );
+    }
+
+    @Test
+    public void cloudKassaOriginIsNormalizedAndStrict() {
+        assertEquals("https://non.guzar.uz", LanTls.normalizeOrigin(" https://Non.Guzar.uz/ "));
+        assertEquals("https://non.guzar.uz:8443", LanTls.normalizeOrigin("https://non.guzar.uz:8443"));
+        assertEquals(null, LanTls.normalizeOrigin("http://non.guzar.uz"));
+        assertEquals(null, LanTls.normalizeOrigin("https://non.guzar.uz/kassa"));
+        assertEquals(null, LanTls.normalizeOrigin("https://user@evil.test"));
+    }
 }

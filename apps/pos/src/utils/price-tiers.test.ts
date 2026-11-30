@@ -69,3 +69,12 @@ describe('C20 wholesale tier form', () => {
     ).toEqual({ qty: '5', price: '1900000' });
   });
 });
+
+describe('C26 cloud kassa address', () => {
+  it('turns what the owner types into an https origin', async () => {
+    const { cloudOrigin } = await import('../components/ConnectionsPanels.js');
+    expect(cloudOrigin('non.guzar.uz')).toBe('https://non.guzar.uz');
+    expect(cloudOrigin(' https://Non.Guzar.uz/ ')).toBe('https://non.guzar.uz');
+    expect(cloudOrigin('http://non.guzar.uz')).toBe('https://non.guzar.uz');
+  });
+});
