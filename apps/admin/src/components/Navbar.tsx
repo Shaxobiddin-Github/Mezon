@@ -5,7 +5,14 @@ import { Icon, type IconName } from './Icon.js';
 import { LocaleSelect } from './LocaleSelect.js';
 
 export type AdminTab =
-  'dashboard' | 'receipts' | 'customers' | 'products' | 'shop' | 'devices' | 'reports';
+  | 'dashboard'
+  | 'receipts'
+  | 'customers'
+  | 'products'
+  | 'shop'
+  | 'devices'
+  | 'cloudKassa'
+  | 'reports';
 
 const TABS: ReadonlyArray<{
   readonly id: AdminTab;
@@ -18,6 +25,7 @@ const TABS: ReadonlyArray<{
   { id: 'products', label: 'admin.nav.products', icon: 'box' },
   { id: 'shop', label: 'admin.nav.shop', icon: 'cart' },
   { id: 'devices', label: 'admin.nav.devices', icon: 'device' },
+  { id: 'cloudKassa', label: 'admin.nav.cloudKassa', icon: 'phone' },
   { id: 'reports', label: 'admin.nav.reports', icon: 'chart' },
 ];
 

@@ -11,6 +11,7 @@ import { DailyReportView } from './components/DailyReportView.js';
 import { ProductsView } from './components/ProductsView.js';
 import { DevicesView } from './components/DevicesView.js';
 import { OnlineShopView } from './components/OnlineShopView.js';
+import { CloudKassaView } from './components/CloudKassaView.js';
 
 export const App: React.FC = () => {
   const { isAuthenticated, isLoading, checkSession } = useAuthStore();
@@ -53,6 +54,7 @@ export const App: React.FC = () => {
           {currentTab === 'products' && <ProductsView />}
           {currentTab === 'shop' && <OnlineShopView />}
           {currentTab === 'devices' && <DevicesView />}
+          {currentTab === 'cloudKassa' && <CloudKassaView />}
           {currentTab === 'reports' && <DailyReportView />}
         </div>
       </main>
