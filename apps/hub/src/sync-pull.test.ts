@@ -31,6 +31,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SafeStoragePort } from './safe-storage-port.js';
 import { createHubServer } from './server.js';
 import { HubSyncPullService, classifySyncError, PermanentSyncError } from './sync-pull-service.js';
+import { HubSyncPullWorker } from './sync-pull-worker.js';
 
 class MockSafeStorage implements SafeStoragePort {
   isAvailable(): boolean {
@@ -751,6 +752,95 @@ describe('HubSyncPullService & HubSyncPullWorker (T2.4)', () => {
 
     expect(apply([image(34, 2, true)], 34n).appliedCount).toBe(1);
     expect(live()).toEqual([]);
+  });
+
+  it('C30: a cabinet change made under the cloud ids lands under the hub own ids', async () => {
+    const cloudOrg = parseUuidV7('01990000-0000-7000-8000-00000000000a');
+    const cloudStoreId = parseUuidV7('01990000-0000-7000-8000-00000000000b');
+    const cloudDevice = parseUuidV7('01990000-0000-7000-8000-0000000000c1');
+    await cloudStore.saveCloudState({
+      status: 'paired',
+      cloudUrl: 'https://cloud.mezon.uz',
+      organizationId: cloudOrg,
+      organizationName: 'Cabinet Org',
+      storeId: cloudStoreId,
+      storeName: 'Cabinet Store',
+      encryptedDeviceToken: (await safeStorage.encryptString('valid-secret-token')).toString(
+        'base64',
+      ),
+      pairedAtMs: unixMsFromBigInt(currentNowMs),
+      nowMs: unixMsFromBigInt(currentNowMs),
+      idGen,
+    });
+    const prodId = idGen.nextId();
+    const hlc = '000170000000000:00007:01990000-0000-7000-8000-0000000000c1';
+    const event: SyncedEventDto = {
+      eventId: idGen.nextId(),
+      organizationId: cloudOrg,
+      storeId: cloudOrg,
+      deviceId: cloudDevice,
+      deviceSeq: '7',
+      hlc,
+      type: 'product.created',
+      entity: 'products',
+      entityId: prodId,
+      entityClass: 'ATTR',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      payload: {
+        organizationId: cloudOrg,
+        deviceId: cloudDevice,
+        hlc,
+        createdAtMs: Number(currentNowMs),
+        updatedAtMs: Number(currentNowMs),
+        id: prodId,
+        categoryId: null,
+        sku: null,
+        skuSearch: null,
+        name: 'Kabinet non',
+        nameSearch: 'kabinet non',
+        unit: 'dona',
+        unlimited: false,
+        hasVariants: false,
+        trackBatches: false,
+        salePrice: '500000',
+        vatRateBp: 1200,
+      },
+      position: '7',
+      hlcAdjusted: false,
+      receivedAtMs: Number(currentNowMs),
+    };
+    const urls: string[] = [];
+    const fetchFn = (url: string) => {
+      urls.push(url);
+      const body =
+        urls.length === 1
+          ? { events: [event], nextCursors: { [cloudStoreId]: '7' }, hasMore: false }
+          : { events: [], nextCursors: { [cloudStoreId]: '7' }, hasMore: false };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    };
+    const worker = new HubSyncPullWorker({
+      pullService,
+      cloudStore,
+      safeStorage,
+      getDeviceId: () => deviceId,
+      clock,
+      idGen,
+      fetchFn: fetchFn as typeof fetch,
+      getLocalTenant: () => ({ organizationId: orgId, storeId }),
+    });
+
+    const res = await worker.pullBatch();
+    expect(res.error).toBeUndefined();
+    expect(res.status).toBe('ok');
+    expect(res.applied).toBe(1);
+    const row = conn.sqlite
+      .prepare('SELECT organization_id AS org, name FROM products WHERE id = ?')
+      .get(prodId) as { org: string; name: string };
+    expect(row).toEqual({ org: orgId, name: 'Kabinet non' });
+
+    // The cursor is kept for the hub's organization and still names the cloud's stream.
+    await worker.pullBatch();
+    expect(decodeURIComponent(urls[1])).toContain(`cursors=${cloudStoreId}:7`);
   });
 
   it('T4: customer_ledger events update customer balance projections', () => {

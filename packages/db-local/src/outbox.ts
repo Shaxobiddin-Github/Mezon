@@ -11,7 +11,7 @@ import {
   unixMsFromBigInt,
 } from '@mezon/domain';
 import type Database from 'better-sqlite3';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, like } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { type SqliteSessionDbAccess, advanceDeviceSeqAndStateSync } from './device-state.js';
 import { localOutbox, localSyncConflicts } from './schema/index.js';
@@ -441,5 +441,32 @@ export class SqliteOutboxSyncStore {
 
   listConflicts(limit: number = 100): readonly (typeof localSyncConflicts.$inferSelect)[] {
     return listSyncConflictsSync(this.connection.db, limit);
+  }
+
+  /**
+   * C30: events the cloud refused only because the hub sent its own organization/store ids (before
+   * the ids were translated at the sync boundary) go back to the queue with the same event id, and
+   * their conflicts close as `auto`. Returns how many events were queued again.
+   */
+  requeueTenantMismatch(nowMs: UnixMs): number {
+    return this.connection.db.transaction((tx) => {
+      const requeued = tx
+        .update(localOutbox)
+        .set({ status: 'pending', lastError: null, updatedAtMs: nowMs })
+        .where(
+          and(eq(localOutbox.status, 'rejected'), like(localOutbox.lastError, 'TENANT_MISMATCH:%')),
+        )
+        .run().changes;
+      tx.update(localSyncConflicts)
+        .set({ resolvedAtMs: nowMs, resolution: 'auto', updatedAtMs: nowMs })
+        .where(
+          and(
+            eq(localSyncConflicts.reason, 'TENANT_MISMATCH'),
+            isNull(localSyncConflicts.resolvedAtMs),
+          ),
+        )
+        .run();
+      return requeued;
+    });
   }
 }

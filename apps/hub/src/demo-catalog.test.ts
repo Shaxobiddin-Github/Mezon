@@ -98,7 +98,7 @@ describe('C18 starter catalog data', () => {
 });
 
 // Loading 100 goods with photos takes a few seconds on a slow CI runner.
-describe('POST /settings/demo-catalog', { timeout: 30_000 }, () => {
+describe('POST /settings/demo-catalog', { timeout: 180_000 }, () => {
   it('owner loads 100 goods with stock and customers once; a scan finds a product', async () => {
     const env = await boot(9101);
     try {

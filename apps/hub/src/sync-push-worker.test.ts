@@ -379,4 +379,107 @@ describe('HubSyncPushWorker', () => {
     await hub.close();
     expect(hub.pushWorker.isRunning()).toBe(false);
   });
+
+  it('C30: sends the cloud ids when the hub was set up with its own, and re-sends TENANT_MISMATCH rejects', async () => {
+    const cloudOrg = parseUuidV7('01990000-0000-7000-8000-00000000000a');
+    const cloudStoreId = parseUuidV7('01990000-0000-7000-8000-00000000000b');
+    const otherStore = parseUuidV7('01990000-0000-7000-8000-00000000000c');
+    await cloudStore.saveCloudState({
+      status: 'paired',
+      cloudUrl: 'https://cloud.mezon.uz',
+      organizationId: cloudOrg,
+      organizationName: 'Cabinet Org',
+      storeId: cloudStoreId,
+      storeName: 'Cabinet Store',
+      encryptedDeviceToken: (await safeStorage.encryptString('valid-secret-token')).toString(
+        'base64',
+      ),
+      pairedAtMs: unixMsFromBigInt(currentNowMs),
+      nowMs: unixMsFromBigInt(currentNowMs),
+      idGen,
+    });
+
+    const old = appendTestEvent('products', { organizationId: orgId, name: 'Old' });
+    outboxStore.markRejected(
+      old,
+      'TENANT_MISMATCH: Event organizationId does not match authenticated tenant context',
+      unixMsFromBigInt(currentNowMs),
+    );
+    outboxStore.recordConflict(
+      {
+        id: idGen.nextId(),
+        organizationId: orgId,
+        storeId,
+        eventId: old,
+        entity: 'products',
+        entityId: idGen.nextId(),
+        reason: 'TENANT_MISMATCH',
+        error: 'Event organizationId does not match authenticated tenant context',
+        payload: '{}',
+      },
+      unixMsFromBigInt(currentNowMs),
+    );
+    const other = appendTestEvent('users', { username: 'x' });
+    outboxStore.markRejected(other, 'VALIDATION: bad', unixMsFromBigInt(currentNowMs));
+    const fresh = appendTestEvent('stock_moves', {
+      organizationId: orgId,
+      storeId,
+      fromStoreId: otherStore,
+      qty: 1,
+    });
+
+    let sent: { events: Record<string, unknown>[] } = { events: [] };
+    const fetchMock = vi.fn().mockImplementation((_url: string, init: { body: string }) => {
+      sent = JSON.parse(init.body) as typeof sent;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            results: sent.events.map((e) => ({
+              eventId: e.eventId,
+              status: 'accepted',
+              position: '1',
+            })),
+          }),
+      });
+    });
+    const worker = new HubSyncPushWorker({
+      outboxStore,
+      cloudStore,
+      safeStorage,
+      getDeviceId: () => deviceId,
+      clock,
+      idGen,
+      fetchFn: fetchMock,
+      getLocalTenant: () => ({ organizationId: orgId, storeId }),
+    });
+
+    const res = await worker.pushBatch();
+    expect(res.acked).toBe(2);
+    expect(sent.events.map((e) => e.eventId)).toEqual([old, fresh]);
+    for (const e of sent.events) {
+      expect(e.organizationId).toBe(cloudOrg);
+      expect(e.storeId).toBe(cloudStoreId);
+      expect(JSON.stringify(e.payload)).not.toContain(orgId);
+      expect(JSON.stringify(e.payload)).not.toContain(storeId);
+    }
+    expect(sent.events[1].payload).toEqual({
+      organizationId: cloudOrg,
+      storeId: cloudStoreId,
+      fromStoreId: otherStore,
+      qty: 1,
+    });
+    const status = new Map(
+      conn.db
+        .select()
+        .from(localOutbox)
+        .all()
+        .map((r) => [r.id, r.status]),
+    );
+    expect(status.get(old)).toBe('acked');
+    expect(status.get(other)).toBe('rejected');
+    const open = outboxStore.listConflicts().filter((c) => c.resolvedAtMs === null);
+    expect(open).toHaveLength(0);
+  });
 });

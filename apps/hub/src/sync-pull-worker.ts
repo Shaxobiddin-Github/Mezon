@@ -2,6 +2,7 @@ import { type SyncPullResponseDto, SyncPullResponseSchema } from '@mezon/sync';
 import type { SqliteCloudStore } from '@mezon/db-local';
 import { type Clock, type IdGenerator, type UnixMs, type UuidV7 } from '@mezon/domain';
 import type { SafeStoragePort } from './safe-storage-port.js';
+import { type Tenant, type TenantMap, eventToLocal } from './sync-tenant-map.js';
 import type { HubSyncPullService } from './sync-pull-service.js';
 
 export interface HubSyncPullWorkerOptions {
@@ -16,6 +17,8 @@ export interface HubSyncPullWorkerOptions {
   readonly maxBackoffMs?: number;
   /** Events per pull page (cloud caps it). Default 100. */
   readonly pageSize?: number;
+  /** C30: the hub's own organization/store ids (the cloud's are translated to these on pull). */
+  readonly getLocalTenant?: () => Tenant | null;
 }
 
 export interface PullBatchResult {
@@ -46,6 +49,7 @@ export class HubSyncPullWorker {
   private currentBackoffMs = 0;
 
   private readonly pageSize: number;
+  private readonly getLocalTenant: () => Tenant | null;
 
   constructor(options: HubSyncPullWorkerOptions) {
     this.pullService = options.pullService;
@@ -58,6 +62,7 @@ export class HubSyncPullWorker {
     this.minBackoffMs = options.minBackoffMs ?? 1000;
     this.maxBackoffMs = options.maxBackoffMs ?? 60000;
     this.pageSize = options.pageSize ?? 100;
+    this.getLocalTenant = options.getLocalTenant ?? (() => null);
   }
 
   isRunning(): boolean {
@@ -149,8 +154,17 @@ export class HubSyncPullWorker {
       };
     }
 
+    // C30: pulled events are applied under the hub's own ids (see sync-tenant-map.ts). The cursor
+    // keys stay the cloud's store ids: they name the cloud's streams.
+    const cloudTenant = { organizationId: cloudState.organizationId, storeId: cloudState.storeId };
+    const tenantMap: TenantMap | null = (() => {
+      const local = this.getLocalTenant();
+      return local === null ? null : { local, cloud: cloudTenant };
+    })();
+    const applyTenant = tenantMap?.local ?? cloudTenant;
+
     // Prepare cursors query
-    const currentCursors = this.pullService.getCursors(cloudState.organizationId);
+    const currentCursors = this.pullService.getCursors(applyTenant.organizationId);
     const cursorPairs = Object.entries(currentCursors).map(([sId, pos]) => `${sId}:${pos}`);
     const queryParams = new URLSearchParams();
     if (cursorPairs.length > 0) {
@@ -276,11 +290,11 @@ export class HubSyncPullWorker {
 
     const applyResult = this.pullService.applySyncPullBatch({
       context: {
-        organizationId: cloudState.organizationId,
-        storeId: cloudState.storeId,
+        organizationId: applyTenant.organizationId,
+        storeId: applyTenant.storeId,
         deviceId,
       },
-      events,
+      events: events.map((e) => eventToLocal(e, tenantMap)),
       nextCursors: parsedNextCursors,
       nowMs,
     });

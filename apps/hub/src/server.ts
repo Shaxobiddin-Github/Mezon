@@ -608,6 +608,12 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       logger,
     });
 
+    const getLocalTenant = () => {
+      const ctx = store.getActiveRuntimeContext();
+      return ctx === null
+        ? null
+        : { organizationId: ctx.config.organizationId, storeId: ctx.config.storeId };
+    };
     const outboxStore = new SqliteOutboxSyncStore(connection);
     const pullService = new HubSyncPullService(connection, idGen);
     const pullWorker = new HubSyncPullWorker({
@@ -618,6 +624,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       clock,
       idGen,
       fetchFn: options.cloudFetchFn,
+      getLocalTenant,
     });
     const pushWorker = new HubSyncPushWorker({
       outboxStore,
@@ -628,6 +635,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       idGen,
       fetchFn: options.cloudFetchFn,
       pullWorker,
+      getLocalTenant,
     });
 
     app = Fastify({
