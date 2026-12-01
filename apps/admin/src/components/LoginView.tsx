@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { t } from '@mezon/i18n';
 import { AdminApiError } from '../api-client.js';
 import { useAuthStore } from '../state/auth.js';
+import { GuzarMark } from './GuzarMark.js';
 import { LocaleSelect } from './LocaleSelect.js';
 
 function loginErrorMessage(err: unknown): string {
@@ -37,8 +38,8 @@ export const LoginView: React.FC = () => {
       {/* Brand side: what this place is, in three short lines */}
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-900 p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/15 text-xl font-extrabold ring-1 ring-white/25">
-            G
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-white/15 p-0.5 text-xl font-extrabold ring-1 ring-white/25">
+            <GuzarMark />
           </span>
           <span className="text-lg font-bold">Guzar</span>
         </div>
@@ -67,7 +68,7 @@ export const LoginView: React.FC = () => {
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center justify-between">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-lg font-extrabold text-white shadow-sm lg:invisible">
-              G
+              <GuzarMark />
             </span>
             <LocaleSelect />
           </div>

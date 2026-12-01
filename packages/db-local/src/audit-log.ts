@@ -40,6 +40,7 @@ export const AUDIT_EVENT_TYPES = [
   'settings.demo_mode_changed',
   'settings.marking_prefixes_changed',
   'settings.demo_catalog_loaded',
+  'settings.demo_photos_filled',
 ] as const;
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];
 

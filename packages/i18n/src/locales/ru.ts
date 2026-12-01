@@ -483,6 +483,10 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'integrations.catalog.load': 'Загрузить образец каталога',
   'integrations.catalog.done':
     'Загружено: {products} товаров, {categories} категорий, {customers} покупателей. Перейдите в «Продажа».',
+  'integrations.catalog.photos':
+    'Если образец каталога загружен раньше: товарам образца без фото будут добавлены настоящие фото. Ваши фото не меняются.',
+  'integrations.catalog.photosLoad': 'Добавить фото образца',
+  'integrations.catalog.photosDone': 'Фото добавлено к {photos} товарам.',
   'pos.unknown.title': 'Этого штрих-кода нет в кассе: {code}',
   'pos.unknown.link': 'Привязать к товару',
   'pos.unknown.askOwner': 'Владелец или менеджер должен привязать его к товару в разделе «Товары».',
@@ -783,6 +787,15 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'admin.products.col.name': 'Товар',
   'admin.products.col.price': 'Цена',
   'admin.products.col.stock': 'Остаток',
+  'admin.products.photo': 'Фото',
+  'admin.products.photoPick': 'Выбрать фото',
+  'admin.products.photoRemove': 'Убрать фото',
+  'admin.products.photoHint':
+    'Выберите фото с телефона или компьютера: оно уменьшится автоматически. Кассы обновятся через несколько минут.',
+  'admin.products.photoSaved': 'Фото сохранено.',
+  'admin.products.photoRemoved': 'Фото убрано.',
+  'admin.products.photoBad': 'Этот файл не фото или слишком большой.',
+  'admin.products.photoNone': 'Нет фото',
   'admin.products.changePrice': 'Изменить цену',
   'admin.products.newPrice': 'Новая цена (сум)',
   'admin.products.reason': 'Причина (необязательно)',

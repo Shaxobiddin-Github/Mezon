@@ -948,6 +948,8 @@ export {
   CartMarksListResponseSchema,
   LoadDemoCatalogResponseSchema,
   type LoadDemoCatalogResponse,
+  FillDemoPhotosResponseSchema,
+  type FillDemoPhotosResponse,
 } from './integrations.js';
 
 export {

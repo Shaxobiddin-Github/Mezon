@@ -7,6 +7,8 @@ import {
   IntegrationsStatusResponseSchema,
   type LoadDemoCatalogResponse,
   LoadDemoCatalogResponseSchema,
+  type FillDemoPhotosResponse,
+  FillDemoPhotosResponseSchema,
   type PaymentIntentDto,
   PaymentIntentResponseSchema,
   SetFiscalModeResponseSchema,
@@ -670,6 +672,16 @@ export class HubApiClient {
       path: '/settings/demo-catalog',
       body: {},
       responseSchema: LoadDemoCatalogResponseSchema,
+    });
+  }
+
+  /** C29: owner puts the starter photos on starter goods that have none. */
+  async fillDemoPhotos(): Promise<FillDemoPhotosResponse> {
+    return this.request({
+      method: 'POST',
+      path: '/settings/demo-photos',
+      body: {},
+      responseSchema: FillDemoPhotosResponseSchema,
     });
   }
 

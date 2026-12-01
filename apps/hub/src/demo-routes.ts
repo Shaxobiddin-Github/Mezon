@@ -14,7 +14,7 @@ import {
 import { DomainError, type HubPermission, type UnixMs, type UuidV7 } from '@mezon/domain';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { HubAuthService } from './auth-service.js';
-import { type DemoCatalogDeps, loadDemoCatalog } from './demo-catalog.js';
+import { type DemoCatalogDeps, fillDemoPhotos, loadDemoCatalog } from './demo-catalog.js';
 import type { HubRulesService } from './rules-service.js';
 
 export interface IntegrationDriverInfo {
@@ -59,7 +59,8 @@ export function registerDemoRoutes(
     eventType:
       | 'settings.demo_mode_changed'
       | 'settings.marking_prefixes_changed'
-      | 'settings.demo_catalog_loaded',
+      | 'settings.demo_catalog_loaded'
+      | 'settings.demo_photos_filled',
     actorUserId: UuidV7,
     details: Readonly<Record<string, string | number | boolean | null>>,
   ) => {
@@ -134,6 +135,19 @@ export function registerDemoRoutes(
         products: res.products,
         customers: res.customers,
       });
+    })();
+    return res;
+  });
+
+  // C29: starter photos for a kassa that loaded the starter catalog before photos existed.
+  app.post('/settings/demo-photos', async (request) => {
+    const session = await authorize(request, 'fiscal:mode');
+    if (deps.demoCatalog === undefined) {
+      throw new DomainError('VALIDATION_ERROR', 'Namuna katalog bu kassada mavjud emas');
+    }
+    const res = await fillDemoPhotos(deps.demoCatalog);
+    sqlite.transaction(() => {
+      audit('settings.demo_photos_filled', session.user.id, { photos: res.photos });
     })();
     return res;
   });

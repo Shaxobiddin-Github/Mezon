@@ -2,11 +2,13 @@ import {
   CreateCategoryRequestSchema,
   CreateCustomerRequestSchema,
   CreateProductRequestSchema,
+  type FillDemoPhotosResponse,
   type LoadDemoCatalogResponse,
 } from '@mezon/contracts';
 import { DomainError, type ProductUnit, type UuidV7 } from '@mezon/domain';
 import type { HubCatalogService } from './catalog-service.js';
 import type { HubCustomerService } from './customer-service.js';
+import { DEMO_PHOTOS } from './demo-photos.js';
 import type { HubStockService } from './stock-service.js';
 
 /**
@@ -281,6 +283,7 @@ export async function loadDemoCatalog(
     );
   }
   let products = 0;
+  let photos = 0;
   for (const [ci, category] of DEMO_CATALOG.entries()) {
     const { category: created } = await deps.catalogService.createCategory(
       CreateCategoryRequestSchema.parse({ name: category.name, sortOrder: ci }),
@@ -308,6 +311,7 @@ export async function loadDemoCatalog(
         actorUserId,
       );
       products += 1;
+      if (await setDemoPhoto(deps, product.id, ci + 1, pi + 1)) photos += 1;
     }
   }
   for (const c of DEMO_CUSTOMERS) {
@@ -320,5 +324,53 @@ export async function loadDemoCatalog(
       }),
     );
   }
-  return { categories: DEMO_CATALOG.length, products, customers: DEMO_CUSTOMERS.length };
+  return {
+    categories: DEMO_CATALOG.length,
+    products,
+    customers: DEMO_CUSTOMERS.length,
+    photos,
+  };
+}
+
+/** C29: the starter photo of the n-th product of the n-th category (both from 1), if any. */
+export function demoPhoto(categoryNo: number, itemNo: number): string | null {
+  return DEMO_PHOTOS[`${String(categoryNo)}-${String(itemNo)}`] ?? null;
+}
+
+async function setDemoPhoto(
+  deps: DemoCatalogDeps,
+  productId: UuidV7,
+  categoryNo: number,
+  itemNo: number,
+): Promise<boolean> {
+  const dataBase64 = demoPhoto(categoryNo, itemNo);
+  if (dataBase64 === null) return false;
+  await deps.catalogService.setImage(productId, { mime: 'image/webp', dataBase64 });
+  return true;
+}
+
+/**
+ * C29: puts the starter photos on a kassa that loaded the starter catalog before photos existed.
+ * Only products that still carry a starter name exactly and have no photo yet: a photo the owner
+ * chose is never replaced, and renamed or own goods are left alone.
+ */
+export async function fillDemoPhotos(deps: DemoCatalogDeps): Promise<FillDemoPhotosResponse> {
+  const byName = new Map<string, readonly [number, number]>();
+  for (const [ci, category] of DEMO_CATALOG.entries()) {
+    for (const [pi, item] of category.products.entries()) byName.set(item.name, [ci + 1, pi + 1]);
+  }
+  const withPhoto = new Set(
+    (await deps.catalogService.listImageStamps()).images.map((i) => i.productId),
+  );
+  let photos = 0;
+  for (let offset = 0; ; offset += 200) {
+    const page = await deps.catalogService.listProducts({ limit: 200, offset });
+    for (const product of page.products) {
+      const at = byName.get(product.name);
+      if (at === undefined || withPhoto.has(product.id)) continue;
+      if (await setDemoPhoto(deps, product.id, at[0], at[1])) photos += 1;
+    }
+    if (page.products.length < 200) break;
+  }
+  return { photos };
 }

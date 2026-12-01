@@ -6,7 +6,7 @@ import {
   cabinetAttributionUserCommand,
   priceChangeCommands,
 } from '@mezon/db-cloud';
-import type { UnixMs, UuidV7 } from '@mezon/domain';
+import { type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 
 export type CabinetWriteErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'REJECTED';
 
@@ -18,6 +18,33 @@ export class CabinetWriteError extends Error {
     super(message);
     this.name = 'CabinetWriteError';
   }
+}
+
+/** C21/C29: largest product photo (decoded bytes), same as the hub. */
+export const MAX_PRODUCT_IMAGE_BYTES = 160_000;
+
+const IMAGE_MAGIC: Readonly<Record<string, (b: Buffer) => boolean>> = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b[0] === 0x89 && b.subarray(1, 4).toString('latin1') === 'PNG',
+  'image/webp': (b) =>
+    b.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    b.subarray(8, 12).toString('latin1') === 'WEBP',
+};
+
+/** C29: checks a photo the way the hub does (type, base64, size, magic bytes); returns its size. */
+export function checkProductImage(mime: string, dataBase64: string): number {
+  const check = IMAGE_MAGIC[mime];
+  if (check === undefined) {
+    throw new CabinetWriteError('VALIDATION', 'Photo must be JPEG, PNG or WebP');
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
+    throw new CabinetWriteError('VALIDATION', 'Photo data is not valid base64');
+  }
+  const bytes = Buffer.from(dataBase64, 'base64');
+  if (bytes.length < 12 || bytes.length > MAX_PRODUCT_IMAGE_BYTES || !check(bytes)) {
+    throw new CabinetWriteError('VALIDATION', 'Photo is too large or not an image');
+  }
+  return bytes.length;
 }
 
 /** Upper bound for a price in tiyin (10 billion so'm): a typo guard, not a business rule. */
@@ -129,5 +156,81 @@ export class CloudCabinetService {
     ];
     await this.write(org, commands, nowMs);
     return { changed: true, oldPrice };
+  }
+
+  /**
+   * C29: sets or replaces a product photo from the cabinet. It travels as an ordinary
+   * `product_images` sync event, so every kassa of the organization shows it after its next pull.
+   */
+  async setProductImage(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+    readonly mime: string;
+    readonly dataBase64: string;
+  }): Promise<void> {
+    const org = p.organizationId;
+    await this.actor(org, p.cloudUserId);
+    const byteSize = checkProductImage(p.mime, p.dataBase64);
+    if ((await this.o.store.loadOrgRow(org, 'products', p.productId)) === null) {
+      throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    }
+    const nowMs = this.o.clock.nowMs();
+    const now = String(nowMs);
+    const live = await this.o.store.loadProductImageRow(org, p.productId);
+    const values = { mime: p.mime, dataBase64: p.dataBase64, byteSize, updatedAtMs: now };
+    let command: CloudCommand;
+    if (live !== null) {
+      command = {
+        entity: 'product_images',
+        entityId: parseUuidV7(String(live.id)),
+        type: 'product_image.updated',
+        payload: { ...live, ...values },
+      };
+    } else {
+      const id = this.o.idGen.nextId();
+      command = {
+        entity: 'product_images',
+        entityId: id,
+        type: 'product_image.created',
+        payload: {
+          id,
+          organizationId: org,
+          productId: p.productId,
+          deviceId: id, // replaced by the writer
+          hlc: '', // replaced by the writer
+          createdAtMs: now,
+          deletedAtMs: null,
+          ...values,
+        },
+      };
+    }
+    await this.write(org, [command], nowMs);
+  }
+
+  /** C29: removes a product photo from the cabinet (no-op when there is none). */
+  async deleteProductImage(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+  }): Promise<void> {
+    const org = p.organizationId;
+    await this.actor(org, p.cloudUserId);
+    const live = await this.o.store.loadProductImageRow(org, p.productId);
+    if (live === null) return;
+    const nowMs = this.o.clock.nowMs();
+    const now = String(nowMs);
+    await this.write(
+      org,
+      [
+        {
+          entity: 'product_images',
+          entityId: parseUuidV7(String(live.id)),
+          type: 'product_image.deleted',
+          payload: { ...live, updatedAtMs: now, deletedAtMs: now },
+        },
+      ],
+      nowMs,
+    );
   }
 }

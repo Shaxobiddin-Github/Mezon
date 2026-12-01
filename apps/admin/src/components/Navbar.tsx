@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { type I18nKey, t } from '@mezon/i18n';
 import { useAuthStore } from '../state/auth.js';
+import { GuzarMark } from './GuzarMark.js';
 import { Icon, type IconName } from './Icon.js';
 import { LocaleSelect } from './LocaleSelect.js';
 
@@ -37,7 +38,7 @@ interface NavbarProps {
 const Brand: React.FC = () => (
   <div className="flex items-center gap-3">
     <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 text-lg font-extrabold text-white shadow-sm">
-      G
+      <GuzarMark />
     </span>
     <div className="leading-tight">
       <div className="text-base font-bold text-slate-900">Guzar</div>

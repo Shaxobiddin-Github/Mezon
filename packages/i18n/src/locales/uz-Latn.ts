@@ -476,6 +476,10 @@ export const UZ_LATN_MESSAGES = {
   'integrations.catalog.load': 'Namuna katalogni yuklash',
   'integrations.catalog.done':
     'Yuklandi: {products} ta tovar, {categories} ta kategoriya, {customers} ta mijoz. «Sotuv» boʻlimiga oʻting.',
+  'integrations.catalog.photos':
+    'Namuna katalogi oldin yuklangan boʻlsa: rasmi yoʻq namuna tovarlarga haqiqiy rasm qoʻyiladi. Oʻzingiz qoʻygan rasmlarga tegilmaydi.',
+  'integrations.catalog.photosLoad': 'Namuna rasmlarni qoʻyish',
+  'integrations.catalog.photosDone': '{photos} ta tovarga rasm qoʻyildi.',
   'pos.unknown.title': 'Bu shtrix-kod kassada yoʻq: {code}',
   'pos.unknown.link': 'Tovarga bogʻlash',
   'pos.unknown.askOwner': 'Egasi yoki menejer uni «Mahsulotlar» boʻlimida tovarga bogʻlashi kerak.',
@@ -783,6 +787,15 @@ export const UZ_LATN_MESSAGES = {
   'admin.products.col.name': 'Mahsulot',
   'admin.products.col.price': 'Narx',
   'admin.products.col.stock': 'Qoldiq',
+  'admin.products.photo': 'Rasm',
+  'admin.products.photoPick': 'Rasm tanlash',
+  'admin.products.photoRemove': 'Rasmni olib tashlash',
+  'admin.products.photoHint':
+    'Telefon yoki kompyuterdan rasm tanlang: u avtomatik kichraytiriladi. Kassalar bir necha daqiqada yangilaydi.',
+  'admin.products.photoSaved': 'Rasm saqlandi.',
+  'admin.products.photoRemoved': 'Rasm olib tashlandi.',
+  'admin.products.photoBad': 'Bu fayl rasm emas yoki juda katta.',
+  'admin.products.photoNone': 'Rasm yoʻq',
   'admin.products.changePrice': "Narxni o'zgartirish",
   'admin.products.newPrice': "Yangi narx (so'm)",
   'admin.products.reason': 'Sabab (ixtiyoriy)',

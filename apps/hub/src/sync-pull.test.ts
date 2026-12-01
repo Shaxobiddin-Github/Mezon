@@ -662,6 +662,97 @@ describe('HubSyncPullService & HubSyncPullWorker (T2.4)', () => {
     expect(productInDb.category_id).toBe(missingCatId);
   });
 
+  it('C29: a product photo set or removed in the cabinet reaches the kassa by the normal pull', () => {
+    const cloudDevice = parseUuidV7('01880000-0000-7000-8000-0000000000c1');
+    const prodId = idGen.nextId();
+    const imgId = idGen.nextId();
+    const jpeg = (fill: number) =>
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...new Array<number>(28).fill(fill)]).toString('base64');
+    const hlc = (n: number) =>
+      `000170000000000:${String(n).padStart(5, '0')}:01880000-0000-7000-8000-0000000000c1`;
+    const ev = (
+      n: number,
+      type: string,
+      entity: string,
+      entityId: string,
+      payload: Record<string, unknown>,
+    ): SyncedEventDto => ({
+      eventId: idGen.nextId(),
+      organizationId: orgId,
+      storeId: orgId, // cabinet changes are organization-wide
+      deviceId: cloudDevice,
+      deviceSeq: String(n),
+      hlc: hlc(n),
+      type,
+      entity,
+      entityId: parseUuidV7(entityId),
+      entityClass: 'ATTR',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      payload: {
+        organizationId: orgId,
+        deviceId: cloudDevice,
+        hlc: hlc(n),
+        createdAtMs: Number(currentNowMs),
+        updatedAtMs: Number(currentNowMs) + n,
+        ...payload,
+      },
+      position: String(n),
+      hlcAdjusted: false,
+      receivedAtMs: unixMsFromBigInt(currentNowMs),
+    });
+    const image = (n: number, fill: number, deleted = false) =>
+      ev(n, deleted ? 'product_image.deleted' : 'product_image.updated', 'product_images', imgId, {
+        id: imgId,
+        productId: prodId,
+        mime: 'image/jpeg',
+        dataBase64: jpeg(fill),
+        byteSize: 32,
+        deletedAtMs: deleted ? Number(currentNowMs) + n : null,
+      });
+    const apply = (events: SyncedEventDto[], cursor: bigint) =>
+      pullService.applySyncPullBatch({
+        context: { organizationId: orgId, storeId, deviceId },
+        events,
+        nextCursors: { [orgId]: cursor },
+        nowMs: unixMsFromBigInt(currentNowMs),
+      });
+    const live = () =>
+      conn.sqlite
+        .prepare(
+          'SELECT data_base64 FROM product_images WHERE product_id = ? AND deleted_at_ms IS NULL',
+        )
+        .all(prodId) as { data_base64: string }[];
+
+    const res = apply(
+      [
+        ev(31, 'product.created', 'products', prodId, {
+          id: prodId,
+          categoryId: null,
+          sku: null,
+          skuSearch: null,
+          name: 'Non',
+          nameSearch: 'non',
+          unit: 'dona',
+          unlimited: false,
+          hasVariants: false,
+          trackBatches: false,
+          salePrice: '500000',
+          vatRateBp: 1200,
+        }),
+        { ...image(32, 1), type: 'product_image.created' },
+      ],
+      32n,
+    );
+    expect(res.appliedCount).toBe(2);
+    expect(live()).toEqual([{ data_base64: jpeg(1) }]);
+
+    expect(apply([image(33, 2)], 33n).appliedCount).toBe(1);
+    expect(live()).toEqual([{ data_base64: jpeg(2) }]);
+
+    expect(apply([image(34, 2, true)], 34n).appliedCount).toBe(1);
+    expect(live()).toEqual([]);
+  });
+
   it('T4: customer_ledger events update customer balance projections', () => {
     const custId = idGen.nextId();
     const ledgerId = idGen.nextId();

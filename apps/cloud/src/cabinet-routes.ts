@@ -11,6 +11,14 @@ const PriceBody = z.strictObject({
   reason: z.string().trim().max(200).optional(),
 });
 
+const ImageBody = z.strictObject({
+  mime: z.enum(['image/jpeg', 'image/webp', 'image/png']),
+  dataBase64: z.string().min(16).max(220_000),
+});
+
+/** At most this many products per photo request (a page of the cabinet's list is 30). */
+const MAX_IMAGE_IDS = 40;
+
 const STATUS: Record<CabinetWriteError['code'], number> = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
@@ -87,6 +95,85 @@ export function registerCabinetRoutes(
       const productId = idParam(req.params.id);
       if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
       return reply.code(200).send({ changes: await o.store.listPriceChanges(user.org, productId) });
+    },
+  );
+
+  // C29: product photos in the cabinet (owner / manager change them; any admin user sees them).
+  app.get<{ Querystring: { ids?: string } }>(
+    '/api/v1/admin/products/images',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',') : [];
+      const ids: UuidV7[] = [];
+      for (const part of raw) {
+        const id = idParam(part.trim());
+        if (id === null) return reply.code(400).send({ error: 'Validation Error' });
+        ids.push(id);
+      }
+      if (ids.length > MAX_IMAGE_IDS) return reply.code(400).send({ error: 'Validation Error' });
+      return reply.code(200).send({ images: await o.store.listProductImages(req.user!.org, ids) });
+    },
+  );
+
+  const sendWriteError = (reply: FastifyReply, err: unknown) => {
+    if (err instanceof CabinetWriteError) {
+      return reply
+        .code(STATUS[err.code])
+        .send({ error: err.code, code: err.code, message: err.message });
+    }
+    throw err;
+  };
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id/image',
+    { preHandler: [o.requireAdminAuth], bodyLimit: 300_000 },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      const body = ImageBody.safeParse(req.body);
+      if (productId === null || !body.success) {
+        return reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+      }
+      try {
+        await o.service.setProductImage({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+          mime: body.data.mime,
+          dataBase64: body.data.dataBase64,
+        });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+      req.log.info(
+        { event: 'cabinet.product_image_set', productId, userId: user.sub },
+        'Photo set',
+      );
+      return reply.code(200).send({ productId, saved: true });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id/image',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
+      try {
+        await o.service.deleteProductImage({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+        });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+      req.log.info(
+        { event: 'cabinet.product_image_deleted', productId, userId: user.sub },
+        'Photo removed',
+      );
+      return reply.code(200).send({ productId, deleted: true });
     },
   );
 
