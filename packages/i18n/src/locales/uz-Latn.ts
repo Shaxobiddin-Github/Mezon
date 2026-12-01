@@ -725,6 +725,50 @@ export const UZ_LATN_MESSAGES = {
   'admin.devices.revoke': 'Bekor qilish',
   'admin.devices.revoked': 'Bekor qilingan',
   'admin.devices.confirmRevoke': '"{name}" kassasi bulutdan uziladi. Davom etasizmi?',
+  'admin.nav.cloudKassa': 'Kompyutersiz kassa',
+  'admin.cloudKassa.title': 'Kompyutersiz kassa',
+  'admin.cloudKassa.subtitle':
+    'Kompyuter shart emas: kassa serverda ishlaydi, sotuv esa telefonda qilinadi.',
+  'admin.cloudKassa.notAvailable':
+    'Sizning kassangiz serverda hali tayyorlanmagan. Uni yoqish uchun texnik yordamga yozing.',
+  'admin.cloudKassa.unreachable':
+    'Kassa serveri hozir javob bermayapti. Birozdan keyin «Yangilash» ni bosing.',
+  'admin.cloudKassa.address': 'Kassa manzili',
+  'admin.cloudKassa.cabinetLinked': "Kabinetga ulangan: savdolar shu yerda ko'rinadi",
+  'admin.cloudKassa.cabinetNotLinked': 'Kabinetga hali ulanmagan',
+  'admin.cloudKassa.setupTitle': 'Kassani ochish (bir marta)',
+  'admin.cloudKassa.setupHelp':
+    'Ismingiz va kassaga kirish uchun 6 xonali PIN kiriting. Shu PIN bilan telefonda kassaga kirasiz.',
+  'admin.cloudKassa.fullName': 'Ismingiz',
+  'admin.cloudKassa.pin': 'Kassa PIN (6–12 raqam)',
+  'admin.cloudKassa.pinAgain': 'PIN ni takrorlang',
+  'admin.cloudKassa.open': 'Kassani ochish',
+  'admin.cloudKassa.pinMismatch': 'PIN lar bir xil emas',
+  'admin.cloudKassa.pinWeak':
+    "PIN 6–12 raqam bo'lsin, bir xil yoki ketma-ket raqamlar bo'lmasin (masalan 111111, 123456)",
+  'admin.cloudKassa.phoneTitle': 'Telefonni ulash',
+  'admin.cloudKassa.phoneHelp':
+    'Kassa PIN ini kiriting va yangi kod oling. Kod 10 daqiqa amal qiladi.',
+  'admin.cloudKassa.getCode': 'Telefon uchun kod olish',
+  'admin.cloudKassa.linkCabinet': 'Kabinetga ulash',
+  'admin.cloudKassa.codeTitle': 'Telefon uchun kod',
+  'admin.cloudKassa.codeUntil': '{until} gacha amal qiladi',
+  'admin.cloudKassa.step1': "Telefonga «Guzar Kassa» ilovasini o'rnating va oching.",
+  'admin.cloudKassa.step2': '«Bulut kassa (internet)» ni tanlang.',
+  'admin.cloudKassa.step3': 'Manzil: {domain}, kod: {code}, kassa nomi → «Ulanish».',
+  'admin.cloudKassa.step4': 'Ilova qayta ochiladi: «owner» va PIN bilan kiring, smena oching.',
+  'admin.cloudKassa.cabinet.linked': "Kassa kabinetga ulandi: savdolar «Bosh sahifa» da ko'rinadi.",
+  'admin.cloudKassa.cabinet.store_has_kassa':
+    "Bu do'konga boshqa kassa (kompyuter) ulangan, shuning uchun bulut kassa kabinetga ulanmadi. Telefon baribir ishlaydi.",
+  'admin.cloudKassa.cabinet.other':
+    'Kassa ochildi, lekin kabinetga ulanmadi. Keyinroq «Kabinetga ulash» ni bosing.',
+  'admin.cloudKassa.error.pin':
+    "PIN noto'g'ri. 5 marta xato kiritilsa, kassa vaqtincha bloklanadi.",
+  'admin.cloudKassa.error.locked': "Juda ko'p xato urinish. Birozdan keyin qayta urinib ko'ring.",
+  'admin.cloudKassa.error.already': 'Kassa allaqachon ochilgan. Sahifani yangilang.',
+  'admin.cloudKassa.error.planLimit': 'Tarifdagi kassalar soni tugagan.',
+  'admin.cloudKassa.error.unreachable':
+    "Kassa serveri javob bermadi. Birozdan keyin urinib ko'ring.",
   'admin.staff.title': 'Xodimlar',
   'admin.staff.subtitle': "Xodimlar kassada qo'shiladi va tahrirlanadi",
   'admin.staff.empty': "Xodimlar yo'q",

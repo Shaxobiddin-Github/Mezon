@@ -299,6 +299,31 @@ export class AdminApiClient {
     });
   }
 
+  /** C27: the organization's cloud kassa ("kompyutersiz kassa"), owner actions need the kassa PIN. */
+  async getCloudKassa(): Promise<CloudKassaStatus> {
+    return this.request('/api/v1/admin/cloud-kassa');
+  }
+
+  async setupCloudKassa(body: { fullName: string; pin: string }): Promise<CloudKassaPhoneCode> {
+    return this.postJson('/api/v1/admin/cloud-kassa/setup', body);
+  }
+
+  async cloudKassaPhoneCode(pin: string): Promise<CloudKassaPhoneCode> {
+    return this.postJson('/api/v1/admin/cloud-kassa/phone-code', { pin });
+  }
+
+  async linkCloudKassaCabinet(pin: string): Promise<{ cabinet: string }> {
+    return this.postJson('/api/v1/admin/cloud-kassa/link-cabinet', { pin });
+  }
+
+  private postJson<T>(endpoint: string, body: unknown): Promise<T> {
+    return this.request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   async getStaff(): Promise<{ staff: CabinetStaff[] }> {
     return this.request('/api/v1/admin/staff');
   }
@@ -329,6 +354,25 @@ export interface LicenceInfo {
     readonly amountTiyin: string;
     readonly status: 'issued' | 'paid' | 'void';
   }[];
+}
+
+export type CloudKassaStatus =
+  | { available: false }
+  | { available: true; reachable: false }
+  | {
+      available: true;
+      reachable: true;
+      domain: string;
+      needsSetup: boolean;
+      cabinetLinked: boolean;
+    };
+
+export interface CloudKassaPhoneCode {
+  code: string;
+  expiresAtMs: number;
+  domain: string;
+  /** Only after setup: `linked`, `store_has_kassa` or another reason it was not linked. */
+  cabinet?: string;
 }
 
 export interface CabinetDevice {

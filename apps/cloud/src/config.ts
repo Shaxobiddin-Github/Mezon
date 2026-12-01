@@ -36,6 +36,19 @@ export const CloudConfigSchema = z.object({
     .string()
     .regex(/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/, 'PUBLIC_BASE_URL: https origin without a path')
     .optional(),
+  /**
+   * C27 cloud kassa control (all three or none, env only): the kassa container's control channel
+   * on the private network, its shared secret, and the organization that owns the kassa.
+   */
+  cloudKassaUrl: z
+    .string()
+    .regex(/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/, 'CLOUD_KASSA_URL: http(s) origin without a path')
+    .optional(),
+  cloudKassaToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,256}$/, 'CLOUD_KASSA_TOKEN: 32-256 chars [A-Za-z0-9_-]')
+    .optional(),
+  cloudKassaOrgId: z.string().uuid('CLOUD_KASSA_ORG_ID must be a uuid').optional(),
 });
 
 export type CloudConfig = z.infer<typeof CloudConfigSchema>;
@@ -55,6 +68,9 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     telegramDigestHour: env.TELEGRAM_DIGEST_HOUR,
     telegramReminderHour: env.TELEGRAM_REMINDER_HOUR,
     publicBaseUrl: env.PUBLIC_BASE_URL || undefined,
+    cloudKassaUrl: env.CLOUD_KASSA_URL || undefined,
+    cloudKassaToken: env.CLOUD_KASSA_TOKEN || undefined,
+    cloudKassaOrgId: env.CLOUD_KASSA_ORG_ID?.toLowerCase() || undefined,
   });
 
   if (!result.success) {
@@ -70,6 +86,16 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
   ) {
     throw new Error(
       'Invalid Cloud configuration: TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET must be set together',
+    );
+  }
+  const kassaParts = [
+    result.data.cloudKassaUrl,
+    result.data.cloudKassaToken,
+    result.data.cloudKassaOrgId,
+  ].filter((v) => v !== undefined).length;
+  if (kassaParts !== 0 && kassaParts !== 3) {
+    throw new Error(
+      'Invalid Cloud configuration: CLOUD_KASSA_URL, CLOUD_KASSA_TOKEN and CLOUD_KASSA_ORG_ID must be set together',
     );
   }
   return result.data;

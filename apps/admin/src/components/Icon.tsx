@@ -34,6 +34,12 @@ const PATHS = {
       <path d="M8 20h8M12 16v4" />
     </>
   ),
+  phone: (
+    <>
+      <rect x="7" y="2" width="10" height="20" rx="2" />
+      <path d="M11 18h2" />
+    </>
+  ),
   chart: (
     <>
       <path d="M4 20V4" />

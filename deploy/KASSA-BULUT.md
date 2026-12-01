@@ -29,6 +29,42 @@ Tekshirish: `https://<KASSA1_DOMAIN>/lan/hello` javobida
 > Bu zararsiz, lekin `--remove-orphans` qo'shilsa kassa konteyneri o'chadi. Baza volumda qoladi,
 > ammo telefonlar ulanolmay qoladi.
 
+## 2b. Kabinetdan boshqarish (tavsiya: egasi server buyrug'isiz ishlaydi)
+
+Shunda egasi kassani kabinetning o'zida ochadi: **Kompyutersiz kassa → ism va PIN → "Kassani
+ochish"**. Kassa egasi yaratiladi, kabinetga ulanadi va telefon uchun kod chiqadi. Keyingi
+telefonlar uchun kod ham shu yerdan, PIN bilan olinadi. 3–5-bo'limlar kerak bo'lmaydi.
+
+`deploy/.env` ga qo'shing:
+
+```
+KASSA1_CONTROL_TOKEN=<openssl rand -hex 32 natijasi>
+CLOUD_KASSA_URL=http://kassa-1:47822
+CLOUD_KASSA_ORG_ID=<kassa egasining tashkilot ID si>
+```
+
+Tashkilot ID sini shu buyruq bilan bilib olasiz. Kerakli qatorni nomidan tanlang:
+
+```
+docker exec mezon-postgres psql -U mezon_admin -d mezon_cloud -c "SELECT id, name FROM cloud_organizations"
+```
+
+Keyin kassani va bulutni qayta ishga tushiring:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.tunnel.yml -f docker-compose.kassa.yml up -d kassa-1 cloud
+docker logs --tail=5 mezon-kassa-1
+docker logs --tail=20 mezon-cloud-api
+```
+
+- Kassa logida `cabinet control on :47822` chiqishi kerak.
+- Uchta qiymat birga beriladi. Bittasi bo'sh qolsa, bulut ishga tushmaydi va logda
+  `must be set together` xatosi chiqadi.
+- 47822 port faqat ichki Docker tarmog'ida turadi. Unga Cloudflare'da public hostname
+  **bermang**. Cloudflare'da faqat `KASSA1_DOMAIN` → `http://kassa-1:47821` bo'ladi.
+- Bu kanalda ham egasining PIN i so'raladi. Kassani faqat bir marta ochish mumkin, shuning uchun
+  token bilan mavjud kassani egallab bo'lmaydi.
+
 ## 3. Egasini yaratish (bir marta)
 
 PIN buyruq qatoriga yozilmaydi, muhit o'zgaruvchisi bilan beriladi:

@@ -153,7 +153,15 @@ describe('C26 cloud kassa config', () => {
       dataDir: '/data',
       terminalPort: 47821,
       hubPort: 47800,
+      controlToken: null,
+      controlPort: 47822,
     });
+    // C27: the cabinet control channel only with a strong token.
+    const env = { HUB_PUBLIC_ORIGIN: ORIGIN, HUB_DATA_KEY: key };
+    expect(loadCloudKassaConfig({ ...env, HUB_CONTROL_TOKEN: 'z'.repeat(40) }).controlToken).toBe(
+      'z'.repeat(40),
+    );
+    expect(() => loadCloudKassaConfig({ ...env, HUB_CONTROL_TOKEN: 'short' })).toThrow(/32/);
     expect(() =>
       loadCloudKassaConfig({ HUB_PUBLIC_ORIGIN: 'http://x.uz', HUB_DATA_KEY: key }),
     ).toThrow(/https/);

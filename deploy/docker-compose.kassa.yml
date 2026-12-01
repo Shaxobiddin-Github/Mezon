@@ -17,6 +17,9 @@ services:
       HUB_PUBLIC_ORIGIN: https://${KASSA1_DOMAIN:?KASSA1_DOMAIN is required}
       # base64 of 32 random bytes (openssl rand -base64 32); lives only in deploy/.env
       HUB_DATA_KEY: ${KASSA1_DATA_KEY:?KASSA1_DATA_KEY is required}
+      # C27: the cabinet sets the kassa up through a private control channel on :47822 (never give it
+      # a public hostname). Same value as the cloud's CLOUD_KASSA_TOKEN; empty = no control channel.
+      HUB_CONTROL_TOKEN: ${KASSA1_CONTROL_TOKEN:-}
     volumes:
       - mezon_kassa1_data:/data
     networks:

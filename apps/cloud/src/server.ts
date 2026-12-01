@@ -57,6 +57,7 @@ import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
+import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
 import {
   MIN_CLIENT_VERSION,
   SyncPushRequestSchema,
@@ -109,6 +110,8 @@ export interface BuildServerOptions {
   readonly syncParkedStore?: CloudSyncParkedStore;
   readonly idGen?: { nextId(): UuidV7 };
   readonly clock?: { nowMs(): UnixMs };
+  /** C27: fetch used to reach the cloud kassa's control channel (tests inject a fake). */
+  readonly cloudKassaFetch?: typeof fetch;
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -1018,6 +1021,18 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       idGen,
       clock,
     }),
+  });
+  // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
+  registerCloudKassaRoutes(app, {
+    config,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    cabinetStore,
+    tenantStore,
+    deviceStore,
+    licenceService,
+    idGen,
+    clock,
+    ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
   // V2 / F5: online shop window (public) and its cabinet side.
   registerShopRoutes(app, {

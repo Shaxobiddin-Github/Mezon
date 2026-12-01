@@ -63,6 +63,10 @@ services:
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       # C24: the bot opens <PUBLIC_BASE_URL>/s/<slug> as a Telegram Mini App (https origin)
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://${CLOUD_DOMAIN}}
+      # C27: "Kompyutersiz kassa" from the cabinet (optional; all three or none, see KASSA-BULUT.md)
+      CLOUD_KASSA_URL: ${CLOUD_KASSA_URL:-}
+      CLOUD_KASSA_TOKEN: ${KASSA1_CONTROL_TOKEN:-}
+      CLOUD_KASSA_ORG_ID: ${CLOUD_KASSA_ORG_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
