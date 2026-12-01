@@ -66,6 +66,45 @@ export class CloudCabinetStore {
     });
   }
 
+  /** C29: the live photo row of a product as a sync payload, or null. */
+  async loadProductImageRow(
+    organizationId: UuidV7,
+    productId: UuidV7,
+  ): Promise<SyncRowPayload | null> {
+    const map = columnMap('product_images');
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<Record<string, unknown>>(
+        `SELECT * FROM product_images
+          WHERE organization_id = $1 AND product_id = $2 AND deleted_at_ms IS NULL
+          ORDER BY updated_at_ms DESC LIMIT 1`,
+        [organizationId, productId],
+      );
+      return res.rows[0] ? toPayload(map, res.rows[0]) : null;
+    });
+  }
+
+  /** C29: live photos of the given products (the cabinet's product list). */
+  async listProductImages(
+    organizationId: UuidV7,
+    productIds: readonly UuidV7[],
+  ): Promise<{ readonly productId: string; readonly mime: string; readonly dataBase64: string }[]> {
+    if (productIds.length === 0) return [];
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{ product_id: string; mime: string; data_base64: string }>(
+        `SELECT DISTINCT ON (product_id) product_id::text AS product_id, mime, data_base64
+           FROM product_images
+          WHERE organization_id = $1 AND product_id = ANY($2::uuid[]) AND deleted_at_ms IS NULL
+          ORDER BY product_id, updated_at_ms DESC`,
+        [organizationId, productIds],
+      );
+      return res.rows.map((r) => ({
+        productId: r.product_id,
+        mime: r.mime,
+        dataBase64: r.data_base64,
+      }));
+    });
+  }
+
   /**
    * The signed-in cabinet user as they are NOW (role and status from the database, not from the
    * access token, which may be minutes old). Null when blocked or no longer owner/manager.

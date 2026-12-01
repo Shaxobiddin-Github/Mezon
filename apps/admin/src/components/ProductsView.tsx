@@ -10,6 +10,7 @@ import {
   parseSomToTiyin,
   unitLabel,
 } from '../utils/format.js';
+import { preparePhoto } from '../utils/photo.js';
 
 /** T2.7b: one product's price editor and price history (who, when, why). */
 const PriceEditor: React.FC<{
@@ -126,13 +127,139 @@ const PriceEditor: React.FC<{
   );
 };
 
+/** C29: a product's photo: pick a new one (resized in the browser) or remove it. */
+const PhotoEditor: React.FC<{
+  readonly product: AdminProductItemDto;
+  readonly photoUrl: string | null;
+  readonly onChanged: (dataUrl: string | null) => void;
+  readonly onClose: () => void;
+}> = ({ product, photoUrl, onChanged, onClose }) => {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const pick = async (file: File | undefined) => {
+    if (file === undefined) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      let photo: Awaited<ReturnType<typeof preparePhoto>>;
+      try {
+        photo = await preparePhoto(file);
+      } catch {
+        setMessage(t('admin.products.photoBad'));
+        return;
+      }
+      await adminApi.setProductImage(product.id, {
+        mime: photo.mime,
+        dataBase64: photo.dataBase64,
+      });
+      onChanged(photo.dataUrl);
+      setMessage(t('admin.products.photoSaved'));
+    } catch (err) {
+      setMessage(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await adminApi.deleteProductImage(product.id);
+      onChanged(null);
+      setMessage(t('admin.products.photoRemoved'));
+    } catch (err) {
+      setMessage(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="bg-slate-50 border-t border-slate-200 px-4 py-3 space-y-3"
+      data-testid="photo-editor"
+    >
+      <div className="flex flex-wrap items-center gap-4">
+        {photoUrl !== null ? (
+          <img
+            src={photoUrl}
+            alt={product.name}
+            className="h-32 w-32 rounded-lg border border-slate-200 bg-white object-cover"
+          />
+        ) : (
+          <div className="grid h-32 w-32 place-items-center rounded-lg border border-dashed border-slate-300 bg-white text-xs text-slate-400">
+            {t('admin.products.photoNone')}
+          </div>
+        )}
+        <div className="flex flex-col gap-2">
+          <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-60' : ''}`}>
+            {t('admin.products.photoPick')}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={busy}
+              data-testid="photo-input"
+              onChange={(e) => {
+                void pick(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {photoUrl !== null && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void remove()}
+              className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+            >
+              {t('admin.products.photoRemove')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+          >
+            {t('admin.products.cancel')}
+          </button>
+        </div>
+      </div>
+      <p className="text-xs text-slate-500">{t('admin.products.photoHint')}</p>
+      {message && <p className="text-xs text-slate-700">{message}</p>}
+    </div>
+  );
+};
+
 export const ProductsView: React.FC = () => {
   const [items, setItems] = useState<AdminProductItemDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; kind: 'price' | 'photo' } | null>(null);
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+
+  const loadPhotos = async (ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    try {
+      const res = await adminApi.getProductImages(ids);
+      setPhotos((prev) => {
+        const next = { ...prev };
+        for (const img of res.images) {
+          next[img.productId] = `data:${img.mime};base64,${img.dataBase64}`;
+        }
+        return next;
+      });
+    } catch {
+      // photos are a nicety: the list works without them
+    }
+  };
+
+  const toggle = (id: string, kind: 'price' | 'photo') =>
+    setOpen(open !== null && open.id === id && open.kind === kind ? null : { id, kind });
 
   const load = async (reset: boolean) => {
     setLoading(true);
@@ -145,6 +272,7 @@ export const ProductsView: React.FC = () => {
       });
       setItems((prev) => (reset ? res.items : [...prev, ...res.items]));
       setNextCursor(res.nextCursor);
+      void loadPhotos(res.items.map((x) => x.id));
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -176,28 +304,63 @@ export const ProductsView: React.FC = () => {
         {items.map((p) => (
           <div key={p.id}>
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-              <div className="min-w-0">
-                <p className="font-medium text-slate-900 truncate">{p.name}</p>
-                <p className="text-xs text-slate-500">
-                  {t('admin.products.col.stock')}: {formatQty(p.currentStockMilli)}{' '}
-                  {unitLabel(p.unit)}
-                </p>
+              <div className="flex min-w-0 items-center gap-3">
+                {photos[p.id] !== undefined ? (
+                  <img
+                    src={photos[p.id]}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 object-cover"
+                    data-testid="product-photo"
+                  />
+                ) : (
+                  <div className="h-12 w-12 shrink-0 rounded-lg border border-dashed border-slate-300 bg-slate-50" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-900 truncate">{p.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {t('admin.products.col.stock')}: {formatQty(p.currentStockMilli)}{' '}
+                    {unitLabel(p.unit)}
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-3">
                 <span className="font-semibold text-slate-900">{formatSom(p.priceTiyin)}</span>
                 <button
                   type="button"
                   className="text-xs font-semibold text-indigo-600"
-                  onClick={() => setOpenId(openId === p.id ? null : p.id)}
+                  data-testid="photo-open"
+                  onClick={() => toggle(p.id, 'photo')}
+                >
+                  {t('admin.products.photo')}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-600"
+                  onClick={() => toggle(p.id, 'price')}
                 >
                   {t('admin.products.changePrice')}
                 </button>
               </div>
             </div>
-            {openId === p.id && (
+            {open?.id === p.id && open.kind === 'photo' && (
+              <PhotoEditor
+                product={p}
+                photoUrl={photos[p.id] ?? null}
+                onClose={() => setOpen(null)}
+                onChanged={(url) =>
+                  setPhotos((prev) => {
+                    const next = { ...prev };
+                    if (url === null) delete next[p.id];
+                    else next[p.id] = url;
+                    return next;
+                  })
+                }
+              />
+            )}
+            {open?.id === p.id && open.kind === 'price' && (
               <PriceEditor
                 product={p}
-                onClose={() => setOpenId(null)}
+                onClose={() => setOpen(null)}
                 onSaved={(tiyin) =>
                   setItems((prev) =>
                     prev.map((x) => (x.id === p.id ? { ...x, priceTiyin: tiyin } : x)),

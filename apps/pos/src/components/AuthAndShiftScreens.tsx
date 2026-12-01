@@ -5,6 +5,7 @@ import { type HubApiClient, HubApiError } from '../api/hub-client.js';
 import { usePosStore } from '../store/pos-store.js';
 import { generateBrowserUuidV7 } from '../utils/browser-uuid.js';
 import { Icon } from './Icon.js';
+import { GuzarMark } from './GuzarMark.js';
 
 export function SetupScreen({
   api,
@@ -150,7 +151,7 @@ export function LoginScreen({
       <div className="pos-login-users">
         <div className="pos-auth-head">
           <span className="pos-logo-mark pos-logo-lg" aria-hidden="true">
-            G
+            <GuzarMark />
           </span>
           <div>
             <h2>{t('auth.title')}</h2>

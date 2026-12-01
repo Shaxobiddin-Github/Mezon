@@ -5,7 +5,13 @@ import { LoginResponseSchema } from '@mezon/contracts';
 import type { PinHasher } from '@mezon/domain';
 import { FixedClock, SeededRandomSource } from '@mezon/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEMO_CATALOG, DEMO_CUSTOMERS, demoBarcode, ean13CheckDigit } from './demo-catalog.js';
+import {
+  DEMO_CATALOG,
+  DEMO_CUSTOMERS,
+  demoBarcode,
+  demoPhoto,
+  ean13CheckDigit,
+} from './demo-catalog.js';
 import { createHubServer } from './index.js';
 
 const HOST = '127.0.0.1:47879';
@@ -54,8 +60,12 @@ async function boot(seed: number) {
     headers: h(owner),
     payload: { fullName: 'Menejer', username: 'mgr', role: 'manager', pin: '739104' },
   });
-  const call = (token: string, method: 'GET' | 'POST', url: string, payload?: object) =>
-    hub.app.inject({ method, url, headers: h(token), ...(payload ? { payload } : {}) });
+  const call = (
+    token: string,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    url: string,
+    payload?: object,
+  ) => hub.app.inject({ method, url, headers: h(token), ...(payload ? { payload } : {}) });
   return { hub, owner, manager: await login('mgr', '739104'), call };
 }
 
@@ -87,13 +97,23 @@ describe('C18 starter catalog data', () => {
   });
 });
 
-describe('POST /settings/demo-catalog', () => {
+// Loading 100 goods with photos takes a few seconds on a slow CI runner.
+describe('POST /settings/demo-catalog', { timeout: 30_000 }, () => {
   it('owner loads 100 goods with stock and customers once; a scan finds a product', async () => {
     const env = await boot(9101);
     try {
       const r = await env.call(env.owner, 'POST', '/settings/demo-catalog');
       expect(r.statusCode, r.body).toBe(200);
-      expect(r.json()).toEqual({ categories: 10, products: 100, customers: DEMO_CUSTOMERS.length });
+      expect(r.json()).toEqual({
+        categories: 10,
+        products: 100,
+        customers: DEMO_CUSTOMERS.length,
+        photos: 100,
+      });
+      const stamps = (await env.call(env.owner, 'GET', '/catalog/image-stamps')).json<{
+        images: unknown[];
+      }>();
+      expect(stamps.images).toHaveLength(100);
 
       const list = (await env.call(env.owner, 'GET', '/products?limit=1')).json<{
         total: number;
@@ -161,6 +181,73 @@ describe('POST /settings/demo-catalog', () => {
       const sold = await scan();
       expect(sold.statusCode, sold.body).toBe(201);
       expect(sold.body).toContain(patir?.name ?? 'x');
+    } finally {
+      await env.hub.close();
+    }
+  });
+
+  it('C29: every starter good has a small real WebP photo', () => {
+    for (const [ci, category] of DEMO_CATALOG.entries()) {
+      for (const pi of category.products.keys()) {
+        const b64 = demoPhoto(ci + 1, pi + 1);
+        expect(b64, `${String(ci + 1)}-${String(pi + 1)}`).not.toBeNull();
+        const bytes = Buffer.from(b64 ?? '', 'base64');
+        expect(bytes.subarray(0, 4).toString('latin1')).toBe('RIFF');
+        expect(bytes.subarray(8, 12).toString('latin1')).toBe('WEBP');
+        expect(bytes.length).toBeLessThanOrEqual(60_000);
+      }
+    }
+  });
+
+  it('C29: photos are filled on a starter catalog without them; own photos and goods untouched', async () => {
+    const env = await boot(9103);
+    try {
+      expect((await env.call(env.owner, 'POST', '/settings/demo-catalog')).statusCode).toBe(200);
+      const products = (await env.call(env.owner, 'GET', '/products?limit=200')).json<{
+        products: { id: string; name: string }[];
+      }>().products;
+      const patir = products.find((x) => x.name === DEMO_CATALOG[0]?.products[0]?.name);
+      const obi = products.find((x) => x.name === DEMO_CATALOG[0]?.products[1]?.name);
+      const baton = products.find((x) => x.name === DEMO_CATALOG[0]?.products[2]?.name);
+      if (!patir || !obi || !baton) throw new Error('starter goods missing');
+      // as on a kassa that loaded the catalog before C29: no photos at all…
+      for (const x of products) {
+        await env.call(env.owner, 'DELETE', `/products/${x.id}/image`);
+      }
+      // …except one the owner chose, and one starter good renamed by the owner
+      const own = demoPhoto(7, 1) ?? '';
+      expect(
+        (
+          await env.call(env.owner, 'PUT', `/products/${patir.id}/image`, {
+            mime: 'image/webp',
+            dataBase64: own,
+          })
+        ).statusCode,
+      ).toBe(200);
+      const renamed = await env.call(env.owner, 'PATCH', `/products/${baton.id}`, {
+        name: 'Baton (bizniki)',
+      });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+
+      expect((await env.call(env.manager, 'POST', '/settings/demo-photos')).statusCode).toBe(403);
+      const r = await env.call(env.owner, 'POST', '/settings/demo-photos');
+      expect(r.statusCode, r.body).toBe(200);
+      expect(r.json()).toEqual({ photos: 98 });
+
+      const data = async (id: string) =>
+        (await env.call(env.owner, 'GET', `/products/${id}/image-data`)).json<{
+          dataBase64?: string;
+        }>().dataBase64;
+      expect(await data(patir.id)).toBe(own); // the owner's photo stays
+      expect(await data(obi.id)).toBe(demoPhoto(1, 2));
+      expect(
+        (await env.call(env.owner, 'GET', `/products/${baton.id}/image-data`)).statusCode,
+      ).toBe(404);
+
+      // running it again changes nothing
+      expect((await env.call(env.owner, 'POST', '/settings/demo-photos')).json()).toEqual({
+        photos: 0,
+      });
     } finally {
       await env.hub.close();
     }

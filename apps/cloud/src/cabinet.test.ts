@@ -343,6 +343,73 @@ describePg('@mezon/cloud - T2.7b cabinet writes (price) through the event writer
     expect(pb.sale_price).toBe('1000000');
   });
 
+  it('C29: product photo from the cabinet: one live row, a sync event for the kassas, checked', async () => {
+    // its own address, so this login does not count against the shared login rate limit
+    const login = await server.inject({
+      method: 'POST',
+      url: '/api/v1/admin/auth/login',
+      remoteAddress: '10.29.0.1',
+      payload: { login: 'kab_a@guzar.uz', password },
+    });
+    expect(login.statusCode, login.payload).toBe(200);
+    const auth = {
+      authorization: `Bearer ${(JSON.parse(login.payload) as { accessToken: string }).accessToken}`,
+    };
+    const jpeg = (fill: number) =>
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...new Array<number>(28).fill(fill)]).toString('base64');
+    const put = (id: string, body: Record<string, unknown>) =>
+      server.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/products/${id}/image`,
+        headers: auth,
+        payload: body,
+      });
+    const images = async () =>
+      (
+        JSON.parse(
+          (
+            await server.inject({
+              method: 'GET',
+              url: `/api/v1/admin/products/images?ids=${productA},${productB}`,
+              headers: auth,
+            })
+          ).payload,
+        ) as { images: { productId: string; dataBase64: string }[] }
+      ).images;
+
+    const first = await put(productA, { mime: 'image/jpeg', dataBase64: jpeg(1) });
+    expect(first.statusCode, first.payload).toBe(200);
+    expect(await images()).toEqual([
+      { productId: productA, mime: 'image/jpeg', dataBase64: jpeg(1) },
+    ]);
+    expect((await put(productA, { mime: 'image/jpeg', dataBase64: jpeg(2) })).statusCode).toBe(200);
+    const rows = await q<{ id: string; byte_size: number; deleted_at_ms: string | null }>(
+      'SELECT id, byte_size, deleted_at_ms::text AS deleted_at_ms FROM product_images WHERE product_id = $1',
+      [productA],
+    );
+    expect(rows).toHaveLength(1); // replaced, not added
+    expect(rows[0]).toMatchObject({ byte_size: 32, deleted_at_ms: null });
+    const ev = await q<{ type: string }>(
+      `SELECT type FROM cloud_sync_events WHERE entity = 'product_images' AND entity_id = $1
+        ORDER BY position`,
+      [rows[0].id],
+    );
+    expect(ev.map((e) => e.type)).toEqual(['product_image.created', 'product_image.updated']);
+
+    // refused: not an image, another organization's product
+    const fake = Buffer.from('<svg onload=alert(1)>xxxxxxxxxxxxxxxx').toString('base64');
+    expect((await put(productA, { mime: 'image/jpeg', dataBase64: fake })).statusCode).toBe(400);
+    expect((await put(productB, { mime: 'image/jpeg', dataBase64: jpeg(3) })).statusCode).toBe(404);
+
+    const del = await server.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/products/${productA}/image`,
+      headers: auth,
+    });
+    expect(del.statusCode, del.payload).toBe(200);
+    expect(await images()).toEqual([]);
+  });
+
   it('devices: list without the cloud virtual device; only the owner revokes; another org cannot', async () => {
     const kassa = idGen.nextId();
     const storeRow = await q<{ id: string }>(

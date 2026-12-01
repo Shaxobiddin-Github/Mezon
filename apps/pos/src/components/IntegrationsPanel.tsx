@@ -45,6 +45,7 @@ export function IntegrationsPanel(props: {
 }) {
   const { api, role, onError, onChanged, onCatalogLoaded } = props;
   const [catalogLoaded, setCatalogLoaded] = useState<LoadDemoCatalogResponse | null>(null);
+  const [photosFilled, setPhotosFilled] = useState<number | null>(null);
   const [st, setSt] = useState<IntegrationsStatusResponse | null>(null);
   const [prefixes, setPrefixes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,6 +91,18 @@ export function IntegrationsPanel(props: {
     setBusy(true);
     try {
       setCatalogLoaded(await api.loadDemoCatalog());
+      onCatalogLoaded?.();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fillPhotos = async () => {
+    setBusy(true);
+    try {
+      setPhotosFilled((await api.fillDemoPhotos()).photos);
       onCatalogLoaded?.();
     } catch (err) {
       onError(err);
@@ -198,6 +211,26 @@ export function IntegrationsPanel(props: {
             >
               {t('integrations.catalog.load')}
             </button>
+          )}
+          {catalogLoaded === null && (
+            <>
+              <p className="pos-int-text">{t('integrations.catalog.photos')}</p>
+              {photosFilled !== null ? (
+                <p className="pos-int-ok" data-testid="demo-photos-done">
+                  {t('integrations.catalog.photosDone', { photos: String(photosFilled) })}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  className="pos-btn"
+                  data-testid="demo-photos-load"
+                  disabled={busy}
+                  onClick={() => void fillPhotos()}
+                >
+                  {t('integrations.catalog.photosLoad')}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

@@ -50,6 +50,7 @@ export default tseslint.config(
       '.mezon/**',
       'apps/android/www/**',
       'apps/android/android/**',
+      'apps/hub/src/demo-photos.ts',
     ],
   },
   ...tseslint.configs.recommendedTypeChecked,

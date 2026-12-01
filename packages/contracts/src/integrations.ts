@@ -86,5 +86,13 @@ export const LoadDemoCatalogResponseSchema = z.strictObject({
   categories: z.number().int().min(0),
   products: z.number().int().min(0),
   customers: z.number().int().min(0),
+  /** C29: how many goods got a starter photo (absent from a kassa older than C29). */
+  photos: z.number().int().min(0).optional(),
 });
 export type LoadDemoCatalogResponse = z.infer<typeof LoadDemoCatalogResponseSchema>;
+
+/** C29: starter photos put on goods of the starter catalog that had none. */
+export const FillDemoPhotosResponseSchema = z.strictObject({
+  photos: z.number().int().min(0),
+});
+export type FillDemoPhotosResponse = z.infer<typeof FillDemoPhotosResponseSchema>;

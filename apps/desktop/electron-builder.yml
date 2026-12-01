@@ -4,6 +4,7 @@ copyright: Copyright © 2026 Mezon
 directories:
   app: dist-app
   output: dist-electron
+  buildResources: resources
 asar: true
 asarUnpack:
   - '**/*.node'
@@ -24,6 +25,7 @@ win:
     - target: nsis
       arch:
         - x64
+  icon: resources/icon.png
   artifactName: Guzar-Setup-${version}-${arch}.${ext}
   signAndEditExecutable: false
 nsis:

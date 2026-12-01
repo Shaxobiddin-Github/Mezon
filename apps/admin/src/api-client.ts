@@ -17,6 +17,13 @@ import type {
   DailySalesReportResponseDto,
 } from '@mezon/contracts';
 
+/** C29: a product photo as the cabinet receives it. */
+export interface ProductPhoto {
+  readonly productId: string;
+  readonly mime: string;
+  readonly dataBase64: string;
+}
+
 export interface AdminUser {
   readonly id: string;
   readonly organizationId: string;
@@ -269,6 +276,30 @@ export class AdminApiClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    });
+  }
+
+  /** C29: live photos of these products (at most 40 ids). */
+  async getProductImages(ids: readonly string[]): Promise<{ images: ProductPhoto[] }> {
+    return this.request(
+      `/api/v1/admin/products/images?ids=${ids.map(encodeURIComponent).join(',')}`,
+    );
+  }
+
+  async setProductImage(
+    productId: string,
+    body: { mime: 'image/jpeg' | 'image/webp' | 'image/png'; dataBase64: string },
+  ): Promise<{ saved: true }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/image`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteProductImage(productId: string): Promise<{ deleted: true }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/image`, {
+      method: 'DELETE',
     });
   }
 

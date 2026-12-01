@@ -44,6 +44,7 @@ import './App.css';
 import { describeHubError } from './utils/error-text.js';
 import { findTouchedLine, type ScanResult } from './utils/live-scan.js';
 import { LinkBarcodeModal } from './components/LinkBarcodeModal.js';
+import { GuzarMark } from './components/GuzarMark.js';
 import type { CartDetailDto } from '@mezon/contracts';
 
 function resolveBrowserFallbackBaseUrl(): string | null {
@@ -740,7 +741,7 @@ export function App() {
       <header className="pos-header">
         <div className="pos-header-brand">
           <span className="pos-logo-mark" aria-hidden="true">
-            G
+            <GuzarMark />
           </span>
           <h1 className="pos-header-title">{t('app.title')}</h1>
           {demoMode ? (
