@@ -3650,3 +3650,370 @@ html.pos-camera-live .pos-live * {
   grid-template-columns: 1fr auto;
   gap: 8px;
 }
+
+/* ---------- C31: product catalog (photos, cards / table, sorting) ---------- */
+.pos-catalog-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.pos-catalog-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.pos-catalog-search .pos-input {
+  width: 100%;
+  padding-left: 42px;
+}
+.pos-catalog-search-icon {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.pos-catalog-create {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pos-catalog-create .pos-nav-icon {
+  width: 20px;
+  height: 20px;
+}
+.pos-catalog-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.pos-catalog-select {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 280px;
+}
+.pos-catalog-viewswitch {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+}
+.pos-catalog-viewswitch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pos-catalog-viewswitch button .pos-nav-icon {
+  width: 18px;
+  height: 18px;
+}
+.pos-catalog-viewswitch button.is-active {
+  background: var(--bg-surface);
+  color: var(--brand-text);
+  box-shadow: var(--shadow-sm);
+}
+.pos-catalog-count {
+  margin: 12px 0 8px;
+  font-size: 13px;
+}
+.pos-catalog-empty {
+  padding: 32px 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+
+/* Cards */
+.pos-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.pos-catalog-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.pos-catalog-card:hover {
+  border-color: var(--brand);
+  box-shadow: var(--shadow);
+}
+.pos-catalog-card:active {
+  transform: scale(0.985);
+}
+.pos-catalog-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.pos-catalog-card-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--bg-elevated);
+}
+.pos-catalog-card-photo.pos-thumb-letter {
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  font-weight: 800;
+}
+.pos-catalog-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+.pos-catalog-card-name {
+  font-weight: 650;
+  font-size: 15px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pos-catalog-card-cat {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pos-catalog-card-price {
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--brand-text);
+  font-variant-numeric: tabular-nums;
+}
+.pos-catalog-card-price strong {
+  white-space: nowrap;
+}
+.pos-catalog-card-price small {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.pos-catalog-card-flag {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-warning);
+  color: var(--warning-text);
+}
+.pos-catalog-card-edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  box-shadow: var(--shadow-sm);
+}
+.pos-catalog-card-edit .pos-nav-icon {
+  width: 16px;
+  height: 16px;
+}
+[data-theme='dark'] .pos-catalog-card-edit {
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--text-primary);
+}
+[data-theme='dark'] .pos-catalog-card-price {
+  color: var(--text-primary);
+}
+[data-theme='dark'] .pos-thumb-letter {
+  filter: saturate(1.2) brightness(0.85);
+}
+
+/* Table */
+.pos-catalog-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+.pos-catalog-table {
+  margin: 0;
+}
+.pos-catalog-table td {
+  vertical-align: middle;
+}
+.pos-catalog-tr {
+  cursor: pointer;
+}
+.pos-catalog-th-photo {
+  width: 64px;
+}
+.pos-catalog-thumb {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+}
+.pos-catalog-thumb.pos-thumb-letter {
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 800;
+  border: 0;
+}
+.pos-catalog-table .pos-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pos-catalog-table .pos-btn .pos-nav-icon {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 760px) {
+  .pos-modal-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .pos-modal-header .pos-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .pos-modal-header .pos-tabs .pos-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .pos-modal-header .pos-tabs .pos-btn .pos-nav-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+  }
+  /* pages on a phone: the card uses the width instead of nested margins */
+  .pos-main > .pos-page-host {
+    padding: 10px 8px;
+  }
+  .pos-page-host > .pos-modal-backdrop > .pos-modal-card {
+    padding: 14px 12px;
+  }
+  .pos-catalog-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pos-catalog-controls > .pos-catalog-select:first-child {
+    grid-column: 1 / -1;
+  }
+  .pos-catalog-controls > .pos-btn {
+    min-width: 0;
+  }
+  .pos-catalog-create {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+  }
+  .pos-catalog-create .pos-nav-icon {
+    width: 24px;
+    height: 24px;
+  }
+  .pos-catalog-select {
+    width: 100%;
+    max-width: none;
+    font-size: 15px;
+  }
+  .pos-catalog-viewswitch {
+    margin-left: 0;
+  }
+  .pos-catalog-viewswitch button {
+    padding: 0 10px;
+  }
+  .pos-catalog-viewswitch button span {
+    display: none;
+  }
+  .pos-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pos-catalog-card-body {
+    padding: 8px 10px 10px;
+  }
+  .pos-catalog-card-name {
+    font-size: 14px;
+  }
+  .pos-catalog-col-wide,
+  .pos-catalog-col-edit {
+    display: none;
+  }
+  .pos-catalog-unit {
+    display: block;
+    font-size: 12px;
+  }
+  .pos-catalog-table td,
+  .pos-catalog-table th {
+    padding: 8px 6px;
+  }
+  .pos-catalog-th-photo {
+    width: 52px;
+  }
+  .pos-catalog-thumb {
+    width: 44px;
+    height: 44px;
+  }
+  .pos-catalog-table .pos-btn {
+    min-width: 40px;
+    padding: 0 8px;
+    justify-content: center;
+  }
+  /* sale tiles: a photo strip, so the name and price stay in view */
+  .pos-product-list .pos-product-item > .pos-tile-photo {
+    aspect-ratio: 16 / 9;
+  }
+}

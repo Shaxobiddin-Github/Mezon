@@ -248,6 +248,21 @@ const ICONS = {
       <path d="m11 9 6 6M17 9l-6 6" />
     </>
   ),
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  list: (
+    <>
+      <rect x="4" y="5" width="4" height="4" rx="1" />
+      <rect x="4" y="15" width="4" height="4" rx="1" />
+      <path d="M11 7h9M11 17h9" />
+    </>
+  ),
   cloud: <path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.2 9.2 4.5 4.5 0 0 0 7 18z" />,
 } satisfies Record<string, ReactNode>;
 

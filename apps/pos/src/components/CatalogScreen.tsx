@@ -18,20 +18,108 @@ import {
   type ProductUnit,
   type UuidV7,
   parseQuantityDecimal,
+  parseUuidV7,
   prepareBarcodeForStorage,
   quantityToMilli,
 } from '@mezon/domain';
 import { t } from '@mezon/i18n';
 import { formatMilliToQtyString, formatTiyinToSom, parseSomInputToTiyinString } from '@mezon/ui';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import type { HubApiClient } from '../api/hub-client.js';
 import { describeHubError } from '../utils/error-text.js';
 import { type TierDraft, parseTierDrafts } from '../utils/price-tiers.js';
-import { forgetProductImage, preparePhoto } from '../utils/product-images.js';
+import {
+  forgetProductImage,
+  preparePhoto,
+  toneOf,
+  useProductImages,
+} from '../utils/product-images.js';
 import { Icon } from './Icon.js';
 
 const UNITS: readonly ProductUnit[] = ['dona', 'kg', 'g', 'litr', 'metr', 'm2', 'qadoq'];
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 200;
+
+/** C31: how the catalog is shown — photo cards (phones) or a compact table (wide screens). */
+export type CatalogView = 'grid' | 'table';
+export type CatalogSort = 'name' | 'name_desc' | 'price' | 'price_desc' | 'new';
+const CATALOG_VIEWS: readonly CatalogView[] = ['grid', 'table'];
+const CATALOG_SORTS: readonly CatalogSort[] = ['name', 'name_desc', 'price', 'price_desc', 'new'];
+const VIEW_KEY = 'mezon.pos.catalogView';
+const SORT_KEY = 'mezon.pos.catalogSort';
+
+function readPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v !== null && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writePref(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // a remembered choice is a convenience only
+  }
+}
+
+function defaultView(): CatalogView {
+  try {
+    return window.matchMedia('(max-width: 760px)').matches ? 'grid' : 'table';
+  } catch {
+    return 'table';
+  }
+}
+
+// Plain Latin order (Ch after C, as shop owners expect from A → Z), the same on every device.
+const nameCollator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+
+/** C31: the shown order of the loaded products (stable: ties keep the name order). */
+export function sortProducts(
+  list: readonly ProductSummaryDto[],
+  sort: CatalogSort,
+): ProductSummaryDto[] {
+  const byName = (a: ProductSummaryDto, b: ProductSummaryDto) =>
+    nameCollator.compare(a.name, b.name);
+  const big = (a: string, b: string) => {
+    const x = BigInt(a);
+    const y = BigInt(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  const out = [...list];
+  switch (sort) {
+    case 'name':
+      return out.sort(byName);
+    case 'name_desc':
+      return out.sort((a, b) => byName(b, a));
+    case 'price':
+      return out.sort((a, b) => big(a.salePrice, b.salePrice) || byName(a, b));
+    case 'price_desc':
+      return out.sort((a, b) => big(b.salePrice, a.salePrice) || byName(a, b));
+    case 'new':
+      return out.sort((a, b) => big(b.createdAtMs, a.createdAtMs) || byName(a, b));
+  }
+}
+
+/** Product photo, or a coloured first letter when there is none. */
+function ProductThumb(props: {
+  readonly name: string;
+  readonly url: string | undefined;
+  readonly className: string;
+  readonly testId: string;
+}) {
+  return props.url !== undefined ? (
+    <img className={props.className} src={props.url} alt="" data-testid={props.testId} />
+  ) : (
+    <span
+      className={`${props.className} pos-thumb-letter pos-tone-${String(toneOf(props.name))}`}
+      aria-hidden="true"
+    >
+      {props.name.trim().charAt(0).toUpperCase()}
+    </span>
+  );
+}
 
 /**
  * Percent text ("12", "12,5") → basis points without floats. A percent with ≤ 2 decimals has the
@@ -852,6 +940,30 @@ export function CatalogScreen(props: {
   const [editing, setEditing] = useState<ProductSummaryDto | 'new' | null>(null);
   const [defaultVatRateBp, setDefaultVatRateBp] = useState(0);
   const [categories, setCategories] = useState<readonly CategorySummaryDto[]>([]);
+  const [categoryId, setCategoryId] = useState('');
+  const [view, setViewState] = useState<CatalogView>(() =>
+    readPref(VIEW_KEY, CATALOG_VIEWS, defaultView()),
+  );
+  const [sort, setSortState] = useState<CatalogSort>(() =>
+    readPref(SORT_KEY, CATALOG_SORTS, 'name'),
+  );
+  const [photoKey, setPhotoKey] = useState(0);
+  const setView = (v: CatalogView) => {
+    setViewState(v);
+    writePref(VIEW_KEY, v);
+  };
+  const setSort = (s: CatalogSort) => {
+    setSortState(s);
+    writePref(SORT_KEY, s);
+  };
+  const shown = useMemo(() => sortProducts(products, sort), [products, sort]);
+  const photos = useProductImages(
+    api,
+    products.map((p) => p.id),
+    photoKey,
+  );
+  const categoryName = (id: string | null) =>
+    id === null ? null : (categories.find((c) => c.id === id)?.name ?? null);
 
   const reload = useCallback(async () => {
     try {
@@ -861,6 +973,7 @@ export function CatalogScreen(props: {
           limit: PAGE_SIZE,
           offset: 0,
           missingMxik: missingOnly ? true : undefined,
+          categoryId: categoryId === '' ? undefined : parseUuidV7(categoryId),
         }),
         api.countProductsMissingMxik(),
         api.listCategories(),
@@ -871,7 +984,7 @@ export function CatalogScreen(props: {
     } catch (err) {
       onError(err);
     }
-  }, [api, query, missingOnly, onError]);
+  }, [api, query, missingOnly, categoryId, onError]);
 
   useEffect(() => {
     void reload();
@@ -941,87 +1054,211 @@ export function CatalogScreen(props: {
                   {t('catalog.missingMxikWarning', { count: missingCount })}
                 </div>
               )}
-              <div className="pos-toolbar-row">
-                <input
-                  className="pos-input"
-                  data-testid="catalog-search"
-                  placeholder={t('catalog.searchPlaceholder')}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                {fiscalMode && (
-                  <>
-                    <button
-                      type="button"
-                      className={`pos-btn ${missingOnly ? '' : 'pos-btn-primary'}`}
-                      data-testid="catalog-filter-all"
-                      onClick={() => setMissingOnly(false)}
-                    >
-                      {t('catalog.filterAll')}
-                    </button>
-                    <button
-                      type="button"
-                      className={`pos-btn ${missingOnly ? 'pos-btn-primary' : ''}`}
-                      data-testid="catalog-filter-missing-mxik"
-                      onClick={() => setMissingOnly(true)}
-                    >
-                      {t('catalog.filterMissingMxik', { count: missingCount })}
-                    </button>
-                  </>
-                )}
+              <div className="pos-catalog-toolbar">
+                <div className="pos-catalog-search">
+                  <Icon name="search" className="pos-catalog-search-icon" />
+                  <input
+                    className="pos-input"
+                    data-testid="catalog-search"
+                    placeholder={t('catalog.searchPlaceholder')}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
                 <button
                   type="button"
-                  className="pos-btn pos-btn-primary"
+                  className="pos-btn pos-btn-primary pos-catalog-create"
                   data-testid="catalog-create-btn"
                   onClick={() => setEditing('new')}
                 >
+                  <Icon name="plus" />
                   {t('catalog.createButton')}
                 </button>
               </div>
-              {products.length === 0 ? (
-                <div data-testid="catalog-empty">{t('catalog.empty')}</div>
+              <div className="pos-catalog-controls">
+                <select
+                  className="pos-input pos-catalog-select"
+                  data-testid="catalog-category-filter"
+                  aria-label={t('catalog.col.category')}
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                >
+                  <option value="">{t('catalog.allCategories')}</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="pos-input pos-catalog-select"
+                  data-testid="catalog-sort"
+                  aria-label={t('catalog.sort.label')}
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as CatalogSort)}
+                >
+                  {CATALOG_SORTS.map((s) => (
+                    <option key={s} value={s}>
+                      {t(`catalog.sort.${s}`)}
+                    </option>
+                  ))}
+                </select>
+                <div
+                  className="pos-catalog-viewswitch"
+                  role="group"
+                  aria-label={t('catalog.view.label')}
+                >
+                  {CATALOG_VIEWS.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className={view === v ? 'is-active' : ''}
+                      aria-pressed={view === v}
+                      title={t(`catalog.view.${v}`)}
+                      data-testid={`catalog-view-${v}`}
+                      onClick={() => setView(v)}
+                    >
+                      <Icon name={v === 'grid' ? 'grid' : 'list'} />
+                      <span>{t(`catalog.view.${v}`)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {fiscalMode && (
+                <div className="pos-catalog-controls">
+                  <button
+                    type="button"
+                    className={`pos-btn ${missingOnly ? '' : 'pos-btn-primary'}`}
+                    data-testid="catalog-filter-all"
+                    onClick={() => setMissingOnly(false)}
+                  >
+                    {t('catalog.filterAll')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`pos-btn ${missingOnly ? 'pos-btn-primary' : ''}`}
+                    data-testid="catalog-filter-missing-mxik"
+                    onClick={() => setMissingOnly(true)}
+                  >
+                    {t('catalog.filterMissingMxik', { count: missingCount })}
+                  </button>
+                </div>
+              )}
+              <p className="pos-catalog-count pos-muted" data-testid="catalog-count">
+                {t('catalog.count', { count: shown.length })}
+              </p>
+              {shown.length === 0 ? (
+                <div className="pos-catalog-empty" data-testid="catalog-empty">
+                  {t('catalog.empty')}
+                </div>
+              ) : view === 'grid' ? (
+                <div className="pos-catalog-grid" data-testid="catalog-grid">
+                  {shown.map((p) => {
+                    const cat = categoryName(p.categoryId);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="pos-catalog-card"
+                        data-testid={`catalog-row-${p.id}`}
+                        onClick={() => setEditing(p)}
+                      >
+                        <ProductThumb
+                          name={p.name}
+                          url={photos.get(p.id)}
+                          className="pos-catalog-card-photo"
+                          testId={`catalog-photo-${p.id}`}
+                        />
+                        <span className="pos-catalog-card-body">
+                          <span className="pos-catalog-card-name">{p.name}</span>
+                          {cat !== null && <span className="pos-catalog-card-cat">{cat}</span>}
+                          <span className="pos-catalog-card-price">
+                            <strong>
+                              {formatTiyinToSom(p.salePrice)} {t('common.currency')}
+                            </strong>
+                            <small> / {t(`unit.${p.unit}`)}</small>
+                          </span>
+                          {fiscalMode && p.mxik === null && (
+                            <span className="pos-catalog-card-flag">{t('catalog.noMxik')}</span>
+                          )}
+                        </span>
+                        <span className="pos-catalog-card-edit" aria-hidden="true">
+                          <Icon name="edit" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               ) : (
-                <table className="pos-table" data-testid="catalog-table">
-                  <thead>
-                    <tr>
-                      <th>{t('catalog.col.name')}</th>
-                      <th>{t('catalog.col.code')}</th>
-                      <th>{t('catalog.col.category')}</th>
-                      <th className="pos-num">{t('catalog.col.price')}</th>
-                      {fiscalMode && <th>{t('catalog.col.mxik')}</th>}
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {products.map((p) => (
-                      <tr key={p.id} data-testid={`catalog-row-${p.id}`}>
-                        <td>
-                          <strong>{p.name}</strong>
-                        </td>
-                        <td className="pos-muted">{p.sku ?? '—'}</td>
-                        <td className="pos-muted">
-                          {categories.find((c) => c.id === p.categoryId)?.name ?? '—'}
-                        </td>
-                        <td className="pos-num">
-                          {formatTiyinToSom(p.salePrice)} {t('common.currency')}
-                        </td>
+                <div className="pos-catalog-table-wrap">
+                  <table className="pos-table pos-catalog-table" data-testid="catalog-table">
+                    <thead>
+                      <tr>
+                        <th className="pos-catalog-th-photo" aria-label={t('pos.photo.title')} />
+                        <th>{t('catalog.col.name')}</th>
+                        <th className="pos-catalog-col-wide">{t('catalog.col.category')}</th>
+                        <th className="pos-num">{t('catalog.col.price')}</th>
                         {fiscalMode && (
-                          <td className="pos-muted">{p.mxik ?? t('catalog.noMxik')}</td>
+                          <th className="pos-catalog-col-wide">{t('catalog.col.mxik')}</th>
                         )}
-                        <td>
-                          <button
-                            type="button"
-                            className="pos-btn"
-                            data-testid={`catalog-edit-${p.id}`}
-                            onClick={() => setEditing(p)}
-                          >
-                            {t('catalog.editButton')}
-                          </button>
-                        </td>
+                        <th className="pos-catalog-col-edit" />
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {shown.map((p) => (
+                        <tr
+                          key={p.id}
+                          className="pos-catalog-tr"
+                          data-testid={`catalog-row-${p.id}`}
+                          onClick={() => setEditing(p)}
+                        >
+                          <td>
+                            <ProductThumb
+                              name={p.name}
+                              url={photos.get(p.id)}
+                              className="pos-catalog-thumb"
+                              testId={`catalog-photo-${p.id}`}
+                            />
+                          </td>
+                          <td>
+                            <strong>{p.name}</strong>
+                            {p.sku !== null && <div className="pos-muted pos-small">{p.sku}</div>}
+                          </td>
+                          <td className="pos-muted pos-catalog-col-wide">
+                            {categoryName(p.categoryId) ?? '—'}
+                          </td>
+                          <td className="pos-num">
+                            <strong>{formatTiyinToSom(p.salePrice)}</strong>{' '}
+                            <span className="pos-muted pos-catalog-unit">
+                              {t('common.currency')} / {t(`unit.${p.unit}`)}
+                            </span>
+                          </td>
+                          {fiscalMode && (
+                            <td className="pos-muted pos-catalog-col-wide">
+                              {p.mxik ?? t('catalog.noMxik')}
+                            </td>
+                          )}
+                          <td className="pos-num pos-catalog-col-edit">
+                            <button
+                              type="button"
+                              className="pos-btn"
+                              data-testid={`catalog-edit-${p.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditing(p);
+                              }}
+                            >
+                              <Icon name="edit" />
+                              <span className="pos-catalog-edit-label">
+                                {t('catalog.editButton')}
+                              </span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </>
           )}
@@ -1037,6 +1274,7 @@ export function CatalogScreen(props: {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
+            setPhotoKey((k) => k + 1);
             void reload();
           }}
           onError={onError}
