@@ -6,6 +6,14 @@ export const MAX_PHOTO_BYTES = 150_000;
 /** Longest side of an uploaded photo; tiles are small, so 480 px is plenty. */
 export const PHOTO_MAX_SIDE = 480;
 
+/** Soft tile colours: the same product always gets the same one (by name). */
+const TILE_TONES = 6;
+export function toneOf(name: string): number {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return h % TILE_TONES;
+}
+
 /** Session cache: product id -> { stamp, data URL }. Survives screen changes, not reloads. */
 const cache = new Map<string, { readonly stamp: string; readonly url: string }>();
 

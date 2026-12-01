@@ -10,15 +10,7 @@ import { splitHotkey } from './SideNav.js';
 import { LiveScanOverlay } from './LiveScanOverlay.js';
 import type { ScanResult } from '../utils/live-scan.js';
 import { WHOLESALE_LINE_NAME, tierHint } from '../utils/price-tiers.js';
-import { useProductImages } from '../utils/product-images.js';
-
-/** Soft tile colours: the same product always gets the same one (by name). */
-const TILE_TONES = 6;
-function toneOf(name: string): number {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return h % TILE_TONES;
-}
+import { toneOf, useProductImages } from '../utils/product-images.js';
 
 function ActionLabel({ icon, label }: { readonly icon: IconName; readonly label: string }) {
   const [text, key] = splitHotkey(label);
