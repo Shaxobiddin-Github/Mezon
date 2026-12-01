@@ -24,6 +24,11 @@ Cloudflare'da yangi public hostname: `KASSA1_DOMAIN` → `http://kassa-1:47821`.
 Tekshirish: `https://<KASSA1_DOMAIN>/lan/hello` javobida
 `"fingerprint256":"origin:https://<KASSA1_DOMAIN>"` bo'lishi kerak.
 
+> **Diqqat: `--remove-orphans` ishlatmang.** Bulutning boshqa buyruqlari (masalan PG zaxirasi)
+> `docker-compose.kassa.yml` siz ishlaydi va "orphan container mezon-kassa-1" deb ogohlantiradi.
+> Bu zararsiz, lekin `--remove-orphans` qo'shilsa kassa konteyneri o'chadi. Baza volumda qoladi,
+> ammo telefonlar ulanolmay qoladi.
+
 ## 3. Egasini yaratish (bir marta)
 
 PIN buyruq qatoriga yozilmaydi, muhit o'zgaruvchisi bilan beriladi:
@@ -53,12 +58,24 @@ bog'lanadi (kompyuterdagi kassa bilan bir xil).
 
 ## 6. Zaxira
 
-Baza `mezon_kassa1_data` volumida (`/data/hub.db`). Kassa serverining o'z zaxira xizmati izchil
-nusxani `/data/backups` ga yozadi:
+Baza kassa volumida (`/data/hub.db`; compose loyihasi nomi bilan, masalan
+`mezon_mezon_kassa1_data`). Kassa serverining o'z zaxira xizmati izchil nusxani `/data/backups` ga
+yozadi va oxirgi 10 tasini saqlaydi:
 
 ```
 docker exec -e HUB_ADMIN_USERNAME=owner -e HUB_ADMIN_PIN mezon-kassa-1   node dist/cloud-kassa-admin.js backup
 ```
 
-Buni har kuni (cron) ishga tushiring va `/data/backups` papkasini serverdan tashqariga ham
-ko'chiring.
+Kunlik (cron) ishga tushirish uchun:
+
+- PIN'ni alohida faylda saqlang: faqat egasi o'qiy olsin (`chmod 600`). Docker guruhidagi
+  foydalanuvchi amalda root'ga teng, shuning uchun bu faylni shu foydalanuvchida saqlash yetarli.
+- PIN'ni `docker exec` ga muhit o'zgaruvchisi bilan bering, buyruq qatorida emas.
+- Kassa 5 ta noto'g'ri kirishdan keyin akkauntni bloklaydi. Shuning uchun skript birinchi
+  xatodan keyin to'xtasin va keyingi ishga tushishlarni o'tkazib yuborsin (masalan, `FAILED`
+  belgi-fayli bilan). Sababi tuzatilgach, belgini qo'lda o'chiring.
+- Nusxalarni `docker cp mezon-kassa-1:/data/backups ...` bilan serverga, keyin **serverdan
+  tashqariga** ham ko'chiring (S3, rsync yoki rclone). Faqat shu serverda turgan nusxa server
+  buzilsa yordam bermaydi.
+- `KASSA1_DATA_KEY` ning nusxasini parol menejerida saqlang: kalitsiz zaxiradagi maxfiy
+  ma'lumotlar ochilmaydi.
