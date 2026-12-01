@@ -253,6 +253,22 @@ export function App() {
     [api, setScreen, setLoginOptions, handleError],
   );
 
+  // C28: a second register whose main register cannot be reached must not hang on "loading":
+  // it shows why, retries by itself every 10 s, and offers to leave the main register.
+  const mainHubUnreachable =
+    screen === 'loading' && terminalInfo.mode === 'terminal' && healthStatus === 'error';
+  const retryMainHub = useCallback(async () => {
+    const res = await checkHubHealth();
+    if (res !== null && usePosStore.getState().screen === 'loading') {
+      await bootstrapFlow(res.needsSetupBool);
+    }
+  }, [checkHubHealth, bootstrapFlow]);
+  useEffect(() => {
+    if (!mainHubUnreachable) return;
+    const id = window.setInterval(() => void retryMainHub(), 10_000);
+    return () => window.clearInterval(id);
+  }, [mainHubUnreachable, retryMainHub]);
+
   useEffect(() => {
     const bridge = window.mezonBridge;
     if (bridge === undefined) {
@@ -879,7 +895,22 @@ export function App() {
       {screen === 'loading' && !thinClientUnpaired && (
         <div className="pos-auth-container" data-testid="screen-loading">
           <h2>{t('app.title')}</h2>
-          <p>{t('common.loading')}</p>
+          {mainHubUnreachable && terminalInfo.mode === 'terminal' ? (
+            <div data-testid="terminal-hub-unreachable">
+              <p role="alert">{t('error.LAN_HUB_UNREACHABLE')}</p>
+              <button
+                type="button"
+                className="pos-btn pos-btn-primary"
+                data-testid="terminal-hub-retry-btn"
+                onClick={() => void retryMainHub()}
+              >
+                {t('common.retry')}
+              </button>
+              <TerminalModeSection info={terminalInfo} />
+            </div>
+          ) : (
+            <p>{t('common.loading')}</p>
+          )}
         </div>
       )}
 
