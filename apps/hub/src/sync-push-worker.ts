@@ -14,6 +14,7 @@ import {
   parseUuidV7,
 } from '@mezon/domain';
 import type { SafeStoragePort } from './safe-storage-port.js';
+import { type Tenant, type TenantMap, eventToCloud } from './sync-tenant-map.js';
 
 export interface HubSyncPushWorkerOptions {
   readonly outboxStore: SqliteOutboxSyncStore;
@@ -26,6 +27,8 @@ export interface HubSyncPushWorkerOptions {
   readonly minBackoffMs?: number;
   readonly maxBackoffMs?: number;
   readonly pullWorker?: { pullBatch(): Promise<unknown> };
+  /** C30: the hub's own organization/store ids (translated to the cloud's on push). */
+  readonly getLocalTenant?: () => Tenant | null;
 }
 
 export interface PushBatchResult {
@@ -48,6 +51,8 @@ export class HubSyncPushWorker {
   private readonly minBackoffMs: number;
   private readonly maxBackoffMs: number;
   private readonly pullWorker?: { pullBatch(): Promise<unknown> };
+  private readonly getLocalTenant: () => Tenant | null;
+  private tenantRequeueDone = false;
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
@@ -65,6 +70,7 @@ export class HubSyncPushWorker {
     this.minBackoffMs = options.minBackoffMs ?? 1000;
     this.maxBackoffMs = options.maxBackoffMs ?? 60000;
     this.pullWorker = options.pullWorker;
+    this.getLocalTenant = options.getLocalTenant ?? (() => null);
   }
 
   isRunning(): boolean {
@@ -132,6 +138,21 @@ export class HubSyncPushWorker {
     const deviceId = await this.getDeviceId();
     const nowMs = this.clock.now();
 
+    // C30: translate the hub's own ids to the cloud's, and once per run send again what the cloud
+    // refused only because of the old untranslated ids.
+    const local = this.getLocalTenant();
+    const tenantMap: TenantMap | null =
+      local !== null && cloudState.organizationId && cloudState.storeId
+        ? {
+            local,
+            cloud: { organizationId: cloudState.organizationId, storeId: cloudState.storeId },
+          }
+        : null;
+    if (!this.tenantRequeueDone && tenantMap !== null) {
+      this.outboxStore.requeueTenantMismatch(nowMs);
+      this.tenantRequeueDone = true;
+    }
+
     // Query pending events in strict deviceSeq ASC order
     const pendingRows = this.outboxStore.getPendingBatch(100);
     if (pendingRows.length === 0) {
@@ -145,11 +166,13 @@ export class HubSyncPushWorker {
       return { pushed: 0, acked: 0, rejected: 0, retried: 0, status: 'idle' };
     }
 
-    // Limit to max 100 events and max 1MB
+    // Limit to max 100 events and ~900 KB of payloads. C30: the envelopes add up to ~50 KB more,
+    // and a cloud still on Fastify's default 1 MiB body limit refuses a larger body (413) on every
+    // retry, so a full 1 MiB of photos froze the whole queue.
     const batchRows: readonly PersistedOutboxRecord[] = sliceOutboxBatch(
       pendingRows,
       100,
-      1024 * 1024,
+      900 * 1024,
     );
 
     // Decrypt device token
@@ -168,23 +191,28 @@ export class HubSyncPushWorker {
       };
     }
 
-    const eventsDto: SyncEventEnvelopeDto[] = batchRows.map((r) => ({
-      eventId: r.eventId,
-      organizationId: r.organizationId,
-      storeId: r.storeId ?? null,
-      deviceId: r.deviceId,
-      deviceSeq: r.deviceSeq.toString(),
-      hlc: r.hlc,
-      type: r.type,
-      entity: r.entity,
-      entityId: r.entityId,
-      entityClass: r.class,
-      schemaVersion: r.schemaVersion,
-      payload:
-        typeof r.payload === 'string'
-          ? (JSON.parse(r.payload) as Record<string, unknown>)
-          : r.payload,
-    }));
+    const eventsDto: SyncEventEnvelopeDto[] = batchRows.map((r) =>
+      eventToCloud<SyncEventEnvelopeDto>(
+        {
+          eventId: r.eventId,
+          organizationId: r.organizationId,
+          storeId: r.storeId ?? null,
+          deviceId: r.deviceId,
+          deviceSeq: r.deviceSeq.toString(),
+          hlc: r.hlc,
+          type: r.type,
+          entity: r.entity,
+          entityId: r.entityId,
+          entityClass: r.class,
+          schemaVersion: r.schemaVersion,
+          payload:
+            typeof r.payload === 'string'
+              ? (JSON.parse(r.payload) as Record<string, unknown>)
+              : r.payload,
+        },
+        tenantMap,
+      ),
+    );
 
     const pushPayload: SyncPushRequestDto = {
       clientVersion: '1.0.0',
