@@ -1,0 +1,30 @@
+# Har bir papkaning egasi (TZ-GUZAR-01, 4-bo'lim).
+# PR shu papkalarga tegsa, egasidan tasdiq so'raladi. Loyiha egasi hamma joyda
+# ikkinchi egasi bo'lib turadi, toki muallif o'z PR'ini o'zi tasdiqlashga majbur bo'lmasin.
+
+# Qolgan hamma narsa: loyiha egasi
+*                                               @Shaxobiddin-Github
+
+# 1-yo'nalish. Onlayn do'kon — Diyorbek
+/apps/admin/src/components/shop/                @diyorb3k @Shaxobiddin-Github
+/apps/admin/src/components/PublicShopPage.tsx   @diyorb3k @Shaxobiddin-Github
+/apps/admin/src/components/OnlineShopView.tsx   @diyorb3k @Shaxobiddin-Github
+/apps/cloud/src/shop-routes.ts                  @diyorb3k @Shaxobiddin-Github
+/apps/cloud/src/shop.test.ts                    @diyorb3k @Shaxobiddin-Github
+
+# 2-yo'nalish. Guzar APK (xaridor + haydovchi) va yetkazish — Javohir
+/apps/guzar-app/                                @Javohir8809 @Shaxobiddin-Github
+/apps/cloud/src/delivery/                       @Javohir8809 @Shaxobiddin-Github
+
+# 3-yo'nalish. POS kassa (EXE, kassa APK, hub)
+/apps/desktop/                                  @Shaxobiddin-Github
+/apps/hub/                                      @Shaxobiddin-Github
+/apps/pos/                                      @Shaxobiddin-Github
+/apps/android/                                  @Shaxobiddin-Github
+
+# 4-yo'nalish. Domen va server — Suxrob
+/deploy/                                        @SuxrobUzb @Shaxobiddin-Github
+/.github/                                       @SuxrobUzb @Shaxobiddin-Github
+
+# Umumiy shartnomalar: o'zgarish hamma uchun ta'sir qiladi
+/packages/contracts/                            @Shaxobiddin-Github
