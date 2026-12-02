@@ -22,7 +22,14 @@
 		}
 	}
 
-	# Business cabinet (single-page app)
+	# Business cabinet (single-page app). C34: the page itself is never cached, so a browser always
+	# picks up the new build; the hashed files under /assets/ never change and are cached for a year.
+	# Without this a browser kept an old index.html that asked for files that no longer exist and
+	# the cabinet and the shop page stayed blank.
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@page not path /assets/* /api/* /health/*
+	header @page Cache-Control "no-cache"
 	handle {
 		root * /srv/admin
 		try_files {path} /index.html
