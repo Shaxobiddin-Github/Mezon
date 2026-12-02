@@ -22,9 +22,9 @@
 /apps/pos/                                      @Shaxobiddin-Github
 /apps/android/                                  @Shaxobiddin-Github
 
-# 4-yo'nalish. Domen va server (egasining logini qo'shiladi)
-/deploy/                                        @Shaxobiddin-Github
-/.github/                                       @Shaxobiddin-Github
+# 4-yo'nalish. Domen va server — Suxrob
+/deploy/                                        @SuxrobUzb @Shaxobiddin-Github
+/.github/                                       @SuxrobUzb @Shaxobiddin-Github
 
 # Umumiy shartnomalar: o'zgarish hamma uchun ta'sir qiladi
 /packages/contracts/                            @Shaxobiddin-Github

@@ -6,12 +6,12 @@ ekotizimi — Texnik topshiriq" (TZ-GUZAR-01), 4-bo'lim.
 
 ## Kim nimaga javob beradi
 
-| Yo'nalish                 | Mas'ul          | GitHub                | Asosiy papkalar                                                                                               | Issue belgisi    |
-| ------------------------- | --------------- | --------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 1. Onlayn do'kon          | Diyorbek        | `@diyorb3k`           | `apps/admin/src/components/shop`, `PublicShopPage.tsx`, `OnlineShopView.tsx`, `apps/cloud/src/shop-routes.ts` | `1-onlayn-dokon` |
-| 2. Guzar APK va yetkazish | Javohir         | `@Javohir8809`        | `apps/guzar-app` (yangi), `apps/cloud/src/delivery` (yangi)                                                   | `2-guzar-apk`    |
-| 3. POS kassa              | Loyiha egasi    | `@Shaxobiddin-Github` | `apps/desktop`, `apps/hub`, `apps/pos`, `apps/android`                                                        | `3-pos-kassa`    |
-| 4. Domen va server        | (biriktiriladi) | —                     | `deploy/`, `.github/`                                                                                         | `4-domen-server` |
+| Yo'nalish                 | Mas'ul       | GitHub                | Asosiy papkalar                                                                                               | Issue belgisi    |
+| ------------------------- | ------------ | --------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------- |
+| 1. Onlayn do'kon          | Diyorbek     | `@diyorb3k`           | `apps/admin/src/components/shop`, `PublicShopPage.tsx`, `OnlineShopView.tsx`, `apps/cloud/src/shop-routes.ts` | `1-onlayn-dokon` |
+| 2. Guzar APK va yetkazish | Javohir      | `@Javohir8809`        | `apps/guzar-app` (yangi), `apps/cloud/src/delivery` (yangi)                                                   | `2-guzar-apk`    |
+| 3. POS kassa              | Loyiha egasi | `@Shaxobiddin-Github` | `apps/desktop`, `apps/hub`, `apps/pos`, `apps/android`                                                        | `3-pos-kassa`    |
+| 4. Domen va server        | Suxrob       | `@SuxrobUzb`          | `deploy/`, `.github/`                                                                                         | `4-domen-server` |
 
 Papkalar egasi `.github/CODEOWNERS` faylida yozilgan. Boshqa yo'nalish papkasiga
 tegsangiz, PR avtomatik o'sha egaga ko'rib chiqishga boradi.
