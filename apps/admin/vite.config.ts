@@ -4,7 +4,8 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  base: './',
+  // C32: absolute, so deep links such as /s/<slug> load /assets/... and not /s/assets/... (a blank page)
+  base: '/',
   build: {
     outDir: 'dist',
     emptyOutDir: true,
