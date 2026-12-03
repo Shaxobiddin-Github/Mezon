@@ -402,6 +402,28 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     nowMs = before;
   });
 
+  it('a session left idle for 30 minutes cannot be refreshed any more', async () => {
+    tick();
+    const login = await platformLogin({ login: 'root', password: adminPassword, code: code() });
+    const refresh = (cookie: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/platform/auth/refresh',
+        headers: { cookie, 'x-mezon-platform': '1' },
+      });
+    const before = nowMs;
+    // In use: a refresh after 29 minutes keeps the session and restarts the idle clock.
+    tick(29 * 60 * 1000);
+    const kept = await refresh(String(login.headers['set-cookie']).split(';')[0] ?? '');
+    expect(kept.statusCode, kept.payload).toBe(200);
+    tick(31 * 60 * 1000);
+    const cookie = String(kept.headers['set-cookie']).split(';')[0] ?? '';
+    expect((await refresh(cookie)).statusCode).toBe(401);
+    // Closed for good, not merely refused once.
+    nowMs = before;
+    expect((await refresh(cookie)).statusCode).toBe(401);
+  });
+
   it('lists every organization with its counters, and searches by name', async () => {
     const token = await platformToken();
     const all = await call('GET', '/api/v1/platform/organizations', token);
