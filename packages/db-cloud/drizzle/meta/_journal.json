@@ -127,6 +127,13 @@
       "when": 1796305552179,
       "tag": "0017_business_core",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796324707954,
+      "tag": "0018_cabinet_password_change",
+      "breakpoints": true
     }
   ]
 }
