@@ -35,6 +35,7 @@ import {
   CloudBusinessStore,
   CloudCabinetStore,
   CloudEventStore,
+  CloudPaymentStore,
   CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
@@ -102,6 +103,8 @@ import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
 import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
+import { PaymeMerchantApi } from './payments/payme-merchant.js';
+import { registerPaymeRoutes } from './payments/payme-routes.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
@@ -1114,6 +1117,14 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   registerRuntimeRoutes(app, { settings, clock });
   // Delivery price: one server-side answer for every client (off until the module is switched on).
   registerDeliveryRoutes(app, { settings, clock });
+  // Payme calls each merchant's own address; silent until the merchant switches Payme on.
+  registerPaymeRoutes(app, {
+    payme: new PaymeMerchantApi({
+      store: new CloudPaymentStore(conn.pool, () => idGen.nextId()),
+      settings,
+      clock,
+    }),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
     store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),

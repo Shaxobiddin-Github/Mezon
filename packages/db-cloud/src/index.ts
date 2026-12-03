@@ -243,6 +243,15 @@ export {
   type LedgerPosting,
 } from './ledger-store.js';
 export {
+  CloudPaymentStore,
+  type PayableOrderRow,
+  type PaymentEnvironmentKey,
+  type PaymentProviderKey,
+  type PaymentState,
+  type PaymentTransactionRow,
+  type PaymentTx,
+} from './payment-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
