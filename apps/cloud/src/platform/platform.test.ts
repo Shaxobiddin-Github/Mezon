@@ -4,7 +4,7 @@ import {
   PG_APP_ROLE_NAME,
   PG_PLATFORM_ROLE_NAME,
   createCloudPgPool,
-  migrateCloudDatabase,
+  syncPgRolePassword,
   shouldRunPgTests,
 } from '@mezon/db-cloud';
 import { type UnixMs, unixMsFromBigInt } from '@mezon/domain';
@@ -14,6 +14,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { provisionAppRole } from '../../../../packages/db-cloud/ops/provision-app-role.mjs';
+import { runCloudMigrations } from '../cli/migrate.js';
 import { runSuperadminCommand } from '../cli/superadmin.js';
 import { loadCloudConfig } from '../config.js';
 import { CloudJwtService } from '../jwt.js';
@@ -133,11 +134,11 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     const platformPw = 'test-platform-role-password-123456789';
     process.env.MEZON_APP_DB_PASSWORD = appPw;
     await provisionAppRole({ pool: adminConn.pool });
-    await migrateCloudDatabase(adminConn.db);
-    // The operator's one-time step: the migration creates the role without a login.
-    await adminConn.pool.query(
-      `ALTER ROLE ${PG_PLATFORM_ROLE_NAME} WITH LOGIN PASSWORD '${platformPw}'`,
-    );
+    // The deploy's migration step: migrations, then role passwords are made equal to the environment.
+    await runCloudMigrations(container.getConnectionUri(), {
+      MEZON_APP_DB_PASSWORD: appPw,
+      MEZON_PLATFORM_DB_PASSWORD: platformPw,
+    });
     const appUri = new URL(container.getConnectionUri());
     appUri.username = PG_APP_ROLE_NAME;
     appUri.password = appPw;
@@ -249,6 +250,43 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     await expect(
       appConn.pool.query(`UPDATE platform_admins SET status = 'active'`),
     ).rejects.toThrow(/permission denied/);
+  });
+
+  it('role passwords follow the environment; privileged and unknown roles are never touched', async () => {
+    const [before] = await q<{ rolcanlogin: boolean }>(
+      'SELECT rolcanlogin FROM pg_roles WHERE rolname = $1',
+      [PG_PLATFORM_ROLE_NAME],
+    );
+    expect(before?.rolcanlogin).toBe(true); // set by the migration step (the migration itself creates it NOLOGIN)
+    const uri = new URL(container.getConnectionUri());
+    const connects = async (password: string) => {
+      uri.username = PG_PLATFORM_ROLE_NAME;
+      uri.password = password;
+      const c = createCloudPgPool({ connectionString: uri.toString() });
+      try {
+        await c.pool.query('SELECT 1');
+        return true;
+      } catch {
+        return false;
+      } finally {
+        await c.pool.end();
+      }
+    };
+    const original = 'test-platform-role-password-123456789';
+    expect(await connects(original)).toBe(true);
+    // .env changed: the next deploy makes the database follow, and a second run changes nothing.
+    expect(
+      await syncPgRolePassword(adminConn.pool, PG_PLATFORM_ROLE_NAME, "new'pw\with$chars"),
+    ).toBe(true);
+    expect(await connects(original)).toBe(false);
+    expect(await connects("new'pw\with$chars")).toBe(true);
+    expect(await syncPgRolePassword(adminConn.pool, PG_PLATFORM_ROLE_NAME, original)).toBe(true);
+    expect(await connects(original)).toBe(true);
+
+    expect(await syncPgRolePassword(adminConn.pool, 'no_such_role', 'x')).toBe(false);
+    const admin = new URL(container.getConnectionUri()).username;
+    await expect(syncPgRolePassword(adminConn.pool, admin, 'x')).rejects.toThrow(/privileged/);
+    await expect(syncPgRolePassword(adminConn.pool, 'bad"name', 'x')).rejects.toThrow(/identifier/);
   });
 
   it('the platform role is an ordinary role: no superuser, no bypassrls, no delete', async () => {

@@ -50,8 +50,8 @@ CREATE INDEX "idx_platform_audit_org" ON "platform_audit_log" USING btree ("targ
 CREATE UNIQUE INDEX "uidx_platform_sessions_hash" ON "platform_sessions" USING btree ("token_hash");--> statement-breakpoint
 CREATE INDEX "idx_platform_sessions_admin" ON "platform_sessions" USING btree ("admin_id");--> statement-breakpoint
 -- Platform superadmin role. Created NOLOGIN here (no password ever lives in a migration); the
--- operator turns it into a login role once: ALTER ROLE mezon_platform LOGIN PASSWORD '...'.
--- A fresh install gets it from deploy/init-db/01-init-roles.sh instead.
+-- deploy's migration step then gives it the password from MEZON_PLATFORM_DB_PASSWORD on every run
+-- (syncPgRolePassword). Without that variable the role cannot log in and the panel stays off.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mezon_platform') THEN

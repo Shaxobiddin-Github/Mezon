@@ -29,20 +29,15 @@ Buyruqlar `deploy/` papkasida bajariladi.
 
    `PLATFORM_JWT_SECRET` hech qachon `JWT_SECRET` bilan bir xil bo'lmasin (bir xil bo'lsa, server ishga tushmaydi).
 
-2. Yangi versiyani ko'taring (migratsiya `mezon_platform` rolini parolsiz yaratadi):
+2. Yangi versiyani ko'taring:
 
    ```bash
    docker compose up -d --build
    ```
 
-3. Rolga parol bering (mavjud bazada bir marta; yangi o'rnatishda bu qadam o'zi bajariladi):
+   Qo'lda SQL yozish kerak emas. Migratsiya qadami `mezon_platform` rolini yaratadi va har safar `mezon_app` hamda `mezon_platform` parollarini `.env` dagi qiymatlarga tenglashtiradi. Keyinchalik `.env` da parolni o'zgartirsangiz, yana shu buyruqning o'zi kifoya: baza o'zi moslashadi.
 
-   ```bash
-   docker compose exec postgres sh /docker-entrypoint-initdb.d/02-platform-role.sh
-   docker compose restart cloud
-   ```
-
-4. Birinchi superadminni yarating:
+3. Birinchi superadminni yarating:
 
    ```bash
    docker compose exec cloud pnpm --filter @mezon/cloud superadmin create --login suxrob --name "Suxrob"
@@ -50,7 +45,7 @@ Buyruqlar `deploy/` papkasida bajariladi.
 
    Buyruq parolni, autentifikator sirini va `otpauth://` havolasini **bir marta** ko'rsatadi. Ikkalasini darhol parol menejeriga saqlang, sirni autentifikator ilovasiga qo'shing.
 
-Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is OFF" degan qator chiqsa, 3-qadam bajarilmagan yoki parol mos emas. Bu holatda kassalar va kabinet odatdagidek ishlayveradi, faqat panel o'chiq bo'ladi.
+Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is OFF" degan qator chiqsa, `.env` dagi `MEZON_PLATFORM_DB_PASSWORD` bo'sh yoki migratsiya qadami ishlamagan (`docker compose logs migrate`). Bu holatda kassalar va kabinet odatdagidek ishlayveradi, faqat panel o'chiq bo'ladi.
 
 ## Superadminlarni boshqarish
 

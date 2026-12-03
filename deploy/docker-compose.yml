@@ -8,8 +8,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-mezon_admin}
       POSTGRES_PASSWORD: ${MEZON_POSTGRES_ADMIN_PASSWORD}
       MEZON_APP_DB_PASSWORD: ${MEZON_APP_DB_PASSWORD}
-      # Superadmin panel (optional, deploy/SUPERADMIN.md): used only on the very first start.
-      MEZON_PLATFORM_DB_PASSWORD: ${MEZON_PLATFORM_DB_PASSWORD:-}
     volumes:
       # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker and refuse to start with a
       # volume on the old /var/lib/postgresql/data path: mount the parent directory.
@@ -39,6 +37,9 @@ services:
     command: ['pnpm', '--filter', '@mezon/cloud', 'db:migrate']
     environment:
       DATABASE_ADMIN_URL: postgres://${POSTGRES_USER:-mezon_admin}:${MEZON_POSTGRES_ADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB:-mezon_cloud}
+      # After the migrations this step makes both roles' passwords equal to .env, on every deploy.
+      MEZON_APP_DB_PASSWORD: ${MEZON_APP_DB_PASSWORD}
+      MEZON_PLATFORM_DB_PASSWORD: ${MEZON_PLATFORM_DB_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

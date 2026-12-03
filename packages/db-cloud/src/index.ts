@@ -197,3 +197,4 @@ export {
   type PlatformTotals,
   type PlatformUserRow,
 } from './platform-store.js';
+export { syncPgRolePassword } from './role-sync.js';
