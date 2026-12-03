@@ -1,0 +1,27 @@
+# Keeps the pinned versions fresh: GitHub Actions (pinned to commit SHAs in the workflows) and the
+# container images of the cloud deployment. One small PR a week for each group.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    groups:
+      docker-images:
+        patterns: ['*']
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    groups:
+      compose-images:
+        patterns: ['*']
