@@ -235,6 +235,14 @@ export {
   type OfferStatus,
 } from './dispatch-store.js';
 export {
+  CloudLedgerStore,
+  type CourierDayTotals,
+  type DayClosingRow,
+  type LedgerAccount,
+  type LedgerLine,
+  type LedgerPosting,
+} from './ledger-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
