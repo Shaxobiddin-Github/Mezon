@@ -14,7 +14,7 @@ import { OnlineShopView } from './components/OnlineShopView.js';
 import { CloudKassaView } from './components/CloudKassaView.js';
 
 export const App: React.FC = () => {
-  const { isAuthenticated, isLoading, checkSession } = useAuthStore();
+  const { isAuthenticated, isLoading, checkSession, impersonatedOrganization } = useAuthStore();
   const locale = useLocaleStore((s) => s.locale);
   const [currentTab, setCurrentTab] = useState<AdminTab>('dashboard');
 
@@ -43,21 +43,28 @@ export const App: React.FC = () => {
 
   // `key={locale}` re-renders every view with the newly selected language.
   return (
-    <div key={locale} className="min-h-screen bg-slate-50 font-sans lg:flex">
-      <Navbar currentTab={currentTab} onSelectTab={setCurrentTab} />
-
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-        <div className="mx-auto w-full max-w-6xl">
-          {currentTab === 'dashboard' && <DashboardView />}
-          {currentTab === 'receipts' && <ReceiptsView />}
-          {currentTab === 'customers' && <CustomersView />}
-          {currentTab === 'products' && <ProductsView />}
-          {currentTab === 'shop' && <OnlineShopView />}
-          {currentTab === 'devices' && <DevicesView />}
-          {currentTab === 'cloudKassa' && <CloudKassaView />}
-          {currentTab === 'reports' && <DailyReportView />}
+    <div key={locale} className="min-h-screen bg-slate-50 font-sans">
+      {impersonatedOrganization !== null && (
+        <div role="status" className="bg-amber-400 px-4 py-2 text-center text-sm font-semibold">
+          {t('platform.enter.banner', { name: impersonatedOrganization })}
         </div>
-      </main>
+      )}
+      <div className="lg:flex">
+        <Navbar currentTab={currentTab} onSelectTab={setCurrentTab} />
+
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+          <div className="mx-auto w-full max-w-6xl">
+            {currentTab === 'dashboard' && <DashboardView />}
+            {currentTab === 'receipts' && <ReceiptsView />}
+            {currentTab === 'customers' && <CustomersView />}
+            {currentTab === 'products' && <ProductsView />}
+            {currentTab === 'shop' && <OnlineShopView />}
+            {currentTab === 'devices' && <DevicesView />}
+            {currentTab === 'cloudKassa' && <CloudKassaView />}
+            {currentTab === 'reports' && <DailyReportView />}
+          </div>
+        </main>
+      </div>
     </div>
   );
 };
