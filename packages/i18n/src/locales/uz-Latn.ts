@@ -1236,13 +1236,35 @@ export const UZ_LATN_MESSAGES = {
   'platform.action.platform_admin.disable': 'Xodim oʻchirildi',
   'platform.action.platform_admin.enable': 'Xodim yoqildi',
   'platform.nav.settings': 'Sozlamalar',
+  'platform.settings.history': 'Tarix',
+  'platform.settings.historyRemoved': 'qiymat olib tashlandi',
+  'platform.settings.historyFrom': '{date} dan kuchga kiradi',
+  'platform.settings.source.default': 'standart qiymat',
+  'platform.settings.source.platform': 'platforma boʻyicha oʻzgartirilgan',
+  'platform.settings.source.region': 'hudud uchun belgilangan',
+  'platform.settings.source.organization': 'tashkilot uchun belgilangan',
+  'platform.settings.scope': 'Qayer uchun',
+  'platform.settings.scope.platform': 'Butun platforma',
+  'platform.settings.scope.region': 'Hudud',
+  'platform.settings.scope.organization': 'Tashkilot',
+  'platform.settings.scopeChoose': 'Tanlang',
+  'platform.settings.scopeHint.platform':
+    'Bu qiymatlar hamma uchun amal qiladi, agar hudud yoki tashkilot uchun alohida qiymat belgilanmagan boʻlsa.',
+  'platform.settings.scopeHint.region':
+    'Faqat hudud boʻyicha farq qilishi mumkin boʻlgan sozlamalar koʻrsatiladi. Hudud qiymati platforma qiymatidan ustun turadi.',
+  'platform.settings.scopeHint.organization':
+    'Faqat tashkilot boʻyicha farq qilishi mumkin boʻlgan sozlamalar koʻrsatiladi. Tashkilot qiymati hudud va platforma qiymatidan ustun turadi.',
+  'platform.settings.resetScope': 'Alohida qiymatni olib tashlash',
+  'platform.settings.confirmResetScope':
+    '"{title}" uchun alohida qiymat olib tashlansinmi? Yuqori darajadagi qiymat amal qiladi.',
+  'platform.error.settingScopeUnknown': 'Bunday hudud yoki tashkilot topilmadi.',
+  'platform.error.settingScopeNotAllowed':
+    'Bu sozlamani shu daraja uchun alohida belgilab boʻlmaydi.',
   'platform.settings.title': 'Platforma sozlamalari',
   'platform.settings.subtitle':
     'Yangi versiya chiqarmasdan oʻzgartiriladigan hamma narsa: chegaralar, shartlar, yoqish-oʻchirishlar va provayder kalitlari. Har bir oʻzgarish sabab va yangi kod soʻraydi.',
   'platform.settings.on': 'Yoqilgan',
   'platform.settings.off': 'Oʻchirilgan',
-  'platform.settings.default': 'standart qiymat',
-  'platform.settings.changed': 'oʻzgartirilgan',
   'platform.settings.edit': 'Oʻzgartirish',
   'platform.settings.reset': 'Standartga qaytarish',
   'platform.settings.defaultIs': 'Standart qiymat: {value}',

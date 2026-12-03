@@ -1,7 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { t } from '@mezon/i18n';
-import { type PlatformSecretView, type PlatformSettingView, platformApi } from './api.js';
-import { askReason, can, describePlatformError, formatMs } from './shared.js';
+import { getLocale, t } from '@mezon/i18n';
+import {
+  type PlatformOrganization,
+  type PlatformRegion,
+  type PlatformSecretView,
+  type PlatformSettingChange,
+  type PlatformSettingScope,
+  type PlatformSettingView,
+  platformApi,
+} from './api.js';
+import { askReason, can, describePlatformError, formatMs, label } from './shared.js';
+
+const PLATFORM: PlatformSettingScope = { kind: 'platform', id: null };
+
+function regionName(region: PlatformRegion): string {
+  return (
+    region.names[getLocale()] ??
+    region.names['uz-Latn'] ??
+    Object.values(region.names)[0] ??
+    region.code
+  );
+}
 
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 
@@ -38,14 +57,28 @@ function parse(kind: Kind, text: string): unknown {
 
 const SettingRow: React.FC<{
   readonly setting: PlatformSettingView;
+  readonly scope: PlatformSettingScope;
   readonly onChanged: () => void;
   readonly onError: (message: string) => void;
-}> = ({ setting, onChanged, onError }) => {
+}> = ({ setting, scope, onChanged, onError }) => {
   const kind = kindOf(setting.defaultValue);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [urgent, setUrgent] = useState(false);
-  const overridden = setting.source !== 'default';
+  const [history, setHistory] = useState<PlatformSettingChange[] | null>(null);
+  // Only an override made at the scope on screen can be taken back from here.
+  const overridden = setting.source === scope.kind;
+
+  const toggleHistory = () => {
+    if (history !== null) {
+      setHistory(null);
+      return;
+    }
+    platformApi
+      .getSettingHistory(setting.key, scope)
+      .then((res) => setHistory(res.history))
+      .catch((err: unknown) => onError(describePlatformError(err)));
+  };
   const notice = setting.minNoticeDays ?? 0;
 
   const begin = () => {
@@ -58,8 +91,9 @@ const SettingRow: React.FC<{
     const reason = askReason(question);
     if (!reason) return;
     try {
-      await platformApi.setSetting({ key: setting.key, value, reason, urgent });
+      await platformApi.setSetting({ key: setting.key, scope, value, reason, urgent });
       setEditing(false);
+      setHistory(null);
       onChanged();
     } catch (err) {
       onError(describePlatformError(err));
@@ -88,32 +122,60 @@ const SettingRow: React.FC<{
             {show(setting.value)}
           </p>
           <p className="text-xs text-slate-500">
-            {t(overridden ? 'platform.settings.changed' : 'platform.settings.default')}
+            {label('platform.settings.source', setting.source)}
           </p>
         </div>
-        <div className={can('superadmin') ? 'flex gap-3 text-xs font-semibold' : 'hidden'}>
-          <button type="button" className="text-indigo-700" onClick={begin}>
-            {t('platform.settings.edit')}
+        <div className="flex gap-3 text-xs font-semibold">
+          <button type="button" className="text-slate-600" onClick={toggleHistory}>
+            {t('platform.settings.history')}
           </button>
-          {overridden && (
+          {can('superadmin') && (
+            <button type="button" className="text-indigo-700" onClick={begin}>
+              {t('platform.settings.edit')}
+            </button>
+          )}
+          {can('superadmin') && overridden && (
             <button
               type="button"
               className="text-red-600"
               onClick={() =>
                 void send(
                   null,
-                  t('platform.settings.confirmReset', {
-                    title: setting.title,
-                    value: show(setting.defaultValue),
-                  }),
+                  scope.kind === 'platform'
+                    ? t('platform.settings.confirmReset', {
+                        title: setting.title,
+                        value: show(setting.defaultValue),
+                      })
+                    : t('platform.settings.confirmResetScope', { title: setting.title }),
                 )
               }
             >
-              {t('platform.settings.reset')}
+              {t(
+                scope.kind === 'platform'
+                  ? 'platform.settings.reset'
+                  : 'platform.settings.resetScope',
+              )}
             </button>
           )}
         </div>
       </div>
+      {history !== null && (
+        <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          {history.length === 0 && <p className="text-slate-400">{t('platform.empty')}</p>}
+          {history.map((h) => (
+            <p key={h.id} className={h.cancelledAtMs !== null ? 'line-through opacity-60' : ''}>
+              <span className="text-slate-500">{formatMs(h.createdAtMs)}</span> ·{' '}
+              <span className="font-mono font-semibold">
+                {h.value === null ? t('platform.settings.historyRemoved') : show(h.value)}
+              </span>{' '}
+              · {h.changedByName}
+              {h.effectiveFromMs > h.createdAtMs &&
+                ` · ${t('platform.settings.historyFrom', { date: formatMs(h.effectiveFromMs) })}`}
+              {h.note !== null && ` · ${h.note}`}
+            </p>
+          ))}
+        </div>
+      )}
       {setting.pending.map((p) => (
         <div
           key={p.id}
@@ -203,9 +265,10 @@ const SettingRow: React.FC<{
 
 const SecretRow: React.FC<{
   readonly secret: PlatformSecretView;
+  readonly scope: PlatformSettingScope;
   readonly onChanged: () => void;
   readonly onError: (message: string) => void;
-}> = ({ secret, onChanged, onError }) => {
+}> = ({ secret, scope, onChanged, onError }) => {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState('');
 
@@ -213,7 +276,7 @@ const SecretRow: React.FC<{
     const reason = askReason(question);
     if (!reason) return;
     try {
-      await platformApi.setSecret({ key: secret.key, value: next, reason });
+      await platformApi.setSecret({ key: secret.key, scope, value: next, reason });
       setValue('');
       setEditing(false);
       onChanged();
@@ -296,22 +359,57 @@ const SecretRow: React.FC<{
 export const PlatformSettingsView: React.FC = () => {
   const [settings, setSettings] = useState<PlatformSettingView[]>([]);
   const [secrets, setSecrets] = useState<PlatformSecretView[]>([]);
+  const [scope, setScope] = useState<PlatformSettingScope>(PLATFORM);
+  const [regions, setRegions] = useState<PlatformRegion[]>([]);
+  const [organizations, setOrganizations] = useState<PlatformOrganization[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // A region or an organization is chosen in two steps; until the second one nothing is shown.
+  const ready = scope.kind === 'platform' || scope.id !== null;
 
   const load = useCallback(async () => {
+    if (!ready) {
+      setSettings([]);
+      setSecrets([]);
+      return;
+    }
     try {
-      const res = await platformApi.getSettings();
-      setSettings(res.settings);
-      setSecrets(res.secrets.filter((s) => s.scope.kind === 'platform'));
+      const res = await platformApi.getSettings(scope);
+      // For one region or organization only what can differ there is worth showing.
+      setSettings(
+        scope.kind === 'platform'
+          ? res.settings
+          : res.settings.filter((s) => s.scopes.includes(scope.kind)),
+      );
+      const byKey = new Map<string, PlatformSecretView>();
+      for (const s of res.secrets) {
+        if (scope.kind !== 'platform' && !s.scopes.includes(scope.kind)) continue;
+        const own = s.scope.kind === scope.kind && s.scope.id === scope.id;
+        if (own) byKey.set(s.key, s);
+        else if (!byKey.has(s.key)) {
+          byKey.set(s.key, { ...s, scope, isSet: false, updatedAtMs: null, changedByName: null });
+        }
+      }
+      setSecrets([...byKey.values()]);
     } catch (err) {
       setError(describePlatformError(err));
     }
-  }, []);
+  }, [scope, ready]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    platformApi
+      .getSettingRegions()
+      .then((res) => setRegions(res.regions))
+      .catch(() => setRegions([]));
+    platformApi
+      .listOrganizations('')
+      .then((res) => setOrganizations(res.organizations))
+      .catch(() => setOrganizations([]));
+  }, []);
 
   const groups = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -335,6 +433,7 @@ export const PlatformSettingsView: React.FC = () => {
     setError(null);
     void load();
   };
+  const scopeKey = `${scope.kind}:${scope.id ?? ''}`;
 
   return (
     <div className="space-y-6">
@@ -343,22 +442,79 @@ export const PlatformSettingsView: React.FC = () => {
         <p className="page-subtitle">{t('platform.settings.subtitle')}</p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
+      <div className="card flex flex-wrap items-end gap-3 p-4">
+        <label className="text-xs text-slate-600">
+          {t('platform.settings.scope')}
+          <select
+            className={input}
+            value={scope.kind}
+            onChange={(e) => {
+              setError(null);
+              setScope({ kind: e.target.value as PlatformSettingScope['kind'], id: null });
+            }}
+          >
+            <option value="platform">{t('platform.settings.scope.platform')}</option>
+            <option value="region">{t('platform.settings.scope.region')}</option>
+            <option value="organization">{t('platform.settings.scope.organization')}</option>
+          </select>
+        </label>
+        {scope.kind !== 'platform' && (
+          <label className="min-w-56 flex-1 text-xs text-slate-600">
+            {t(`platform.settings.scope.${scope.kind}`)}
+            <select
+              className={input}
+              value={scope.id ?? ''}
+              onChange={(e) => setScope({ kind: scope.kind, id: e.target.value || null })}
+            >
+              <option value="">{t('platform.settings.scopeChoose')}</option>
+              {scope.kind === 'region'
+                ? regions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {regionName(r)} ({r.code})
+                    </option>
+                  ))
+                : organizations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+            </select>
+          </label>
+        )}
+        <p className="w-full text-xs text-slate-500">
+          {t(`platform.settings.scopeHint.${scope.kind}`)}
+        </p>
+      </div>
       <input
         className={`${input} max-w-sm`}
         aria-label={t('platform.search')}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      {groups.length === 0 && <p className="text-sm text-slate-400">{t('platform.empty')}</p>}
+      {ready && groups.length === 0 && (
+        <p className="text-sm text-slate-400">{t('platform.empty')}</p>
+      )}
       {groups.map(([group, items]) => (
         <section key={group} className="card">
           <h2 className="border-b border-slate-100 px-4 py-3 font-bold text-slate-900">{group}</h2>
           <div className="divide-y divide-slate-100">
             {items.settings.map((s) => (
-              <SettingRow key={s.key} setting={s} onChanged={changed} onError={setError} />
+              <SettingRow
+                key={`${scopeKey}:${s.key}`}
+                setting={s}
+                scope={scope}
+                onChanged={changed}
+                onError={setError}
+              />
             ))}
             {items.secrets.map((s) => (
-              <SecretRow key={s.key} secret={s} onChanged={changed} onError={setError} />
+              <SecretRow
+                key={`${scopeKey}:${s.key}`}
+                secret={s}
+                scope={scope}
+                onChanged={changed}
+                onError={setError}
+              />
             ))}
           </div>
         </section>

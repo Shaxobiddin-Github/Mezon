@@ -5,6 +5,8 @@ import {
   type PlatformAdminRole,
   type PlatformAuditOutcome,
   type PlatformStore,
+  type SettingScope,
+  type SettingScopeKind,
 } from '@mezon/db-cloud';
 import {
   type UnixMs,
@@ -118,8 +120,25 @@ const SupportNoteBody = z.strictObject({
   contact: z.string().trim().max(100).optional(),
 });
 const SETTING_KEY = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/);
+const ScopeBody = z
+  .strictObject({
+    kind: z.enum(['platform', 'region', 'organization']),
+    id: z.string().uuid().nullable(),
+  })
+  .optional();
+const SettingsQuery = z.strictObject({
+  regionId: z.string().uuid().optional(),
+  organizationId: z.string().uuid().optional(),
+});
+const SettingHistoryQuery = z.strictObject({
+  key: SETTING_KEY,
+  scopeKind: z.enum(['platform', 'region', 'organization']).default('platform'),
+  scopeId: z.string().uuid().optional(),
+});
 const SettingBody = z.strictObject({
   key: SETTING_KEY,
+  /** Where the value applies; the whole platform when left out. */
+  scope: ScopeBody,
   /** `null` removes the platform-wide override: the default is in force again. */
   value: z.unknown(),
   reason: z.string().trim().min(3).max(300),
@@ -128,6 +147,7 @@ const SettingBody = z.strictObject({
 });
 const SecretBody = z.strictObject({
   key: SETTING_KEY,
+  scope: ScopeBody,
   value: z.string().min(1).max(8192).nullable(),
   reason: z.string().trim().min(3).max(300),
 });
@@ -188,6 +208,23 @@ const AuditQuery = z.object({
     .optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** A region's names by language, from its `name_json`; empty when that is not an object of texts. */
+function regionNames(raw: string): Record<string, string> {
+  const parsed = parseJson(raw);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  return Object.fromEntries(
+    Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+  );
+}
 
 function sha256Hex(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -1287,10 +1324,97 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       throw err;
     };
 
-    /** Everything that can be changed, platform-wide; credentials only as "set / not set". */
-    app.get('/api/v1/platform/settings', guarded, async (_req, reply) => {
-      const [list, secrets] = await Promise.all([settings.describe(), settings.describeSecrets()]);
-      return reply.code(200).send({ settings: list, secrets });
+    /**
+     * The scope a change is for. A region or an organization must exist: a value saved for an id
+     * nobody has would sit in the table and never apply.
+     */
+    const resolveScope = async (
+      raw: { kind: SettingScopeKind; id: string | null } | undefined,
+    ): Promise<SettingScope | null> => {
+      if (!raw || raw.kind === 'platform') {
+        return raw && raw.id !== null ? null : { kind: 'platform', id: null };
+      }
+      const id = raw.id === null ? null : uuid(raw.id);
+      if (id === null) return null;
+      if (raw.kind === 'organization') {
+        return (await store.getOrganization(id)) ? { kind: 'organization', id } : null;
+      }
+      return (await settings.regions()).some((r) => r.id === id) ? { kind: 'region', id } : null;
+    };
+    const scopeRefused = (reply: FastifyReply) =>
+      reply.code(400).send({ error: 'Bad Request', code: 'SETTING_SCOPE_UNKNOWN' });
+    const scopeTarget = (scope: SettingScope) =>
+      scope.kind === 'organization' && scope.id !== null ? { orgId: scope.id } : {};
+
+    /**
+     * Everything that can be changed, with the value in force platform-wide or, when a region or
+     * an organization is named, for that one. Credentials only as "set / not set".
+     */
+    app.get('/api/v1/platform/settings', guarded, async (req, reply) => {
+      const q = SettingsQuery.safeParse(req.query);
+      if (!q.success || (q.data.regionId && q.data.organizationId)) return badRequest(reply);
+      const scope = await resolveScope(
+        q.data.organizationId
+          ? { kind: 'organization', id: q.data.organizationId }
+          : q.data.regionId
+            ? { kind: 'region', id: q.data.regionId }
+            : undefined,
+      );
+      if (scope === null) return scopeRefused(reply);
+      const [list, secrets] = await Promise.all([
+        settings.describe({
+          ...(scope.kind === 'region' ? { regionId: scope.id } : {}),
+          ...(scope.kind === 'organization' ? { organizationId: scope.id } : {}),
+        }),
+        settings.describeSecrets(),
+      ]);
+      const secretScopes = new Map(
+        settings.registry.listSecrets().map((d) => [d.key, d.scopes] as const),
+      );
+      return reply.code(200).send({
+        scope,
+        settings: list,
+        secrets: secrets.map((s) => ({ ...s, scopes: secretScopes.get(s.key) ?? [] })),
+      });
+    });
+
+    /** The regions a value can be set for. */
+    app.get('/api/v1/platform/settings/regions', guarded, async (_req, reply) => {
+      const regions = await settings.regions();
+      return reply.code(200).send({
+        regions: regions.map((r) => ({
+          id: r.id,
+          parentId: r.parentId,
+          kind: r.kind,
+          code: r.code,
+          names: regionNames(r.nameJson),
+          status: r.status,
+        })),
+      });
+    });
+
+    /** Every change of one setting at one scope, newest first: who, when, why. */
+    app.get('/api/v1/platform/settings/history', guarded, async (req, reply) => {
+      const q = SettingHistoryQuery.safeParse(req.query);
+      if (!q.success) return badRequest(reply);
+      const scope = await resolveScope({ kind: q.data.scopeKind, id: q.data.scopeId ?? null });
+      if (scope === null) return scopeRefused(reply);
+      try {
+        const rows = await settings.history(q.data.key, scope);
+        return reply.code(200).send({
+          history: rows.map((row) => ({
+            id: row.id,
+            value: row.valueJson === null ? null : parseJson(row.valueJson),
+            effectiveFromMs: Number(row.effectiveFromMs),
+            createdAtMs: Number(row.createdAtMs),
+            changedByName: row.changedByName,
+            note: row.note,
+            cancelledAtMs: row.cancelledAtMs === null ? null : Number(row.cancelledAtMs),
+          })),
+        });
+      } catch (err) {
+        return settingsRefused(reply, err);
+      }
     });
 
     app.post('/api/v1/platform/settings', confirmed, async (req, reply) => {
@@ -1301,10 +1425,12 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       const definition = settings.registry.setting(key);
       const noticeDays = definition?.minNoticeDays ?? 0;
       const urgent = body.data.urgent === true;
+      const scope = await resolveScope(body.data.scope);
+      if (scope === null) return scopeRefused(reply);
       try {
         const row = await settings.set({
           key,
-          scope: { kind: 'platform', id: null },
+          scope,
           value,
           actor: settingsActor(req),
           note: reason,
@@ -1323,8 +1449,14 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
           actorOf(req),
           value === null ? 'setting.reset' : 'setting.change',
           'ok',
-          { type: 'setting', id: key },
-          { reason, urgent, value: JSON.stringify(value).slice(0, 200) },
+          { type: 'setting', id: key, ...scopeTarget(scope) },
+          {
+            reason,
+            urgent,
+            value: JSON.stringify(value).slice(0, 200),
+            scope: scope.kind,
+            ...(scope.id !== null ? { scopeId: scope.id } : {}),
+          },
         );
         return reply.code(200).send({ key, effectiveFromMs: Number(row.effectiveFromMs) });
       } catch (err) {
@@ -1361,10 +1493,12 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       const body = SecretBody.safeParse(req.body);
       if (!body.success) return badRequest(reply);
       const { key, value, reason } = body.data;
+      const scope = await resolveScope(body.data.scope);
+      if (scope === null) return scopeRefused(reply);
       try {
         await settings.setSecret({
           key,
-          scope: { kind: 'platform', id: null },
+          scope,
           value,
           actor: settingsActor(req),
         });
@@ -1376,8 +1510,8 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
         actorOf(req),
         value === null ? 'secret.remove' : 'secret.set',
         'ok',
-        { type: 'secret', id: key },
-        { reason },
+        { type: 'secret', id: key, ...scopeTarget(scope) },
+        { reason, scope: scope.kind, ...(scope.id !== null ? { scopeId: scope.id } : {}) },
       );
       return reply.code(200).send({ key, isSet: value !== null });
     });

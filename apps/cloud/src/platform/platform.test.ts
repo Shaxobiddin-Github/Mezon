@@ -914,6 +914,133 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect((await call('GET', '/api/v1/platform/settings', cabinet)).statusCode).toBe(401);
   });
 
+  it('platform settings by scope: a region or an organization overrides the platform, with history', async () => {
+    const token = await platformToken();
+    const regionId = idGen.nextId();
+    await q(
+      `INSERT INTO platform_regions (id, created_at_ms, updated_at_ms, parent_id, kind, code, name_json)
+       VALUES ($1, 1, 1, NULL, 'country', 'zz', $2)`,
+      [regionId, JSON.stringify({ 'uz-Latn': 'Sinov hududi', ru: 'Тестовый регион' })],
+    );
+    type View = { key: string; value: unknown; source: string; scopes: string[] };
+    const read = async (query = '') => {
+      const res = await call('GET', `/api/v1/platform/settings${query}`, token);
+      expect(res.statusCode, res.payload).toBe(200);
+      return json<{ scope: { kind: string; id: string | null }; settings: View[] }>(res);
+    };
+    const KEY = 'billing.trial.days';
+    const trial = async (query = '') => (await read(query)).settings.find((s) => s.key === KEY);
+    const change = (payload: Record<string, unknown>) =>
+      call('POST', '/api/v1/platform/settings', token, { key: KEY, ...payload });
+
+    const regions = json<{ regions: Array<{ id: string; code: string; names: object }> }>(
+      await call('GET', '/api/v1/platform/settings/regions', token),
+    ).regions;
+    expect(regions.find((r) => r.id === regionId)).toMatchObject({
+      code: 'zz',
+      names: { 'uz-Latn': 'Sinov hududi' },
+    });
+
+    const base = await trial();
+    expect(base?.scopes).toEqual(expect.arrayContaining(['region', 'organization']));
+    const platformValue = base?.value as number;
+
+    // A scope nobody has, a platform scope with an id, a key that has no such scope: refused.
+    const ghost = await change({
+      value: platformValue + 1,
+      reason: 'sinov',
+      scope: { kind: 'organization', id: idGen.nextId() },
+    });
+    expect(json<{ code: string }>(ghost).code).toBe('SETTING_SCOPE_UNKNOWN');
+    expect(
+      (await change({ value: 1, reason: 'sinov', scope: { kind: 'platform', id: orgA } }))
+        .statusCode,
+    ).toBe(400);
+    const notScoped = await call('POST', '/api/v1/platform/settings', token, {
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'sinov',
+      scope: { kind: 'organization', id: orgA },
+    });
+    expect(json<{ code: string }>(notScoped).code).toBe('SETTING_SCOPE_NOT_ALLOWED');
+    expect(
+      (await call('GET', `/api/v1/platform/settings?regionId=${idGen.nextId()}`, token)).statusCode,
+    ).toBe(400);
+
+    const forRegion = await change({
+      value: platformValue + 5,
+      reason: 'hudud uchun uzunroq sinov',
+      urgent: true,
+      scope: { kind: 'region', id: regionId },
+    });
+    expect(forRegion.statusCode, forRegion.payload).toBe(200);
+    tick(1000);
+    const forOrg = await change({
+      value: platformValue + 9,
+      reason: 'kelishuv boʻyicha',
+      urgent: true,
+      scope: { kind: 'organization', id: orgA },
+    });
+    expect(forOrg.statusCode, forOrg.payload).toBe(200);
+
+    // The platform keeps its value; each scope sees its own.
+    expect(await trial()).toMatchObject({ value: platformValue });
+    expect(await trial(`?regionId=${regionId}`)).toMatchObject({
+      value: platformValue + 5,
+      source: 'region',
+    });
+    expect(await trial(`?organizationId=${orgA}`)).toMatchObject({
+      value: platformValue + 9,
+      source: 'organization',
+    });
+    expect(await trial(`?organizationId=${orgB}`)).toMatchObject({ value: platformValue });
+
+    tick(1000);
+    expect(
+      (
+        await change({
+          value: null,
+          reason: 'kelishuv tugadi',
+          urgent: true,
+          scope: { kind: 'organization', id: orgA },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await trial(`?organizationId=${orgA}`)).toMatchObject({ value: platformValue });
+
+    const history = json<{
+      history: Array<{ value: unknown; note: string | null; changedByName: string }>;
+    }>(
+      await call(
+        'GET',
+        `/api/v1/platform/settings/history?key=${KEY}&scopeKind=organization&scopeId=${orgA}`,
+        token,
+      ),
+    ).history;
+    expect(history.map((h) => h.value)).toEqual([null, platformValue + 9]);
+    expect(history[1]).toMatchObject({ note: 'kelishuv boʻyicha' });
+    expect(
+      json<{ history: unknown[] }>(
+        await call('GET', `/api/v1/platform/settings/history?key=${KEY}`, token),
+      ).history,
+    ).toEqual([]);
+    const unknownKey = await call(
+      'GET',
+      '/api/v1/platform/settings/history?key=no.such_key',
+      token,
+    );
+    expect(json<{ code: string }>(unknownKey).code).toBe('SETTING_UNKNOWN_KEY');
+
+    // The journal ties an organization's change to that organization.
+    const journal = await q<{ target_org_id: string | null; details_json: string }>(
+      `SELECT target_org_id, details_json FROM platform_audit_log
+        WHERE target_type = 'setting' AND target_id = $1 ORDER BY created_at_ms, id`,
+      [KEY],
+    );
+    expect(journal.map((j) => j.target_org_id)).toEqual([null, orgA, orgA]);
+    expect(journal[0]?.details_json).toContain(regionId);
+  });
+
   it('support notes: written about an organization, listed newest first, never editable', async () => {
     const token = await platformToken();
     const note = (text: string, contact?: string) =>

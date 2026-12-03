@@ -80,17 +80,46 @@ export interface PlatformStaffCredentials {
   readonly totpUri: string;
 }
 
+/** Where a setting's value applies: the whole platform, one region or one organization. */
+export interface PlatformSettingScope {
+  readonly kind: 'platform' | 'region' | 'organization';
+  readonly id: string | null;
+}
+
+export interface PlatformRegion {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly kind: string;
+  readonly code: string;
+  readonly names: Readonly<Record<string, string>>;
+  readonly status: string;
+}
+
+/** One saved change of a setting at one scope. A `null` value removed the override. */
+export interface PlatformSettingChange {
+  readonly id: string;
+  readonly value: unknown;
+  readonly effectiveFromMs: number;
+  readonly createdAtMs: number;
+  readonly changedByName: string;
+  readonly note: string | null;
+  readonly cancelledAtMs: number | null;
+}
+
 /** One changeable value of the platform, with what is in force now (see the cloud's `SettingView`). */
 export interface PlatformSettingView {
   readonly key: string;
   readonly group: string;
   readonly title: string;
+  /** The scopes, besides the platform, this value can be set for. */
+  readonly scopes: readonly string[];
   readonly minNoticeDays: number | null;
   readonly defaultValue: unknown;
   readonly value: unknown;
   readonly source: string;
   readonly pending: ReadonlyArray<{
     readonly id: string;
+    readonly scope: PlatformSettingScope;
     readonly value: unknown;
     readonly effectiveFromMs: number;
     readonly changedByName: string;
@@ -103,6 +132,7 @@ export interface PlatformSecretView {
   readonly group: string;
   readonly title: string;
   readonly scope: { readonly kind: string; readonly id: string | null };
+  readonly scopes: readonly string[];
   readonly isSet: boolean;
   readonly updatedAtMs: number | null;
   readonly changedByName: string | null;
@@ -417,11 +447,36 @@ export class PlatformApiClient {
     );
   }
 
-  getSettings(): Promise<{ settings: PlatformSettingView[]; secrets: PlatformSecretView[] }> {
-    return this.request('/api/v1/platform/settings');
+  getSettings(
+    scope: PlatformSettingScope,
+  ): Promise<{ settings: PlatformSettingView[]; secrets: PlatformSecretView[] }> {
+    const qs =
+      scope.kind === 'platform' || scope.id === null
+        ? ''
+        : `?${scope.kind === 'region' ? 'regionId' : 'organizationId'}=${scope.id}`;
+    return this.request(`/api/v1/platform/settings${qs}`);
   }
 
-  setSetting(body: { key: string; value: unknown; reason: string; urgent: boolean }) {
+  getSettingRegions(): Promise<{ regions: PlatformRegion[] }> {
+    return this.request('/api/v1/platform/settings/regions');
+  }
+
+  getSettingHistory(
+    key: string,
+    scope: PlatformSettingScope,
+  ): Promise<{ history: PlatformSettingChange[] }> {
+    const qs = new URLSearchParams({ key, scopeKind: scope.kind });
+    if (scope.id !== null) qs.set('scopeId', scope.id);
+    return this.request(`/api/v1/platform/settings/history?${qs.toString()}`);
+  }
+
+  setSetting(body: {
+    key: string;
+    scope: PlatformSettingScope;
+    value: unknown;
+    reason: string;
+    urgent: boolean;
+  }) {
     return this.post<unknown>('/api/v1/platform/settings', body);
   }
 
@@ -429,7 +484,12 @@ export class PlatformApiClient {
     return this.post<unknown>(`/api/v1/platform/settings/pending/${id}/cancel`, { reason });
   }
 
-  setSecret(body: { key: string; value: string | null; reason: string }) {
+  setSecret(body: {
+    key: string;
+    scope: PlatformSettingScope;
+    value: string | null;
+    reason: string;
+  }) {
     return this.post<unknown>('/api/v1/platform/settings/secret', body);
   }
 

@@ -32,6 +32,8 @@ const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   STAFF_SELF: 'platform.error.staffSelf',
   ROLE_FORBIDDEN: 'platform.error.roleForbidden',
   SETTING_INVALID_VALUE: 'platform.error.settingInvalid',
+  SETTING_SCOPE_UNKNOWN: 'platform.error.settingScopeUnknown',
+  SETTING_SCOPE_NOT_ALLOWED: 'platform.error.settingScopeNotAllowed',
   SETTING_UNKNOWN_KEY: 'platform.error.settingInvalid',
   SETTING_NOTICE_TOO_SHORT: 'platform.error.settingNotice',
   SETTING_NOTHING_TO_CANCEL: 'platform.error.notFound',
