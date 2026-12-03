@@ -70,6 +70,25 @@ export const DISPATCH_SETTINGS = {
     defaultValue: 2,
     scopes: ['region'],
   }),
+  startStatusByKind: defineSetting({
+    key: 'delivery.dispatch.start_status_by_kind',
+    group: GROUP,
+    title:
+      "Haydovchi qidirish qaysi holatda boshlanadi (buyurtma turi bo'yicha; `default` qolganlari uchun)",
+    schema: z.record(
+      z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+      z.enum(['new', 'accepted', 'preparing', 'ready']),
+    ),
+    // Specification 6.1: a shop order once the merchant accepts it, a parcel or an errand at once.
+    defaultValue: {
+      default: 'accepted',
+      goods: 'accepted',
+      food: 'preparing',
+      parcel: 'new',
+      errand: 'new',
+    },
+    scopes: ['region', 'organization'],
+  }),
   locationMaxAgeSec: defineSetting({
     key: 'delivery.dispatch.location_max_age_sec',
     group: GROUP,

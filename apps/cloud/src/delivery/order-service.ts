@@ -117,7 +117,10 @@ export class DeliveryOrderService {
       readonly store: CloudDeliveryStore;
       readonly settings: SettingsService;
       readonly clock: { nowMs(): UnixMs };
-      /** Told about every completed move, after it is committed (the courier search listens). */
+      /**
+       * Told about a placed order and about every completed move, after it is committed (the
+       * courier search and the cash journal listen).
+       */
       readonly onMoved?: (order: DeliveryOrderRow) => Promise<void>;
     },
   ) {}
@@ -166,7 +169,7 @@ export class DeliveryOrderService {
     }
 
     const nowMs = this.o.clock.nowMs();
-    return this.o.store.createOrder({
+    const placed = await this.o.store.createOrder({
       organizationId: input.organizationId,
       storeId: input.storeId,
       regionId: input.regionId ?? null,
@@ -200,6 +203,8 @@ export class DeliveryOrderService {
       },
       nowMs,
     });
+    await this.o.onMoved?.(placed);
+    return placed;
   }
 
   async move(input: MoveDeliveryOrderInput): Promise<DeliveryOrderRow> {
@@ -268,6 +273,13 @@ export class DeliveryOrderService {
     if (!result.ok) throw new DeliveryOrderError(result.code, result.order);
     await this.o.onMoved?.(result.order);
     return result.order;
+  }
+
+  async list(
+    organizationId: UuidV7,
+    filter: Parameters<CloudDeliveryStore['listOrders']>[1],
+  ): Promise<DeliveryOrderRow[]> {
+    return this.o.store.listOrders(organizationId, filter);
   }
 
   async get(organizationId: UuidV7, orderId: string): Promise<DeliveryOrderRow | null> {

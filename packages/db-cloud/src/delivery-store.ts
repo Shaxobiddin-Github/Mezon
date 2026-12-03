@@ -291,6 +291,40 @@ export class CloudDeliveryStore {
   }
 
   /**
+   * The merchant's orders, newest first. `before` is the `createdAtMs` of the last row of the
+   * previous page.
+   */
+  async listOrders(
+    organizationId: UuidV7,
+    filter: {
+      readonly statuses?: readonly DeliveryOrderStatus[];
+      readonly storeId?: string;
+      readonly beforeCreatedAtMs?: bigint;
+      readonly limit: number;
+    },
+  ): Promise<DeliveryOrderRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<OrderSqlRow>(
+        `SELECT * FROM delivery_orders
+          WHERE organization_id = $1
+            AND ($2::text[] IS NULL OR status = ANY($2::text[]))
+            AND ($3::uuid IS NULL OR store_id = $3::uuid)
+            AND ($4::bigint IS NULL OR created_at_ms < $4::bigint)
+          ORDER BY created_at_ms DESC, id DESC
+          LIMIT $5`,
+        [
+          organizationId,
+          filter.statuses && filter.statuses.length > 0 ? [...filter.statuses] : null,
+          filter.storeId ?? null,
+          filter.beforeCreatedAtMs ?? null,
+          Math.max(1, Math.min(200, filter.limit)),
+        ],
+      );
+      return res.rows.map(toOrder);
+    });
+  }
+
+  /**
    * Moves an order to another status. The row is locked first and `decide` sees the locked
    * state, so two requests that arrive together cannot both pass: the second one decides on
    * what the first one left. The status change and its journal row commit together.
