@@ -120,6 +120,15 @@ export const IDENTITY_SETTINGS = {
     defaultValue: [...DEFAULT_IDENTITY_POLICY.allowedPhonePrefixes],
     scopes: [],
   }),
+  /** Used by `accounts:migrate` when it gives an existing owner their role in the new account. */
+  migratedOwnerSecondFactorGraceDays: defineSetting({
+    key: 'identity.second_factor.migrated_owner_grace_days',
+    group: IDENTITY_GROUP,
+    title: "Ko'chirilgan egalarga ikkinchi omilni yoqish uchun beriladigan muddat (kun)",
+    schema: z.number().int().min(0).max(365),
+    defaultValue: 14,
+    scopes: [],
+  }),
 } as const;
 
 /** Provider credentials that can be entered before the matching adapter is switched on. */

@@ -13,7 +13,8 @@
     "org:create": "node dist/cli/create-org.js",
     "licence": "node dist/cli/licence.js",
     "settings": "node dist/cli/settings.js",
-    "superadmin": "node dist/cli/superadmin.js"
+    "superadmin": "node dist/cli/superadmin.js",
+    "accounts:migrate": "node dist/cli/migrate-accounts.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.2",
