@@ -45,6 +45,10 @@ Buyruqlar `deploy/` papkasida bajariladi.
 
    Buyruq parolni, autentifikator sirini va `otpauth://` havolasini **bir marta** ko'rsatadi. Ikkalasini darhol parol menejeriga saqlang, sirni autentifikator ilovasiga qo'shing.
 
+## Panelga kirish
+
+Panel shu domenning `/admin` manzilida. Kirish sahifasi butun sayt uchun bitta: login va parolni odatdagi kirish sahifasiga yozasiz, tizim sizni platforma xodimi deb tanisa, autentifikator ilovasidagi 6 xonali kodni so'raydi va panelni ochadi. Kodsiz sessiya berilmaydi.
+
 Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is OFF" degan qator chiqsa, `.env` dagi `MEZON_PLATFORM_DB_PASSWORD` bo'sh yoki migratsiya qadami ishlamagan (`docker compose logs migrate`). Bu holatda kassalar va kabinet odatdagidek ishlayveradi, faqat panel o'chiq bo'ladi.
 
 ## Superadminlarni boshqarish

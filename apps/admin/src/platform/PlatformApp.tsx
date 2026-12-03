@@ -1,0 +1,104 @@
+import React, { useEffect, useState } from 'react';
+import { type I18nKey, t } from '@mezon/i18n';
+import { GuzarMark } from '../components/GuzarMark.js';
+import { LocaleSelect } from '../components/LocaleSelect.js';
+import { useLocaleStore } from '../state/locale.js';
+import { LoginView } from '../components/LoginView.js';
+import { type PlatformAdmin, platformApi } from './api.js';
+import { PlatformAuditView, PlatformUsersView } from './PlatformLists.js';
+import { PlatformOrganizationsView } from './PlatformOrganizations.js';
+
+type Tab = 'organizations' | 'users' | 'audit';
+
+const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
+  { id: 'organizations', label: 'platform.nav.organizations' },
+  { id: 'users', label: 'platform.nav.users' },
+  { id: 'audit', label: 'platform.nav.audit' },
+];
+
+/**
+ * The platform staff panel (`/admin`): its own session and its own API. Signing in happens on the
+ * site's one sign-in page, which asks platform staff for a second code.
+ */
+export const PlatformApp: React.FC = () => {
+  const locale = useLocaleStore((s) => s.locale);
+  const [admin, setAdmin] = useState<PlatformAdmin | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [tab, setTab] = useState<Tab>('organizations');
+
+  useEffect(() => {
+    platformApi.setOnUnauthorized(() => setAdmin(null));
+    platformApi
+      .refresh()
+      .then(setAdmin)
+      .catch(() => setAdmin(null))
+      .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
+  // Keep the panel out of search engines.
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
+
+  if (checking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-900 text-sm text-slate-400">
+        {t('admin.checkingSession')}
+      </div>
+    );
+  }
+  if (!admin) return <LoginView key={locale} onPlatformLogin={setAdmin} />;
+
+  return (
+    <div key={locale} className="min-h-screen bg-slate-50">
+      <header className="bg-slate-900 text-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 py-3 sm:px-6">
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-white/10">
+            <GuzarMark />
+          </span>
+          <span className="font-bold">{t('platform.brand')}</span>
+          <nav className="flex gap-1" aria-label={t('platform.brand')}>
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+                  tab === item.id ? 'bg-white text-slate-900' : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {t(item.label)}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-3 text-sm">
+            <LocaleSelect />
+            <span className="text-slate-300">{admin.name}</span>
+            <button
+              type="button"
+              className="rounded-lg bg-white/10 px-3 py-1.5 font-semibold hover:bg-white/20"
+              onClick={() => {
+                void platformApi.logout().finally(() => setAdmin(null));
+              }}
+            >
+              {t('platform.logout')}
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        {tab === 'organizations' && <PlatformOrganizationsView />}
+        {tab === 'users' && <PlatformUsersView />}
+        {tab === 'audit' && <PlatformAuditView />}
+      </main>
+    </div>
+  );
+};

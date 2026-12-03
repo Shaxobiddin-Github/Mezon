@@ -1,0 +1,93 @@
+import React from 'react';
+import { type I18nKey, UZ_LATN_MESSAGES, t } from '@mezon/i18n';
+import { PlatformApiError } from './api.js';
+
+/** Every change in the panel needs a written reason: it goes to the audit journal. */
+export function askReason(question: string): string | null {
+  const reason = window.prompt(`${question}\n\n${t('platform.reason.prompt')}`)?.trim() ?? '';
+  if (reason.length === 0) return null;
+  if (reason.length < 3) {
+    window.alert(t('platform.reason.tooShort'));
+    return null;
+  }
+  return reason.slice(0, 300);
+}
+
+const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
+  LOGIN_TAKEN: 'platform.error.loginTaken',
+  NO_ACTIVE_OWNER: 'platform.error.noActiveOwner',
+  NO_BILLABLE_LICENCE: 'platform.error.noBillableLicence',
+  LICENCE_INVALID: 'platform.error.licenceInvalid',
+  NO_LOGIN_IDENTITY: 'platform.error.noLoginIdentity',
+  VALIDATION_ERROR: 'platform.error.validation',
+  PLATFORM_IP_DENIED: 'platform.login.ipDenied',
+};
+
+export function describePlatformError(err: unknown): string {
+  if (err instanceof PlatformApiError && err.code !== null) {
+    const key = ERROR_KEYS[err.code];
+    if (key) return t(key);
+  }
+  if (err instanceof PlatformApiError && err.status === 404) return t('platform.error.notFound');
+  return t('platform.error.generic');
+}
+
+function isI18nKey(key: string): key is I18nKey {
+  return Object.prototype.hasOwnProperty.call(UZ_LATN_MESSAGES, key);
+}
+
+/** Localized label with the raw code as fallback (`platform.status.blocked`, ...). */
+export function label(prefix: string, code: string | null): string {
+  if (code === null) return '—';
+  const key = `${prefix}.${code}`;
+  return isI18nKey(key) ? t(key) : code;
+}
+
+export function formatMs(ms: number | null): string {
+  if (ms === null) return '—';
+  return new Date(ms).toLocaleString('ru-RU', {
+    timeZone: 'Asia/Tashkent',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export const StatusBadge: React.FC<{ readonly status: string }> = ({ status }) => (
+  <span
+    className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+      status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+    }`}
+  >
+    {label('platform.status', status)}
+  </span>
+);
+
+/** A secret that is shown exactly once (a generated password), with a copy button. */
+export const OneTimeSecret: React.FC<{
+  readonly title: string;
+  readonly login: string | null;
+  readonly secret: string;
+  readonly onClose: () => void;
+}> = ({ title, login, secret, onClose }) => (
+  <div role="alert" className="card border-amber-300 bg-amber-50 p-4">
+    <p className="font-semibold text-amber-900">{title}</p>
+    <p className="mt-1 text-xs text-amber-800">{t('platform.secret.once')}</p>
+    {login !== null && <p className="mt-3 text-sm text-slate-700">{login}</p>}
+    <p className="mt-1 select-all break-all font-mono text-lg text-slate-900">{secret}</p>
+    <div className="mt-3 flex gap-2">
+      <button
+        type="button"
+        className="btn btn-outline"
+        onClick={() => void navigator.clipboard.writeText(secret)}
+      >
+        {t('platform.secret.copy')}
+      </button>
+      <button type="button" className="btn btn-primary" onClick={onClose}>
+        {t('platform.secret.done')}
+      </button>
+    </div>
+  </div>
+);

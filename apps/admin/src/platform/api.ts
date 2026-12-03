@@ -1,0 +1,371 @@
+/**
+ * Client of the platform superadmin API (`/api/v1/platform/*`). Deliberately separate from the
+ * cabinet's client: another token, another refresh cookie, another CSRF header. The access token
+ * lives in memory only.
+ */
+export class PlatformApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PlatformApiError';
+  }
+}
+
+/** The panel's address inside the one domain. */
+export const PLATFORM_PATH = '/admin';
+
+export function isCodeRequired(err: unknown): boolean {
+  return err instanceof PlatformApiError && err.code === 'TOTP_REQUIRED';
+}
+
+export interface PlatformAdmin {
+  readonly id: string;
+  readonly login: string;
+  readonly name: string;
+}
+
+export interface PlatformTotals {
+  readonly organizations: number;
+  readonly blockedOrganizations: number;
+  readonly stores: number;
+  readonly users: number;
+  readonly activeDevices: number;
+}
+
+export interface PlatformOrganization {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+  readonly createdAtMs: number;
+  readonly stores: number;
+  readonly users: number;
+  readonly activeDevices: number;
+  readonly lastDeviceSeenAtMs: number | null;
+  readonly licencePlan: string | null;
+  readonly licenceValidUntilMs: number | null;
+}
+
+export interface PlatformUser {
+  readonly id: string;
+  readonly organizationId?: string;
+  readonly organizationName?: string;
+  readonly username: string;
+  readonly login: string | null;
+  readonly role: string;
+  readonly status: string;
+  readonly lockedUntilMs: number | null;
+  readonly createdAtMs: number;
+}
+
+export interface PlatformDevice {
+  readonly id: string;
+  readonly storeId: string;
+  readonly name: string;
+  readonly platform: string;
+  readonly appVersion: string;
+  readonly status: string;
+  readonly lastSeenAtMs: number;
+}
+
+export interface PlatformOrganizationDetail {
+  readonly organization: {
+    readonly id: string;
+    readonly name: string;
+    readonly status: string;
+    readonly createdAtMs: number;
+  };
+  readonly stores: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly code: string;
+    readonly isActive: boolean;
+  }>;
+  readonly users: readonly PlatformUser[];
+  readonly devices: readonly PlatformDevice[];
+  readonly licence: {
+    readonly state: string;
+    readonly plan: string | null;
+    readonly endsAtMs: number | null;
+    readonly daysLeft: number | null;
+    readonly invalidLicence: boolean;
+    readonly usage: { readonly stores: number; readonly devices: number };
+  };
+  readonly invoices: ReadonlyArray<{
+    readonly period: string;
+    readonly plan: string;
+    readonly amountTiyin: string;
+    readonly status: string;
+    readonly paidAtMs: number | null;
+  }>;
+}
+
+export interface PlatformAuditEntry {
+  readonly id: string;
+  readonly createdAtMs: number;
+  readonly adminLogin: string;
+  readonly action: string;
+  readonly outcome: string;
+  readonly targetOrgId: string | null;
+  readonly targetType: string | null;
+  readonly targetId: string | null;
+  readonly ip: string;
+  readonly details: Readonly<Record<string, string | number | boolean | null>>;
+}
+
+export interface PlatformEnterResult {
+  readonly accessToken: string;
+  readonly organization: { readonly id: string; readonly name: string };
+  readonly user: {
+    readonly id: string;
+    readonly organizationId: string;
+    readonly role: 'owner';
+    readonly name: string;
+  };
+}
+
+const CSRF_HEADERS = { 'X-Mezon-Platform': '1', Accept: 'application/json' };
+
+export class PlatformApiClient {
+  private accessToken: string | null = null;
+  private onUnauthorized: (() => void) | null = null;
+  private refreshing: Promise<PlatformAdmin> | null = null;
+
+  setOnUnauthorized(callback: () => void): void {
+    this.onUnauthorized = callback;
+  }
+
+  private async request<T>(endpoint: string, init: RequestInit = {}, retry = true): Promise<T> {
+    const headers = new Headers(init.headers ?? {});
+    headers.set('Accept', 'application/json');
+    if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+    if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
+
+    const res = await fetch(endpoint, { ...init, headers, credentials: 'include' });
+    if (res.status === 401 && retry && !endpoint.endsWith('/auth/login')) {
+      try {
+        await this.refresh();
+      } catch {
+        this.accessToken = null;
+        this.onUnauthorized?.();
+        throw new PlatformApiError(401, null, 'Unauthorized');
+      }
+      return this.request<T>(endpoint, init, false);
+    }
+    if (!res.ok) {
+      let code: string | null = null;
+      let message = `HTTP ${String(res.status)}`;
+      try {
+        const body = (await res.json()) as { code?: string; message?: string };
+        code = body.code ?? null;
+        message = body.message ?? message;
+      } catch {
+        // keep the defaults
+      }
+      throw new PlatformApiError(res.status, code, message);
+    }
+    return res.json() as Promise<T>;
+  }
+
+  private post<T>(endpoint: string, body: unknown): Promise<T> {
+    return this.request<T>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /**
+   * Without `code` this is the first step of the shared sign-in page: a platform admin's correct
+   * password is answered with `TOTP_REQUIRED` (see `isCodeRequired`), everything else with 401.
+   */
+  async login(login: string, password: string, code?: string): Promise<PlatformAdmin> {
+    const res = await this.request<{ accessToken: string; admin: PlatformAdmin }>(
+      '/api/v1/platform/auth/login',
+      { method: 'POST', body: JSON.stringify({ login, password, ...(code ? { code } : {}) }) },
+      false,
+    );
+    this.accessToken = res.accessToken;
+    return res.admin;
+  }
+
+  /**
+   * The refresh cookie rotates on every use, and using an old one ends the session (it looks
+   * stolen). So concurrent callers share one request instead of racing each other.
+   */
+  refresh(): Promise<PlatformAdmin> {
+    this.refreshing ??= this.doRefresh().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  private async doRefresh(): Promise<PlatformAdmin> {
+    const res = await fetch('/api/v1/platform/auth/refresh', {
+      method: 'POST',
+      headers: CSRF_HEADERS,
+      credentials: 'include',
+    });
+    if (!res.ok) throw new PlatformApiError(res.status, null, 'Refresh failed');
+    const data = (await res.json()) as { accessToken: string; admin: PlatformAdmin };
+    this.accessToken = data.accessToken;
+    return data.admin;
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await fetch('/api/v1/platform/auth/logout', {
+        method: 'POST',
+        headers: CSRF_HEADERS,
+        credentials: 'include',
+      });
+    } finally {
+      this.accessToken = null;
+    }
+  }
+
+  getOverview(): Promise<{ totals: PlatformTotals }> {
+    return this.request('/api/v1/platform/overview');
+  }
+
+  listOrganizations(search: string): Promise<{ organizations: PlatformOrganization[] }> {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    return this.request(`/api/v1/platform/organizations${qs}`);
+  }
+
+  getOrganization(id: string): Promise<PlatformOrganizationDetail> {
+    return this.request(`/api/v1/platform/organizations/${id}`);
+  }
+
+  createOrganization(body: {
+    name: string;
+    storeName: string;
+    storeCode: string;
+    ownerName: string;
+    ownerLogin: string;
+  }): Promise<{
+    organization: { id: string; name: string };
+    owner: { login: string; temporaryPassword: string };
+  }> {
+    return this.post('/api/v1/platform/organizations', body);
+  }
+
+  setOrganizationBlocked(id: string, blocked: boolean, reason: string): Promise<unknown> {
+    return this.post(`/api/v1/platform/organizations/${id}/${blocked ? 'block' : 'unblock'}`, {
+      reason,
+    });
+  }
+
+  enterOrganization(id: string, reason: string): Promise<PlatformEnterResult> {
+    return this.post(`/api/v1/platform/organizations/${id}/enter`, { reason });
+  }
+
+  importLicence(id: string, envelope: unknown): Promise<{ plan: string; imported: boolean }> {
+    return this.post(`/api/v1/platform/organizations/${id}/licences`, { envelope });
+  }
+
+  issueInvoice(id: string, period: string): Promise<{ issued: boolean }> {
+    return this.post(`/api/v1/platform/organizations/${id}/invoices`, { period });
+  }
+
+  markInvoicePaid(id: string, period: string): Promise<unknown> {
+    return this.post(`/api/v1/platform/organizations/${id}/invoices/${period}/paid`, {});
+  }
+
+  listUsers(search: string): Promise<{ users: PlatformUser[] }> {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    return this.request(`/api/v1/platform/users${qs}`);
+  }
+
+  setUserBlocked(orgId: string, userId: string, blocked: boolean, reason: string) {
+    return this.post<unknown>(
+      `/api/v1/platform/organizations/${orgId}/users/${userId}/${blocked ? 'block' : 'unblock'}`,
+      { reason },
+    );
+  }
+
+  resetUserPassword(
+    orgId: string,
+    userId: string,
+    reason: string,
+  ): Promise<{ temporaryPassword: string }> {
+    return this.post(`/api/v1/platform/organizations/${orgId}/users/${userId}/reset-password`, {
+      reason,
+    });
+  }
+
+  setDeviceBlocked(orgId: string, deviceId: string, blocked: boolean, reason: string) {
+    return this.post<unknown>(
+      `/api/v1/platform/organizations/${orgId}/devices/${deviceId}/${blocked ? 'block' : 'unblock'}`,
+      { reason },
+    );
+  }
+
+  listAudit(params: {
+    organizationId?: string;
+    beforeMs?: number;
+  }): Promise<{ entries: PlatformAuditEntry[] }> {
+    const q = new URLSearchParams({ limit: '100' });
+    if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.beforeMs !== undefined) q.set('beforeMs', String(params.beforeMs));
+    return this.request(`/api/v1/platform/audit?${q.toString()}`);
+  }
+}
+
+export const platformApi = new PlatformApiClient();
+
+/**
+ * Hands a just-issued "enter the organization" token to the cabinet in a new tab. It travels in the
+ * URL fragment, which is never sent to a server or written to an access log; the cabinet removes it
+ * from the address bar as soon as it has read it.
+ */
+export const CABINET_ENTER_HASH_PREFIX = '#enter=';
+
+export function encodeCabinetEnterHash(result: PlatformEnterResult): string {
+  const payload = {
+    token: result.accessToken,
+    user: result.user,
+    organizationName: result.organization.name,
+  };
+  return `${CABINET_ENTER_HASH_PREFIX}${encodeURIComponent(JSON.stringify(payload))}`;
+}
+
+export interface CabinetEnterPayload {
+  readonly token: string;
+  readonly user: {
+    readonly id: string;
+    readonly organizationId: string;
+    readonly role: 'owner';
+    readonly name: string;
+  };
+  readonly organizationName: string;
+}
+
+export function decodeCabinetEnterHash(hash: string): CabinetEnterPayload | null {
+  if (!hash.startsWith(CABINET_ENTER_HASH_PREFIX)) return null;
+  try {
+    const raw = JSON.parse(
+      decodeURIComponent(hash.slice(CABINET_ENTER_HASH_PREFIX.length)),
+    ) as Partial<CabinetEnterPayload>;
+    if (
+      typeof raw.token !== 'string' ||
+      typeof raw.organizationName !== 'string' ||
+      typeof raw.user?.id !== 'string' ||
+      typeof raw.user.organizationId !== 'string' ||
+      typeof raw.user.name !== 'string' ||
+      raw.user.role !== 'owner'
+    ) {
+      return null;
+    }
+    return {
+      token: raw.token,
+      user: {
+        id: raw.user.id,
+        organizationId: raw.user.organizationId,
+        role: 'owner',
+        name: raw.user.name,
+      },
+      organizationName: raw.organizationName,
+    };
+  } catch {
+    return null;
+  }
+}
