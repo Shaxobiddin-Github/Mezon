@@ -74,6 +74,34 @@ export interface PlatformStaffCredentials {
   readonly totpUri: string;
 }
 
+/** One changeable value of the platform, with what is in force now (see the cloud's `SettingView`). */
+export interface PlatformSettingView {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly minNoticeDays: number | null;
+  readonly defaultValue: unknown;
+  readonly value: unknown;
+  readonly source: string;
+  readonly pending: ReadonlyArray<{
+    readonly id: string;
+    readonly value: unknown;
+    readonly effectiveFromMs: number;
+    readonly changedByName: string;
+  }>;
+}
+
+/** A provider credential: only whether it is set, never its value. */
+export interface PlatformSecretView {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly scope: { readonly kind: string; readonly id: string | null };
+  readonly isSet: boolean;
+  readonly updatedAtMs: number | null;
+  readonly changedByName: string | null;
+}
+
 export interface PlatformOrganization {
   readonly id: string;
   readonly name: string;
@@ -362,6 +390,22 @@ export class PlatformApiClient {
       `/api/v1/platform/staff/${encodeURIComponent(login)}/${disabled ? 'disable' : 'enable'}`,
       { reason },
     );
+  }
+
+  getSettings(): Promise<{ settings: PlatformSettingView[]; secrets: PlatformSecretView[] }> {
+    return this.request('/api/v1/platform/settings');
+  }
+
+  setSetting(body: { key: string; value: unknown; reason: string; urgent: boolean }) {
+    return this.post<unknown>('/api/v1/platform/settings', body);
+  }
+
+  cancelPendingSetting(id: string, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/settings/pending/${id}/cancel`, { reason });
+  }
+
+  setSecret(body: { key: string; value: string | null; reason: string }) {
+    return this.post<unknown>('/api/v1/platform/settings/secret', body);
   }
 
   listUsers(search: string): Promise<{ users: PlatformUser[] }> {

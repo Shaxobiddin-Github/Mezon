@@ -860,6 +860,59 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     });
   });
 
+  it('platform settings: listed, changed with a reason, validated, reset; credentials never come back', async () => {
+    const token = await platformToken();
+    type View = { key: string; value: unknown; defaultValue: unknown; source: string };
+    const read = async () => {
+      const res = await call('GET', '/api/v1/platform/settings', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      return json<{ settings: View[]; secrets: Array<{ key: string; isSet: boolean }> }>(res);
+    };
+    const before = (await read()).settings.find((s) => s.key === 'identity.code.ttl_sec');
+    expect(before).toMatchObject({ source: 'default' });
+    expect(before?.value).toBe(before?.defaultValue);
+
+    const change = (payload: Record<string, unknown>) =>
+      call('POST', '/api/v1/platform/settings', token, payload);
+    // No reason, an unknown key, a value outside the allowed range: all refused.
+    expect((await change({ key: 'identity.code.ttl_sec', value: 600 })).statusCode).toBe(400);
+    const unknown = await change({ key: 'no.such_key', value: 1, reason: 'sinov' });
+    expect(json<{ code: string }>(unknown).code).toBe('SETTING_UNKNOWN_KEY');
+    const bad = await change({ key: 'identity.code.ttl_sec', value: 5, reason: 'sinov' });
+    expect(bad.statusCode).toBe(400);
+    expect(json<{ code: string }>(bad).code).toBe('SETTING_INVALID_VALUE');
+
+    const ok = await change({
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'kod sekin kelyapti',
+    });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: 600,
+      source: 'platform',
+    });
+    const reset = await change({ key: 'identity.code.ttl_sec', value: null, reason: 'qaytarildi' });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: before?.defaultValue,
+      source: 'default',
+    });
+
+    const journal = await q<{ action: string; admin_login: string; details_json: string }>(
+      `SELECT action, admin_login, details_json FROM platform_audit_log
+        WHERE target_type = 'setting' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual(['setting.change', 'setting.reset']);
+    expect(journal[0]).toMatchObject({ admin_login: 'root' });
+    expect(journal[0]?.details_json).toContain('kod sekin kelyapti');
+    // The cabinet token opens nothing here.
+    const cabinet = json<{ accessToken: string }>(
+      await cabinetLogin('plat_a@guzar.uz', ownerPassword),
+    ).accessToken;
+    expect((await call('GET', '/api/v1/platform/settings', cabinet)).statusCode).toBe(401);
+  });
+
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {
     tick();
     for (let i = 0; i < 4; i += 1) {

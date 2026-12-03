@@ -19,6 +19,7 @@ import { z } from 'zod';
 import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
 import {
   decryptTotpSecret,
@@ -52,6 +53,8 @@ export interface PlatformRoutesOptions {
   readonly cabinetJwt: CloudJwtService;
   readonly idGen: { nextId(): UuidV7 };
   readonly clock: { nowMs(): UnixMs };
+  /** The settings mechanism; without it the panel has no settings screen. */
+  readonly settings?: SettingsService;
   /** Called after an organization's status changed, so the API stops trusting a cached status. */
   readonly onOrganizationStatusChanged?: (organizationId: UuidV7) => void;
 }
@@ -108,6 +111,21 @@ const CreateOrganizationBody = z.strictObject({
 });
 
 const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+const SETTING_KEY = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/);
+const SettingBody = z.strictObject({
+  key: SETTING_KEY,
+  /** `null` removes the platform-wide override: the default is in force again. */
+  value: z.unknown(),
+  reason: z.string().trim().min(3).max(300),
+  /** Skips the key's notice period; the reason is the note that says why. */
+  urgent: z.boolean().optional(),
+});
+const SecretBody = z.strictObject({
+  key: SETTING_KEY,
+  value: z.string().min(1).max(8192).nullable(),
+  reason: z.string().trim().min(3).max(300),
+});
+const DAY_MS = 86_400_000;
 const STAFF_LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
 const CreateStaffBody = z.strictObject({
   login: z
@@ -1146,6 +1164,117 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     confirmed,
     setStaffStatus('active', 'platform_admin.enable'),
   );
+
+  // ------------------------------------------------------------------ platform settings
+
+  const settings = o.settings;
+  if (settings) {
+    const settingsActor = (req: FastifyRequest) => {
+      const a = req.platformAdmin!;
+      return { id: `platform_admin:${a.sub}`, name: a.name };
+    };
+    const settingsRefused = (reply: FastifyReply, err: unknown) => {
+      if (err instanceof SettingsError) {
+        return reply.code(400).send({ error: 'Bad Request', code: `SETTING_${err.code}` });
+      }
+      throw err;
+    };
+
+    /** Everything that can be changed, platform-wide; credentials only as "set / not set". */
+    app.get('/api/v1/platform/settings', guarded, async (_req, reply) => {
+      const [list, secrets] = await Promise.all([settings.describe(), settings.describeSecrets()]);
+      return reply.code(200).send({ settings: list, secrets });
+    });
+
+    app.post('/api/v1/platform/settings', confirmed, async (req, reply) => {
+      const body = SettingBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const { key, reason } = body.data;
+      const value = body.data.value ?? null;
+      const definition = settings.registry.setting(key);
+      const noticeDays = definition?.minNoticeDays ?? 0;
+      const urgent = body.data.urgent === true;
+      try {
+        const row = await settings.set({
+          key,
+          scope: { kind: 'platform', id: null },
+          value,
+          actor: settingsActor(req),
+          note: reason,
+          ...(urgent ? { urgent: true } : {}),
+          // A key with a notice period takes effect after it, unless the change is urgent.
+          ...(noticeDays !== 0 && !urgent
+            ? {
+                effectiveFromMs: unixMsFromBigInt(
+                  BigInt(clock.nowMs()) + BigInt(noticeDays * DAY_MS),
+                ),
+              }
+            : {}),
+        });
+        await audit(
+          req,
+          actorOf(req),
+          value === null ? 'setting.reset' : 'setting.change',
+          'ok',
+          { type: 'setting', id: key },
+          { reason, urgent, value: JSON.stringify(value).slice(0, 200) },
+        );
+        return reply.code(200).send({ key, effectiveFromMs: Number(row.effectiveFromMs) });
+      } catch (err) {
+        return settingsRefused(reply, err);
+      }
+    });
+
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/platform/settings/pending/:id/cancel',
+      confirmed,
+      async (req, reply) => {
+        const id = uuid(req.params.id);
+        const body = ReasonBody.safeParse(req.body);
+        if (id === null || !body.success) return badRequest(reply);
+        try {
+          await settings.cancelPending(id, settingsActor(req));
+        } catch (err) {
+          return settingsRefused(reply, err);
+        }
+        await audit(
+          req,
+          actorOf(req),
+          'setting.cancel',
+          'ok',
+          { type: 'setting_change', id },
+          { reason: body.data.reason },
+        );
+        return reply.code(200).send({ id });
+      },
+    );
+
+    /** A provider credential: stored encrypted, never sent back, never written to the journal. */
+    app.post('/api/v1/platform/settings/secret', confirmed, async (req, reply) => {
+      const body = SecretBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const { key, value, reason } = body.data;
+      try {
+        await settings.setSecret({
+          key,
+          scope: { kind: 'platform', id: null },
+          value,
+          actor: settingsActor(req),
+        });
+      } catch (err) {
+        return settingsRefused(reply, err);
+      }
+      await audit(
+        req,
+        actorOf(req),
+        value === null ? 'secret.remove' : 'secret.set',
+        'ok',
+        { type: 'secret', id: key },
+        { reason },
+      );
+      return reply.code(200).send({ key, isSet: value !== null });
+    });
+  }
 
   // ------------------------------------------------------------------ audit journal
 
