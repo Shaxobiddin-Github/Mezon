@@ -13,6 +13,8 @@ export const paymentTransactions = cloudSchemaRegistry.defineTable(
   { name: 'payment_transactions', tableClass: 'LOCAL', tenantScope: 'organization' },
   (common) => ({
     ...common,
+    /** A short whole number for providers whose protocol wants a numeric id (Click). */
+    seqNo: integer('seq_no').generatedAlwaysAsIdentity().notNull(),
     provider: text('provider').notNull(),
     environment: text('environment').notNull(),
     /** The transaction id in the provider's system. */
@@ -43,6 +45,7 @@ export const paymentTransactions = cloudSchemaRegistry.defineTable(
       self.environment,
       self.providerTimeMs,
     ),
+    uniqueIndex('uidx_payment_transactions_seq_no').on(self.seqNo),
     check('chk_payment_transactions_provider', sql`${self.provider} IN ('payme', 'click')`),
     check('chk_payment_transactions_environment', sql`${self.environment} IN ('sandbox', 'live')`),
     check('chk_payment_transactions_state', sql`${self.state} IN (1, 2, -1, -2)`),

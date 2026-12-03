@@ -169,6 +169,13 @@
       "when": 1796333470516,
       "tag": "0023_payment_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796334261062,
+      "tag": "0024_payment_seq_no",
+      "breakpoints": true
     }
   ]
 }

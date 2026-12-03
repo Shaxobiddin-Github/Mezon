@@ -9,6 +9,8 @@ export type PaymentState = 1 | 2 | -1 | -2;
 
 export interface PaymentTransactionRow {
   readonly id: string;
+  /** A short whole number naming the same transaction. */
+  readonly seqNo: number;
   readonly provider: PaymentProviderKey;
   readonly environment: PaymentEnvironmentKey;
   readonly providerTransactionId: string;
@@ -33,6 +35,7 @@ export interface PayableOrderRow {
 
 interface TxSqlRow {
   id: string;
+  seq_no: number;
   provider: PaymentProviderKey;
   environment: PaymentEnvironmentKey;
   provider_transaction_id: string;
@@ -48,6 +51,7 @@ interface TxSqlRow {
 
 const toRow = (r: TxSqlRow): PaymentTransactionRow => ({
   id: r.id,
+  seqNo: r.seq_no,
   provider: r.provider,
   environment: r.environment,
   providerTransactionId: r.provider_transaction_id,
@@ -67,6 +71,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface PaymentTx {
   /** Locks the transaction row, so two calls about the same payment run one after the other. */
   findByProviderId(providerTransactionId: string): Promise<PaymentTransactionRow | null>;
+  /** Finds by the short number and locks the row. */
+  findBySeqNo(seqNo: number): Promise<PaymentTransactionRow | null>;
   /** The transaction that is waiting or paid for this order, if any. */
   findLiveForOrder(orderId: string): Promise<PaymentTransactionRow | null>;
   /** Locks the order row; null when the id is not an order of this merchant. */
@@ -120,6 +126,15 @@ export class CloudPaymentStore {
                 AND provider_transaction_id = $4 FOR UPDATE`,
             [organizationId, provider, environment, providerTransactionId],
           ),
+        findBySeqNo: (seqNo) =>
+          Number.isSafeInteger(seqNo) && seqNo > 0 && seqNo <= 2_147_483_647
+            ? one(
+                `SELECT * FROM payment_transactions
+                  WHERE organization_id = $1 AND provider = $2 AND environment = $3
+                    AND seq_no = $4 FOR UPDATE`,
+                [organizationId, provider, environment, seqNo],
+              )
+            : Promise.resolve(null),
         findLiveForOrder: (orderId) =>
           UUID.test(orderId)
             ? one(
