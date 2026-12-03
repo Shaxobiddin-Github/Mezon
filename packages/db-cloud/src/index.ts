@@ -103,6 +103,9 @@ export {
   orderPayments,
   organizationTaxProfiles,
   fiscalDocs,
+  platformAdmins,
+  platformSessions,
+  platformAuditLog,
   accounts,
   accountPhoneHistory,
   accountLoginCodes,
@@ -225,3 +228,21 @@ export {
   type ShopProductRow,
   type ShopSettings,
 } from './shop-store.js';
+export {
+  PG_PLATFORM_ROLE_NAME,
+  PlatformStore,
+  assertPlatformRole,
+  type PlatformAdminRow,
+  type PlatformAdminStatus,
+  type PlatformAuditEntry,
+  type PlatformAuditOutcome,
+  type PlatformAuditRow,
+  type PlatformDeviceRow,
+  type PlatformOrganizationListRow,
+  type PlatformOrganizationStatus,
+  type PlatformSessionRow,
+  type PlatformStoreRow,
+  type PlatformTotals,
+  type PlatformUserRow,
+} from './platform-store.js';
+export { syncPgRolePassword } from './role-sync.js';
