@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
@@ -146,6 +147,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...subscriptionSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS);
