@@ -873,7 +873,7 @@ describePg('@mezon/cloud - Sync Push Engine (T2.3 & P1-P5)', () => {
     const parentCatId = idGen.nextId();
     const childProdId = idGen.nextId();
     const childEventId = idGen.nextId();
-    const hubUser = idGen.nextId();
+    const hubUser = ownerA;
     const push = await server.inject({
       method: 'POST',
       url: '/api/v1/sync/push',
@@ -945,6 +945,13 @@ describePg('@mezon/cloud - Sync Push Engine (T2.3 & P1-P5)', () => {
         })
       ).statusCode,
     ).toBe(400);
+
+    // The named user must be a live staff member of this organization: a made-up id or another
+    // organization's user cannot be written into the audit columns.
+    for (const stranger of [idGen.nextId(), ownerB]) {
+      const refused = await resolve(deviceTokenA, mine.id, { action: 'retry', userId: stranger });
+      expect(refused.statusCode, refused.body).toBe(403);
+    }
 
     await adminConn.db
       .update(cloudSyncParked)
