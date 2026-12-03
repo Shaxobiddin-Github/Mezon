@@ -12,6 +12,7 @@
     "db:migrate": "node dist/cli/migrate.js",
     "org:create": "node dist/cli/create-org.js",
     "licence": "node dist/cli/licence.js",
+    "settings": "node dist/cli/settings.js",
     "superadmin": "node dist/cli/superadmin.js"
   },
   "dependencies": {
