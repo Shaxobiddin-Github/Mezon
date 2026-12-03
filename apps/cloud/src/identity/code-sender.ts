@@ -5,6 +5,8 @@ export interface LoginCodeMessage {
   readonly code: string;
   readonly locale: PlatformLocale;
   readonly ttlSec: number;
+  /** The wording to deliver, already filled in from the editable template. */
+  readonly text: string;
 }
 
 /**
