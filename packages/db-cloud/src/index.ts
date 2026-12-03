@@ -216,6 +216,15 @@ export {
   type SettingScopeKind,
 } from './settings-store.js';
 export { CloudEventStore, type PlatformEventInput } from './event-store.js';
+export {
+  CloudMessageLogStore,
+  type MessageCap,
+  type MessageLogCategory,
+  type MessageLogEntry,
+  type MessageLogRow,
+  type MessageLogStatus,
+  type MessageReservation,
+} from './message-log-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
