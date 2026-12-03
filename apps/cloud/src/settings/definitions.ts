@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
+import { EVENT_SETTINGS } from '../runtime/events.js';
+import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
 
@@ -134,8 +136,15 @@ export const PLATFORM_SECRETS = [
 ] as const;
 
 export function createSettingsRegistry(): SettingsRegistry {
+  const all = (group: Record<string, unknown>) =>
+    Object.values(group) as SettingDefinition<unknown>[];
   return new SettingsRegistry()
-    .register(...(Object.values(IDENTITY_SETTINGS) as SettingDefinition<unknown>[]))
+    .register(
+      ...all(IDENTITY_SETTINGS),
+      ...all(MODULE_SETTINGS),
+      ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
+      ...all(EVENT_SETTINGS),
+    )
     .registerSecret(...PLATFORM_SECRETS);
 }
 

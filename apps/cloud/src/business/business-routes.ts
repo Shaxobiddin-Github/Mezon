@@ -25,6 +25,18 @@ import { z } from 'zod';
 
 const BASE = `${API_V1_PREFIX}/business`;
 
+export type BusinessEvent =
+  | {
+      readonly name: 'merchant.profile_saved';
+      readonly organizationId: string;
+      readonly businessTypeKey: string;
+      readonly isNew: boolean;
+    }
+  | {
+      readonly name: 'branch.profile_saved' | 'branch.hours_saved';
+      readonly organizationId: string;
+    };
+
 /** The cabinet picks a type and switches some of its modules on. */
 const SaveMerchantProfileRequestSchema = z.strictObject({
   businessTypeKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
@@ -103,6 +115,8 @@ export function registerBusinessRoutes(
     readonly store: CloudBusinessStore;
     readonly requireAdminAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
     readonly clock: { nowMs(): UnixMs };
+    /** Told about things worth counting; must not throw. */
+    readonly onEvent?: (event: BusinessEvent) => void;
   },
 ): void {
   const pre = { preHandler: [o.requireAdminAuth] };
@@ -155,6 +169,7 @@ export function registerBusinessRoutes(
         modules: foreign,
       });
     }
+    const existed = (await o.store.getMerchantProfile(req.user!.org)) !== null;
     const saved = await o.store.saveMerchantProfile({
       organizationId: req.user!.org,
       businessTypeKey: type.key,
@@ -162,6 +177,12 @@ export function registerBusinessRoutes(
       // The platform approves a merchant; the cabinet can only apply.
       statusIfNew: 'application',
       nowMs: o.clock.nowMs(),
+    });
+    o.onEvent?.({
+      name: 'merchant.profile_saved',
+      organizationId: req.user!.org,
+      businessTypeKey: type.key,
+      isNew: !existed,
     });
     return reply.send({ profile: toMerchantProfileDto(saved) });
   });
@@ -196,6 +217,7 @@ export function registerBusinessRoutes(
         temporarilyClosed: body.temporarilyClosed,
         nowMs: o.clock.nowMs(),
       });
+      o.onEvent?.({ name: 'branch.profile_saved', organizationId: req.user!.org });
       return await reply.send(BranchResponseSchema.parse({ branch: toBranchDto(saved) }));
     } catch (err) {
       if (err instanceof DomainError && err.code === 'STORE_NOT_FOUND') return notFound(reply);
@@ -218,6 +240,7 @@ export function registerBusinessRoutes(
           hoursJson: JSON.stringify(parsed.data),
           nowMs: o.clock.nowMs(),
         });
+        o.onEvent?.({ name: 'branch.hours_saved', organizationId: req.user!.org });
         return await reply.send(BranchResponseSchema.parse({ branch: toBranchDto(saved) }));
       } catch (err) {
         if (err instanceof DomainError && err.code === 'STORE_NOT_FOUND') return notFound(reply);
