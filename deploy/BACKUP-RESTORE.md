@@ -55,7 +55,7 @@ Masalan `offsite` nomli remote yarating, keyin `deploy/.env` ga:
 MEZON_BACKUP_RCLONE_REMOTE=offsite:guzar-backups
 ```
 
-Har zaxiradan keyin yangi fayllar o‘sha joyga ko‘chiriladi (`rclone copy`: u yerda hech narsa o‘chirilmaydi, faqat saqlash muddatidan eski fayllar tozalanadi). Sozlanmasa, skript `backups stay on this server only` deb ogohlantiradi. Shifrlashni yoqmasdan nusxani begona xizmatga ko‘chirmang.
+Har zaxiradan keyin yangi fayllar o‘sha joyga ko‘chiriladi (`rclone copy`: u yerda hech narsa o‘chirilmaydi, faqat saqlash muddatidan eski fayllar tozalanadi). Sozlanmasa, skript `backups stay on this server only` deb ogohlantiradi. Tashqariga faqat shifrlangan fayllar (`*.age`) va ularning `*.meta.json` fayllari ko‘chiriladi: papkadagi eski shifrsiz nusxalar va jurnallar serverda qoladi. Shifrlash kaliti berilmagan bo‘lsa, skript nusxani serverda saqlaydi, tashqariga hech narsa yubormaydi va xato bilan tugaydi (kod 3).
 
 ### Qo‘lda ishga tushirish:
 

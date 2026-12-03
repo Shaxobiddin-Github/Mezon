@@ -108,9 +108,17 @@ find "$BACKUP_DIR" -type f \
 # --- Copy to another place ----------------------------------------------------------------------
 # `copy` never deletes at the destination: an emptied local directory cannot wipe the other copy.
 # Old files there are removed by age with the same retention.
-if [ -n "$RCLONE_REMOTE" ]; then
-  log "Copying backups to $RCLONE_REMOTE..."
-  rclone copy "$BACKUP_DIR" "$RCLONE_REMOTE" --exclude "*.partial"
+#
+# Only encrypted files leave this server. The dumps hold customers' phone numbers, and the backup
+# directory may also hold older unencrypted dumps or logs: none of that is sent to somebody else's
+# storage. Without a recipient nothing is copied and the run fails, so the gap is noticed.
+if [ -n "$RCLONE_REMOTE" ] && [ -z "$AGE_RECIPIENT" ]; then
+  log "ERROR: BACKUP_RCLONE_REMOTE is set but BACKUP_AGE_RECIPIENT is empty."
+  log "ERROR: the backup is saved on this server, but NOT copied to $RCLONE_REMOTE (unencrypted)."
+  exit 3
+elif [ -n "$RCLONE_REMOTE" ]; then
+  log "Copying encrypted backups to $RCLONE_REMOTE..."
+  rclone copy "$BACKUP_DIR" "$RCLONE_REMOTE" --include "*.age" --include "*.meta.json"
   rclone delete "$RCLONE_REMOTE" --min-age "$((RETENTION_DAYS + 1))d"
   log "Offsite copy finished."
 else
