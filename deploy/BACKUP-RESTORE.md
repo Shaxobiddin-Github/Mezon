@@ -1,6 +1,6 @@
-# Guzar Cloud PostgreSQL Zaxiralash va Qayta Tiklash Qo‘llanmasi
+# Guzar Cloud Zaxiralash va Qayta Tiklash Qo‘llanmasi
 
-Ushbu qo‘llanma Guzar bulut serveridagi PostgreSQL 18 ma’lumotlar bazasini avtomatik zaxiralash, yaxlitlikni tekshirish va favqulodda vaziyatda qayta tiklash tartibini belgilaydi.
+Ushbu qo‘llanma Guzar bulut serveridagi PostgreSQL 18 ma’lumotlar bazasini va bulut kassalar (SQLite) bazasini avtomatik zaxiralash, shifrlash, boshqa joyga ko‘chirish, yaxlitlikni tekshirish va favqulodda vaziyatda qayta tiklash tartibini belgilaydi.
 
 ---
 
@@ -12,11 +12,48 @@ Zaxiralash skripti: `deploy/scripts/backup-pg.sh`.
 
 1. `pg_dump -Fc`: PostgreSQL siqilgan custom formatida to‘liq nusxa olinadi.
 2. **SHA256 tekshiruv yig‘indisi**: Har bir nusxa uchun alohida `.meta.json` fayl yaratilib, fayl nomi, sanasi, hajmi va SHA256 xeshi saqlanadi.
-3. **Avtomatik rotatsiya**: Belgilangan saqlash muddatidan (`RETENTION_DAYS`, standart: 7 kun) eski zaxira fayllari avtomatik tozalanadi.
+3. **Avtomatik rotatsiya**: Belgilangan saqlash muddatidan eski zaxira fayllari avtomatik tozalanadi.
+4. **Bulut kassalar**: har bir bulut kassaning `hub.db` bazasidan `sqlite3 .backup` bilan izchil nusxa olinadi (kassa ishlab turganda ham) va `PRAGMA integrity_check` bilan tekshiriladi.
+5. **Shifrlash** (ixtiyoriy, tavsiya etiladi): nusxalar [age](https://age-encryption.org) ochiq kaliti bilan shifrlanadi; yopiq kalit serverda turmaydi (1.1-bo‘lim).
+6. **Boshqa joyga nusxa** (ixtiyoriy, tavsiya etiladi): `rclone` orqali S3, SFTP, Google Drive va boshqalarga (1.2-bo‘lim).
+7. Fayllar faqat egasi o‘qiy oladigan qilib yoziladi (`umask 077`): nusxa ichida mijozlarning telefon raqamlari bor.
 
-Zaxira compose'dagi `backup` xizmati bilan olinadi. Bu bir martalik konteyner: u ishlayotgan bazaga ulanadi va `up` bilan ishga tushmaydi. Nusxalar `deploy/backups/` papkasiga tushadi (u gitignore'da; boshqa joy kerak bo'lsa, `.env` da `MEZON_BACKUP_DIR` ni o'zgartiring). Standart holatda oxirgi 14 kunlik nusxa saqlanadi (`MEZON_BACKUP_RETENTION_DAYS=13`).
+Zaxira compose'dagi `backup` xizmati bilan olinadi. Bu bir martalik konteyner: u ishlayotgan bazaga ulanadi va `up` bilan ishga tushmaydi. Nusxalar `deploy/backups/` papkasiga tushadi (u gitignore'da; boshqa joy kerak bo'lsa, `.env` da `MEZON_BACKUP_DIR` ni o'zgartiring). Standart holatda oxirgi 30 kunlik nusxa saqlanadi (`MEZON_BACKUP_RETENTION_DAYS=29`).
 
-Quyidagi buyruqlar `deploy/` papkasida bajariladi. Cloudflare Tunnel variantida har bir `docker compose` dan keyin `-f docker-compose.yml -f docker-compose.tunnel.yml` ni yozing.
+Quyidagi buyruqlar `deploy/` papkasida bajariladi. Cloudflare Tunnel variantida har bir `docker compose` dan keyin `-f docker-compose.yml -f docker-compose.tunnel.yml` ni yozing. Bulut kassa ishlatilsa, `-f docker-compose.kassa.yml` ni ham qo‘shing: shunda kassa bazasi ham nusxaga kiradi (har bir kassa uchun `docker-compose.kassa.yml` dagi `backup` xizmatiga bitta qator).
+
+### 1.1. Shifrlash (age)
+
+Kalit juftini **o‘z kompyuteringizda** yarating (serverda emas). `age` o‘rnatilmagan bo‘lsa, serverdagi zaxira obrazidan foydalanish mumkin, lekin chiqqan yopiq kalitni serverda qoldirmang:
+
+```bash
+docker compose run --rm --entrypoint age-keygen backup
+```
+
+Natijada ikki qator chiqadi: `# public key: age1...` (ochiq kalit) va `AGE-SECRET-KEY-1...` (yopiq kalit). Yopiq kalitni parol menejeriga va qog‘ozga yozib, serverdan tashqarida saqlang: usiz shifrlangan nusxani hech kim, shu jumladan siz ham ocholmaysiz. Ochiq kalitni `deploy/.env` ga yozing:
+
+```
+MEZON_BACKUP_AGE_RECIPIENT=age1...
+```
+
+Shundan keyin nusxalar `mezon_cloud_<sana>.dump.age` va `kassa_<nom>_<sana>.sqlite.age` ko‘rinishida saqlanadi. Kalit berilmasa, skript har safar `backups are NOT encrypted` deb ogohlantiradi.
+
+### 1.2. Boshqa joyga nusxa (rclone)
+
+`deploy/backup-config/rclone.conf` faylini yarating (papka gitignore'da). Sozlash uchun:
+
+```bash
+mkdir -p backup-config
+docker run --rm -it -v "$PWD/backup-config:/config/rclone" rclone/rclone config
+```
+
+Masalan `offsite` nomli remote yarating, keyin `deploy/.env` ga:
+
+```
+MEZON_BACKUP_RCLONE_REMOTE=offsite:guzar-backups
+```
+
+Har zaxiradan keyin yangi fayllar o‘sha joyga ko‘chiriladi (`rclone copy`: u yerda hech narsa o‘chirilmaydi, faqat saqlash muddatidan eski fayllar tozalanadi). Sozlanmasa, skript `backups stay on this server only` deb ogohlantiradi. Shifrlashni yoqmasdan nusxani begona xizmatga ko‘chirmang.
 
 ### Qo‘lda ishga tushirish:
 
@@ -53,6 +90,32 @@ docker compose up -d                     # 3. qolgan xizmatlar (migrate bo'sh o'
 
 Ishlab turgan serverda tiklash uchun faqat 2-qadam bajariladi, keyin `docker compose restart cloud`.
 
+### Shifrlangan nusxani tiklash
+
+Yopiq kalitni vaqtincha `deploy/backup-config/age-key.txt` ga yozing (`chmod 600`), tiklash buyrug‘ida `.dump.age` faylni ko‘rsating va tugagach kalitni serverdan o‘chiring:
+
+```bash
+docker compose run --rm --entrypoint /bin/sh backup /scripts/restore-pg.sh /backups/mezon_cloud_20261114_030000Z.dump.age
+rm backup-config/age-key.txt
+```
+
+### Bulut kassani tiklash
+
+Kassa bazasi bitta fayl: `hub.db`. Kassani to‘xtating, nusxani (shifrlangan bo‘lsa, avval ochib) volumga qo‘ying va kassani qayta ishga tushiring:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.kassa.yml stop kassa-1
+docker compose -f docker-compose.yml -f docker-compose.kassa.yml run --rm --entrypoint /bin/sh backup -c '
+  set -eu
+  f=/backups/kassa_kassa-1_20261114_030000Z.sqlite
+  [ -f "$f.age" ] && age -d -i /backup-config/age-key.txt -o /tmp/hub.db "$f.age" || cp "$f" /tmp/hub.db
+  rm -f /kassa-data/kassa-1/hub.db-wal /kassa-data/kassa-1/hub.db-shm
+  cp /tmp/hub.db /kassa-data/kassa-1/hub.db && chown 1000:1000 /kassa-data/kassa-1/hub.db'
+docker compose -f docker-compose.yml -f docker-compose.kassa.yml start kassa-1
+```
+
+`KASSA1_DATA_KEY` o‘zgarmagan bo‘lishi kerak: bazadagi maxfiy maydonlar shu kalit bilan shifrlangan.
+
 Bu tartibni CI har PR'da tekshiradi (`deploy-images.yml`). U migratsiya qilingan bazadan zaxira oladi, yangi serverga tiklaydi va jadvallar hamda RLS policy'lar soni o'zgarmaganini, API qayta ishga tushishini tasdiqlaydi.
 
 ---
@@ -60,7 +123,9 @@ Bu tartibni CI har PR'da tekshiradi (`deploy-images.yml`). U migratsiya qilingan
 ## 3. Xavfsizlik qoidalari
 
 - Parollar va maxfiy kalitlar skriptlarga qattiq yozilmaydi, faqat muhit o‘zgaruvchilaridan (`MEZON_POSTGRES_ADMIN_PASSWORD`) olinadi.
-- Zaxira nusxalari serverdan tashqaridagi alohida xavfsiz xotiraga (masalan, S3 yoki rsync orqali) muntazam ko'chirilishi **kerak**: server diski buzilsa, shu serverdagi nusxalar ham yo'qoladi.
+- Zaxira nusxalari serverdan tashqaridagi alohida xavfsiz xotiraga muntazam ko'chirilishi **kerak** (1.2-bo‘lim): server diski buzilsa, shu serverdagi nusxalar ham yo'qoladi.
+- Nusxalarni shifrlang (1.1-bo‘lim): ichida mijozlarning shaxsiy ma'lumotlari bor. Yopiq kalit serverda saqlanmaydi.
+- Oyiga bir marta tiklashni sinab ko‘ring: sinalmagan zaxira zaxira emas.
 
 ---
 
