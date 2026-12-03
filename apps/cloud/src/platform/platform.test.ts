@@ -299,7 +299,9 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     const cabinet = json<{ accessToken: string }>(cabinetRes).accessToken;
 
     expect((await call('GET', '/api/v1/platform/organizations', cabinet)).statusCode).toBe(401);
-    expect((await call('GET', '/api/v1/platform/organizations')).statusCode).toBe(401);
+    expect((await call('GET', '/api/v1/platform/organizations', 'not-a-token')).statusCode).toBe(
+      401,
+    );
     expect((await call('GET', '/api/v1/admin/licence', platform)).statusCode).toBe(401);
     expect((await call('GET', '/api/v1/platform/me', platform)).statusCode).toBe(200);
   });

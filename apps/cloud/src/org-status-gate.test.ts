@@ -11,9 +11,9 @@ describe('@mezon/cloud - organization status gate', () => {
     let now = 1_000;
     const gate = new OrgStatusGate(
       {
-        getOrganization: async (id) => {
+        getOrganization: (id) => {
           reads += 1;
-          return { id, name: 'Org', status };
+          return Promise.resolve({ id, name: 'Org', status });
         },
       },
       10_000,
@@ -32,7 +32,7 @@ describe('@mezon/cloud - organization status gate', () => {
   });
 
   it('an unknown organization is left to the route (no 403 from the gate)', async () => {
-    const gate = new OrgStatusGate({ getOrganization: async () => null });
+    const gate = new OrgStatusGate({ getOrganization: () => Promise.resolve(null) });
     expect(await gate.isActive(org)).toBe(true);
   });
 });
