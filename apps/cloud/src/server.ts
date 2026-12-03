@@ -1143,15 +1143,6 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
-  // Phase 0 settings mechanism: every undecided number is a key with a default, overridable
-  // per platform, region or organization, with author and effective date.
-  const settings = new SettingsService({
-    store: new CloudSettingsStore(conn.pool, () => idGen.nextId()),
-    registry: createSettingsRegistry(),
-    clock,
-    secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
-    cacheTtlMs: options.settingsCacheTtlMs,
-  });
   // Platform superadmin panel: its own database role and pool, its own token secret and audience.
   if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
     const platformConn =
