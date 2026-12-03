@@ -108,30 +108,37 @@
       "breakpoints": true
     },
     {
+      "idx": 15,
+      "version": "7",
+      "when": 1796279577580,
+      "tag": "0015_platform_admin",
+      "breakpoints": true
+    },
+    {
       "idx": 16,
       "version": "7",
-      "when": 1796284869985,
+      "when": 1796305346084,
       "tag": "0016_identity_accounts",
       "breakpoints": true
     },
     {
       "idx": 17,
       "version": "7",
-      "when": 1796287478764,
+      "when": 1796305552179,
       "tag": "0017_business_core",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1796288363143,
+      "when": 1796305626344,
       "tag": "0018_platform_settings",
       "breakpoints": true
     },
     {
       "idx": 19,
       "version": "7",
-      "when": 1796289157519,
+      "when": 1796305644054,
       "tag": "0019_platform_events",
       "breakpoints": true
     }
