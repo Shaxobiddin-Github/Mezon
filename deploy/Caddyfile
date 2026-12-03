@@ -1,5 +1,16 @@
 {
 	email {$ACME_EMAIL}
+
+	# Real client address. Caddy is often not the first hop (aaPanel Nginx, an office gateway, the
+	# Cloudflare tunnel): these peers may tell it the client's address in X-Forwarded-For. Read
+	# right to left and stop at the first address that is not a trusted proxy, so a client cannot
+	# fake its own address by sending the header itself. A direct connection from the internet is
+	# never trusted. TRUSTED_PROXIES: space separated CIDR ranges (default: private networks).
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES:private_ranges}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
 }
 
 {$CLOUD_DOMAIN} {
@@ -16,9 +27,11 @@
 	@api path /api/* /health/*
 	handle @api {
 		reverse_proxy cloud:4000 {
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
+			# One address only: the client as resolved above (the API trusts this container, see
+			# TRUST_PROXY in docker-compose.yml). {remote_host} here made every client look like the
+			# proxy in front of Caddy and all rate limits were shared by the whole platform.
+			header_up X-Real-IP {client_ip}
+			header_up X-Forwarded-For {client_ip}
 		}
 	}
 

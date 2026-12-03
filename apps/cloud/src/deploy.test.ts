@@ -56,6 +56,6 @@ describe('Deploy & Security Debt Verification (T2.1 debt)', () => {
     expect(migrateBlockMatch).not.toBeNull();
     const migrateBlock = migrateBlockMatch![0];
     expect(migrateBlock).toContain('DATABASE_ADMIN_URL');
-    expect(migrateBlock).toContain('db:migrate');
+    expect(migrateBlock).toContain('cli/migrate.js');
   });
 });
