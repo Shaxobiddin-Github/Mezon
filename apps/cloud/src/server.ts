@@ -85,6 +85,7 @@ import Fastify, {
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
+import { ACCOUNT_LOCK_ATTEMPTS, LoginAttemptGuard, loginAttemptKey } from './login-guard.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -158,6 +159,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
+  const loginGuard = new LoginAttemptGuard();
   const licenceService = new CloudLicenceService(
     licenceStore,
     options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS,
@@ -274,7 +276,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Check progressive lockout
-      if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
+      // 5 wrong passwords lock this account for this client address only (login-guard.ts); the
+      // account-wide lock in the database is the backstop for guessing from many addresses.
+      const attemptKey = loginAttemptKey(lookup.userId, req.ip);
+      if (
+        loginGuard.isBlocked(attemptKey, Number(nowMs)) ||
+        (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs))
+      ) {
         return reply.code(429).send({
           error: 'Too Many Requests',
           message: 'Account temporarily locked due to failed attempts. Try again later.',
@@ -285,7 +293,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (!isValid) {
         const attempts = lookup.failedLoginAttempts + 1;
         const lockedUntilMs =
-          attempts >= 5 ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS)) : null;
+          attempts >= ACCOUNT_LOCK_ATTEMPTS
+            ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS))
+            : null;
 
         await authStore.recordLoginFailure({
           organizationId: lookup.organizationId,
@@ -295,7 +305,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           nowMs,
         });
 
-        if (attempts >= 5) {
+        if (loginGuard.recordFailure(attemptKey, Number(nowMs)) || lockedUntilMs !== null) {
           return reply.code(429).send({
             error: 'Too Many Requests',
             message: 'Account locked for 5 minutes due to 5 failed attempts.',
@@ -321,6 +331,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Successful login -> reset failure counter
+      loginGuard.reset(attemptKey);
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {
         await authStore.resetLoginFailure({
           organizationId: lookup.organizationId,
