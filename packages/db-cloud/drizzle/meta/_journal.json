@@ -131,8 +131,15 @@
     {
       "idx": 18,
       "version": "7",
-      "when": 1796324707954,
-      "tag": "0018_cabinet_password_change",
+      "when": 1796305626344,
+      "tag": "0018_platform_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796305644054,
+      "tag": "0019_platform_events",
       "breakpoints": true
     }
   ]
