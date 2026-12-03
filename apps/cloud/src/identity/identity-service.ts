@@ -52,6 +52,12 @@ export interface IdentityServiceDeps {
   readonly sender: LoginCodeSender;
   /** Asked on every call: the numbers are settings and may change while the server runs. */
   readonly policy: () => Promise<IdentityPolicy>;
+  /** The message text for a code: an editable template, so it is asked for on every send. */
+  readonly loginCodeText: (params: {
+    readonly code: string;
+    readonly ttlSec: number;
+    readonly locale: PlatformLocale;
+  }) => Promise<string>;
   readonly idGen: { nextId(): UuidV7 };
   readonly clock: { nowMs(): UnixMs };
   /** Told about things worth counting; must not throw. Optional: sign-in works without it. */
@@ -140,6 +146,11 @@ export class IdentityService {
       code,
       locale: input.locale,
       ttlSec: policy.codeTtlSec,
+      text: await this.deps.loginCodeText({
+        code,
+        ttlSec: policy.codeTtlSec,
+        locale: input.locale,
+      }),
     });
     this.deps.onEvent?.({ name: 'login_code.requested', channel: sender.channel });
 

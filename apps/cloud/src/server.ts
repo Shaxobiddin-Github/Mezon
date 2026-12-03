@@ -96,6 +96,7 @@ import Fastify, {
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
+import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
@@ -1197,6 +1198,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         sender: options.loginCodeSender ?? new TestLoginCodeSender(),
         // The numbers come from the settings mechanism; what a caller pinned down wins.
         policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+        loginCodeText: async ({ code, ttlSec, locale }) =>
+          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+            code,
+            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+            sender: await settings.get(MESSAGING_SETTINGS.senderName),
+          }),
         onEvent: (e) => {
           if (e.name === 'login_code.requested') {
             void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
