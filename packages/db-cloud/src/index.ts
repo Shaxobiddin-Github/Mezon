@@ -235,6 +235,7 @@ export {
   assertPlatformRole,
   type PlatformAdminRow,
   type PlatformAdminRole,
+  type PlatformDatabaseHealth,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,

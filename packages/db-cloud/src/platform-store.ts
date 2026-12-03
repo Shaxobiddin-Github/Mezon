@@ -6,6 +6,14 @@ export const PG_PLATFORM_ROLE_NAME = 'mezon_platform';
 
 export type PlatformAdminStatus = 'active' | 'disabled';
 /** Everything; support-desk work only; read only. */
+export interface PlatformDatabaseHealth {
+  readonly latencyMs: number;
+  readonly sizeBytes: number | null;
+  readonly connections: number | null;
+  readonly maxConnections: number | null;
+  readonly version: string | null;
+}
+
 export type PlatformAdminRole = 'superadmin' | 'support' | 'viewer';
 export type PlatformOrganizationStatus = 'active' | 'blocked';
 export type PlatformAuditOutcome = 'ok' | 'denied' | 'error';
@@ -626,6 +634,37 @@ export class PlatformStore {
       userAgent: r.user_agent,
       detailsJson: r.details_json,
     }));
+  }
+
+  // ---------------------------------------------------------------- server health
+
+  /**
+   * How the database is doing, as far as this role can see: how fast it answers, how big it is and
+   * how many of its connections are taken. A figure the role may not read comes back as null.
+   */
+  async getDatabaseHealth(): Promise<PlatformDatabaseHealth> {
+    const started = process.hrtime.bigint();
+    await this.pool.query('SELECT 1');
+    const latencyMs = Number((process.hrtime.bigint() - started) / 1_000_000n);
+    const one = async <T>(sql: string, pick: (row: Record<string, string>) => T) => {
+      try {
+        const res = await this.pool.query<Record<string, string>>(sql);
+        const row = res.rows[0];
+        return row ? pick(row) : null;
+      } catch {
+        return null;
+      }
+    };
+    const [sizeBytes, connections, maxConnections, version] = await Promise.all([
+      one('SELECT pg_database_size(current_database())::text AS v', (r) => Number(r.v)),
+      one(
+        'SELECT count(*)::text AS v FROM pg_stat_activity WHERE datname = current_database()',
+        (r) => Number(r.v),
+      ),
+      one("SELECT current_setting('max_connections') AS v", (r) => Number(r.v)),
+      one("SELECT current_setting('server_version') AS v", (r) => r.v ?? null),
+    ]);
+    return { latencyMs, sizeBytes, connections, maxConnections, version };
   }
 
   // ---------------------------------------------------------------- organizations

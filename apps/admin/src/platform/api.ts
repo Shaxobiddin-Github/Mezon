@@ -80,6 +80,20 @@ export interface PlatformStaffCredentials {
   readonly totpUri: string;
 }
 
+/** How the service itself is doing; `warnings` are codes the server decided on. */
+export interface PlatformHealth {
+  readonly api: { readonly uptimeSec: number; readonly memoryMb: number; readonly node: string };
+  readonly database: {
+    readonly ok: boolean;
+    readonly latencyMs?: number;
+    readonly sizeBytes?: number | null;
+    readonly connections?: number | null;
+    readonly maxConnections?: number | null;
+    readonly version?: string | null;
+  };
+  readonly warnings: readonly string[];
+}
+
 /** Where a setting's value applies: the whole platform, one region or one organization. */
 export interface PlatformSettingScope {
   readonly kind: 'platform' | 'region' | 'organization';
@@ -366,6 +380,10 @@ export class PlatformApiClient {
     } finally {
       this.accessToken = null;
     }
+  }
+
+  getHealth(): Promise<PlatformHealth> {
+    return this.request('/api/v1/platform/health');
   }
 
   getOverview(): Promise<{ totals: PlatformTotals; attention: PlatformAttention }> {

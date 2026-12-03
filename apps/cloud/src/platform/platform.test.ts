@@ -1041,6 +1041,33 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(journal[0]?.details_json).toContain(regionId);
   });
 
+  it('server health: this process and the database, for any signed-in staff member only', async () => {
+    expect((await call('GET', '/api/v1/platform/health', '')).statusCode).toBe(401);
+    const res = await call('GET', '/api/v1/platform/health', await platformToken());
+    expect(res.statusCode, res.payload).toBe(200);
+    const health = json<{
+      api: { uptimeSec: number; memoryMb: number; node: string };
+      database: {
+        ok: boolean;
+        latencyMs: number;
+        sizeBytes: number | null;
+        connections: number | null;
+        maxConnections: number | null;
+        version: string | null;
+      };
+      warnings: string[];
+    }>(res);
+    expect(health.api.memoryMb).toBeGreaterThan(0);
+    expect(health.api.node).toBe(process.version);
+    expect(health.database.ok).toBe(true);
+    expect(health.database.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(health.database.sizeBytes).toBeGreaterThan(0);
+    expect(health.database.connections).toBeGreaterThan(0);
+    expect(health.database.maxConnections).toBeGreaterThan(0);
+    expect(health.database.version).toMatch(/^\d+/);
+    expect(health.warnings).not.toContain('db_down');
+  });
+
   it('support notes: written about an organization, listed newest first, never editable', async () => {
     const token = await platformToken();
     const note = (text: string, contact?: string) =>

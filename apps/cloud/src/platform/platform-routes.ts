@@ -4,6 +4,7 @@ import {
   type CloudTenantStore,
   type PlatformAdminRole,
   type PlatformAuditOutcome,
+  type PlatformDatabaseHealth,
   type PlatformStore,
   type SettingScope,
   type SettingScopeKind,
@@ -152,6 +153,12 @@ const SecretBody = z.strictObject({
   reason: z.string().trim().min(3).max(300),
 });
 const DAY_MS = 86_400_000;
+/** The database answering a trivial query slower than this is worth an operator's eye. */
+const HEALTH_DB_SLOW_MS = 500;
+/** Above this share of the database's connections the next burst may be refused. */
+const HEALTH_DB_CONNECTIONS_SHARE = 0.8;
+/** A process younger than this was restarted (a deploy, or a crash) a moment ago. */
+const HEALTH_RECENT_RESTART_SEC = 600;
 const StaffRole = z.enum(['superadmin', 'support', 'viewer']);
 const RoleBody = z.strictObject({ role: StaffRole, reason: z.string().trim().min(3).max(300) });
 
@@ -650,6 +657,42 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     return reply
       .code(200)
       .send({ admin: { id: a.sub, login: a.login, name: a.name, role: a.role } });
+  });
+
+  // ------------------------------------------------------------------ server health
+
+  /**
+   * Whether the service itself is well: this process and the database behind it. What the panel
+   * shows as a warning is decided here, so every screen and every operator sees the same thing.
+   */
+  app.get('/api/v1/platform/health', guarded, async (req, reply) => {
+    const memory = process.memoryUsage();
+    const api = {
+      uptimeSec: Math.floor(process.uptime()),
+      memoryMb: Math.round(memory.rss / 1_048_576),
+      node: process.version,
+    };
+    const warnings: string[] = [];
+    let database: (PlatformDatabaseHealth & { ok: true }) | { ok: false };
+    try {
+      const health = await store.getDatabaseHealth();
+      database = { ok: true, ...health };
+      if (health.latencyMs > HEALTH_DB_SLOW_MS) warnings.push('db_slow');
+      if (
+        health.connections !== null &&
+        health.maxConnections !== null &&
+        health.connections > health.maxConnections * HEALTH_DB_CONNECTIONS_SHARE
+      ) {
+        warnings.push('db_connections');
+      }
+    } catch (err) {
+      // The error can name the host and the role: it goes to the log, not to the caller.
+      req.log.error({ err }, 'platform health: database check failed');
+      database = { ok: false };
+      warnings.push('db_down');
+    }
+    if (api.uptimeSec < HEALTH_RECENT_RESTART_SEC) warnings.push('api_restarted');
+    return reply.code(200).send({ api, database, warnings });
   });
 
   // ------------------------------------------------------------------ overview and lists
