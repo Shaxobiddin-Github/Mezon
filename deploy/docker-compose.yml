@@ -38,6 +38,9 @@ services:
     command: ['node', 'apps/cloud/dist/cli/migrate.js']
     environment:
       DATABASE_ADMIN_URL: postgres://${POSTGRES_USER:-mezon_admin}:${MEZON_POSTGRES_ADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB:-mezon_cloud}
+      # After the migrations this step makes both roles' passwords equal to .env, on every deploy.
+      MEZON_APP_DB_PASSWORD: ${MEZON_APP_DB_PASSWORD}
+      MEZON_PLATFORM_DB_PASSWORD: ${MEZON_PLATFORM_DB_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,11 +74,29 @@ services:
       CLOUD_KASSA_URL: ${CLOUD_KASSA_URL:-}
       CLOUD_KASSA_TOKEN: ${KASSA1_CONTROL_TOKEN:-}
       CLOUD_KASSA_ORG_ID: ${CLOUD_KASSA_ORG_ID:-}
+      # Superadmin panel (optional; both or none, see SUPERADMIN.md). Its own database role and its
+      # own token secret, never the cabinet's.
+      PLATFORM_DATABASE_URL: ${MEZON_PLATFORM_DB_PASSWORD:+postgres://mezon_platform:${MEZON_PLATFORM_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-mezon_cloud}}
+      PLATFORM_JWT_SECRET: ${PLATFORM_JWT_SECRET:-}
+      PLATFORM_ALLOWED_IPS: ${PLATFORM_ALLOWED_IPS:-}
     depends_on:
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      # Ready = the API answers and reaches the database (docker ps shows healthy / unhealthy).
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks:
       - mezon_internal
 
