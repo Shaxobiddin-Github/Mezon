@@ -1201,6 +1201,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (err instanceof DomainError && err.code === 'SYNC_CONFLICT_ALREADY_RESOLVED') {
         return reply.code(409).send({ error: 'Conflict', code: err.code, message: err.message });
       }
+      if (err instanceof DomainError && err.code === 'AUTH_FORBIDDEN') {
+        return reply.code(403).send({ error: 'Forbidden', code: err.code, message: err.message });
+      }
       throw err;
     }
   });
