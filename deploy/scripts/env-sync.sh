@@ -212,6 +212,8 @@ while IFS= read -r line || [ -n "$line" ]; do
     example_value="${line#*=}"
     in_list "$SKIP_KEYS" "$key" && continue
     will_have "$key" && continue
+    # Empty in the example = an optional feature that is off: nothing to add.
+    [ -z "$example_value" ] && continue
     if in_list "$HUMAN_KEYS" "$key" || in_list "$SECRET_KEYS" "$key" ||
       printf '%s' "$example_value" | grep -q 'change_this'; then
       NEEDS+=("$key")
