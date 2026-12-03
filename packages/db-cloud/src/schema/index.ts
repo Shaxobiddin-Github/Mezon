@@ -28,3 +28,4 @@ export {
   cloudShopOrders,
   cloudShopOrderLines,
 } from './shop-tables.js';
+export { platformAdmins, platformSessions, platformAuditLog } from './platform-tables.js';
