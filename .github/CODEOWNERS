@@ -9,12 +9,9 @@
 /apps/admin/src/components/shop/                @diyorb3k @Shaxobiddin-Github
 /apps/admin/src/components/PublicShopPage.tsx   @diyorb3k @Shaxobiddin-Github
 /apps/admin/src/components/OnlineShopView.tsx   @diyorb3k @Shaxobiddin-Github
-/apps/cloud/src/shop-routes.ts                  @diyorb3k @Shaxobiddin-Github
-/apps/cloud/src/shop.test.ts                    @diyorb3k @Shaxobiddin-Github
 
-# 2-yo'nalish. Guzar APK (xaridor + haydovchi) va yetkazish — Javohir
+# 2-yo'nalish. Guzar APK (xaridor + haydovchi) — Javohir
 /apps/guzar-app/                                @jsm020 @Shaxobiddin-Github
-/apps/cloud/src/delivery/                       @jsm020 @Shaxobiddin-Github
 
 # 3-yo'nalish. POS kassa (EXE, kassa APK, hub)
 /apps/desktop/                                  @Shaxobiddin-Github
@@ -22,7 +19,9 @@
 /apps/pos/                                      @Shaxobiddin-Github
 /apps/android/                                  @Shaxobiddin-Github
 
-# 4-yo'nalish. Domen va server — Suxrob
+# 4-yo'nalish. Domen, server va butun bulut backend — Suxrob
+/apps/cloud/                                    @SuxrobUzb @Shaxobiddin-Github
+/packages/db-cloud/                             @SuxrobUzb @Shaxobiddin-Github
 /deploy/                                        @SuxrobUzb @Shaxobiddin-Github
 /.github/                                       @SuxrobUzb @Shaxobiddin-Github
 
