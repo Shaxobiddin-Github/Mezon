@@ -178,6 +178,42 @@ describePg('@mezon/cloud - refresh re-reads identity claims (S1, S2)', () => {
     expect(admin.statusCode).toBe(403);
   });
 
+  it('a wrong password gets the same answer for a cashier, a suspended user and an unknown login', async () => {
+    // Before the password is proven the API must not tell whether a login exists, is suspended or
+    // is a cashier (it used to answer 403 with the reason).
+    await setUser(manager, 'status', 'suspended');
+    try {
+      for (const url of ['/api/v1/auth/login', '/api/v1/admin/auth/login']) {
+        const answers = [];
+        for (const login of ['cashier_rc@guzar.uz', 'manager_rc@guzar.uz', 'nobody_rc@guzar.uz']) {
+          const res = await server.inject({
+            method: 'POST',
+            url,
+            payload: { login, password: 'not-the-right-password-2026' },
+          });
+          answers.push({ status: res.statusCode, body: res.json<unknown>() });
+        }
+        expect(answers[0]).toEqual({
+          status: 401,
+          body: { error: 'Unauthorized', message: 'Invalid credentials' },
+        });
+        expect(answers[1]).toEqual(answers[0]);
+        expect(answers[2]).toEqual(answers[0]);
+      }
+    } finally {
+      await setUser(manager, 'status', 'active');
+    }
+  });
+
+  it('a cookie with a broken escape is ignored, not answered 500', async () => {
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/v1/admin/auth/refresh',
+      headers: { cookie: 'theme=%E0%A4%A; other=1', origin: ORIGIN, 'x-mezon-admin': '1' },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
   it('a user demoted to cashier: refresh is refused on both channels and the family revoked', async () => {
     await setUser(cashier, 'role', 'manager');
     const device = await deviceLogin('cashier_rc@guzar.uz');
