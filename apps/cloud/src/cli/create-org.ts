@@ -28,11 +28,14 @@ function parseCliArgs(argv: string[]): CliArgs {
 
 export async function runCreateOrgCli(argv: string[] = process.argv.slice(2)): Promise<void> {
   const args = parseCliArgs(argv);
+  // The password is better given in the environment (ORG_CREATE_PASSWORD): a --password argument
+  // stays in the shell history and is visible in the process list while the command runs.
+  args.password ??= process.env.ORG_CREATE_PASSWORD || undefined;
   // v1: no default owner login or password — this repository is public, so a built-in default would
   // be a known password on a production cabinet.
   if (!args.login || !args.password || args.password.length < 10) {
     throw new Error(
-      'org:create requires --login <email> and --password <at least 10 characters> (no defaults)',
+      'org:create requires --login <email> and a password of at least 10 characters in ORG_CREATE_PASSWORD (or --password); no defaults',
     );
   }
   // Only a database connection is needed: the admin URL (the `migrate` container has it) or the app

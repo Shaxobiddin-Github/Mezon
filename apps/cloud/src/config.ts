@@ -88,6 +88,13 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
       'Invalid Cloud configuration: TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET must be set together',
     );
   }
+  // CORS answers with credentials allowed: '*' would let any website call the API as its visitor.
+  // Fine on a developer's machine, never in production (the unset default is '*').
+  if (result.data.nodeEnv === 'production' && result.data.corsOrigins.includes('*')) {
+    throw new Error(
+      'Invalid Cloud configuration: CORS_ORIGINS must list the allowed origins in production (not *)',
+    );
+  }
   const kassaParts = [
     result.data.cloudKassaUrl,
     result.data.cloudKassaToken,
