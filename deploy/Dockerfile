@@ -26,6 +26,12 @@ ENV NODE_ENV=production
 ENV PORT=4000
 ENV HOST=0.0.0.0
 
+# The API never writes to its own files: it runs as the unprivileged `node` user and /app stays
+# owned by root, so a bug in the API cannot change the code it runs. The CLI commands run with
+# node too (`node apps/cloud/dist/cli/create-org.js ...`); pnpm in this image needs root
+# (`docker compose run --rm --user root ...`).
+USER node
+
 COPY --from=builder /app /app
 
 EXPOSE 4000
