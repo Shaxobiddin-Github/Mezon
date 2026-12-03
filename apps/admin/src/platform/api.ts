@@ -3,6 +3,27 @@
  * cabinet's client: another token, another refresh cookie, another CSRF header. The access token
  * lives in memory only.
  */
+/** A text in the languages it was written in (`uz-Latn` always, the others when present). */
+export type PlatformLegalText = Readonly<Record<string, string>>;
+
+/** One version of a legal document, without its text. */
+export interface PlatformLegalVersion {
+  readonly id: string;
+  readonly kind: string;
+  readonly version: number;
+  readonly status: 'draft' | 'published' | 'withdrawn';
+  readonly title: PlatformLegalText;
+  readonly changeSummary: PlatformLegalText;
+  readonly contentHash: string;
+  readonly requiresReconsent: boolean;
+  readonly effectiveFromMs: number | null;
+  readonly createdAtMs: number;
+  readonly createdByName: string;
+  readonly publishedAtMs: number | null;
+  readonly publishedByName: string | null;
+  readonly withdrawnAtMs: number | null;
+}
+
 export class PlatformApiError extends Error {
   constructor(
     readonly status: number,
@@ -329,6 +350,39 @@ export class PlatformApiClient {
       `/api/v1/platform/organizations/${orgId}/devices/${deviceId}/${blocked ? 'block' : 'unblock'}`,
       { reason },
     );
+  }
+
+  getLegal(): Promise<{ enabled: boolean; versions: PlatformLegalVersion[] }> {
+    return this.request('/api/v1/platform/legal');
+  }
+
+  getLegalVersion(id: string): Promise<PlatformLegalVersion & { body: PlatformLegalText }> {
+    return this.request(`/api/v1/platform/legal/versions/${id}`);
+  }
+
+  saveLegalDraft(
+    document: {
+      kind: string;
+      title: PlatformLegalText;
+      body: PlatformLegalText;
+      changeSummary?: PlatformLegalText;
+      requiresReconsent: boolean;
+    },
+    reason: string,
+  ) {
+    return this.post<unknown>('/api/v1/platform/legal/draft', { document, reason });
+  }
+
+  publishLegal(body: { kind: string; effectiveFromMs?: number; urgent: boolean; reason: string }) {
+    return this.post<unknown>('/api/v1/platform/legal/publish', body);
+  }
+
+  withdrawLegal(id: string, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/legal/versions/${id}/withdraw`, { reason });
+  }
+
+  seedLegal(reason: string) {
+    return this.post<unknown>('/api/v1/platform/legal/seed', { reason });
   }
 
   listAudit(params: {

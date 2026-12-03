@@ -1105,6 +1105,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
     cacheTtlMs: options.settingsCacheTtlMs,
   });
+  // Legal documents and the consent registry; asks nobody anything until it is switched on.
+  // Made here because both the platform panel and the unified account use it.
+  const legal = new LegalService({
+    store: new CloudLegalStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+  });
   // Measurement events (active shop, sign-ins, ...). Recording never fails a request.
   const events = new EventRecorder({
     store: new CloudEventStore(conn.pool, () => idGen.nextId()),
@@ -1179,6 +1186,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         idGen,
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+        legal,
       });
     }
   }
@@ -1193,12 +1201,6 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    // Legal documents and the consent registry; asks nobody anything until it is switched on.
-    const legal = new LegalService({
-      store: new CloudLegalStore(conn.pool, () => idGen.nextId()),
-      settings,
-      clock,
-    });
     const identityService = new IdentityService({
       store: new IdentityStore(conn.pool),
       tokens: new AccountTokenService(config.jwtSecret),
