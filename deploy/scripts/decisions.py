@@ -12,6 +12,8 @@ Install a copy outside the repo and run it from cron:
 
 Commands:
   collect              Read new bot updates once, append #qaror messages, save the offset.
+                       With BRIDGE_DIR set, then run "bridge" as well.
+  bridge               Sync with the bridge repository (see "Bridge" below).
   daily [YYYY-MM-DD]   Print that day's decisions (default: today, Tashkent time) as a list
                        and save it to $DECISIONS_DIR/daily/<date>.md.
         --send         Also post the list to the group (nothing is sent on a day with none).
@@ -30,14 +32,27 @@ Settings, read from /etc/guzar-autodeploy.env (KEY=VALUE lines, chmod 600):
   DECISIONS_TAG         default: #qaror
   DECISIONS_DIR         default: /var/lib/guzar-decisions
 
+Bridge (optional): a private git repository that lets Claude in the project read the decisions
+and post to the group without anyone copying text by hand. Each run:
+  - pulls the repository, copies decisions.jsonl and daily/*.md into it, commits, pushes;
+  - sends every file in outbox/ to the group as one message prefixed "Claude: ", then moves it
+    to sent/ and pushes, so the writer sees it was delivered.
+  BRIDGE_DIR            clone of the repository on the server, e.g. /var/lib/guzar-bridge
+  BRIDGE_SSH_KEY        private key of a deploy key with write access to that one repository
+Anyone who can push to the repository can post to the group, so keep it private and limited to
+the owner and Claude.
+
 Storage: $DECISIONS_DIR/decisions.jsonl, one JSON object per message (date, time, author,
 message id, text). An edited #qaror message is appended again with "edited": true; the daily
 list shows the latest version. The token is never printed, logged or stored outside the config.
 """
 import datetime as dt
 import fcntl
+import glob
 import json
 import os
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -59,7 +74,8 @@ def load_config(path):
                 cfg[key] = value.strip().strip('"').strip("'")
     except FileNotFoundError:
         pass
-    for key in ("AUTODEPLOY_TG_TOKEN", "AUTODEPLOY_TG_CHAT", "DECISIONS_CHAT", "DECISIONS_TAG", "DECISIONS_DIR"):
+    for key in ("AUTODEPLOY_TG_TOKEN", "AUTODEPLOY_TG_CHAT", "DECISIONS_CHAT", "DECISIONS_TAG",
+                "DECISIONS_DIR", "BRIDGE_DIR", "BRIDGE_SSH_KEY"):
         if os.environ.get(key):
             cfg[key] = os.environ[key]
     return cfg
@@ -72,6 +88,8 @@ TAG = CFG.get("DECISIONS_TAG", "#qaror").lower()
 DATA_DIR = CFG.get("DECISIONS_DIR", "/var/lib/guzar-decisions")
 LOG_FILE = os.path.join(DATA_DIR, "decisions.jsonl")
 OFFSET_FILE = os.path.join(DATA_DIR, "offset")
+BRIDGE_DIR = CFG.get("BRIDGE_DIR", "")
+BRIDGE_SSH_KEY = CFG.get("BRIDGE_SSH_KEY", "")
 
 
 def log(msg):
@@ -202,6 +220,83 @@ def collect():
     return 0
 
 
+def git(*args, check=True):
+    env = dict(os.environ)
+    if BRIDGE_SSH_KEY:
+        env["GIT_SSH_COMMAND"] = f"ssh -i {BRIDGE_SSH_KEY} -o IdentitiesOnly=yes -o BatchMode=yes"
+    res = subprocess.run(["git", "-C", BRIDGE_DIR, *args], env=env, capture_output=True, text=True)
+    if check and res.returncode != 0:
+        raise ApiError(scrub(f"git {args[0]}: {(res.stderr or res.stdout).strip()[-300:]}"))
+    return res
+
+
+def commit_and_push(message):
+    git("add", "-A")
+    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+        return False
+    git("commit", "-q", "-m", message)
+    git("push", "-q")
+    return True
+
+
+BRIDGE_README = """# Guzar bridge (guzar-bridge)
+
+Written by the server (deploy/scripts/decisions.py in Shaxobiddin-Github/Mezon). Private.
+
+## Group to project
+- `decisions.jsonl`: every message from the team Telegram group tagged #qaror, one JSON object
+  per line: date, time (Asia/Tashkent), author, message_id, text. A line with "edited": true is
+  a later version of the same message_id; the last line for a message_id is current.
+- `daily/YYYY-MM-DD.md`: the list posted to the group at 20:00 that day.
+Updated every 5 minutes. Do not edit these files; the server overwrites them.
+
+## Project to group
+- Put one message per file in `outbox/`, named `YYYY-MM-DD-HHMM-short-name.md` (plain text,
+  no Markdown formatting, at most a few lines). Within 5 minutes the server posts it to the group
+  as "Claude: <text>" and moves the file to `sent/`.
+- Never put tokens, passwords, .env values or customer data in a message.
+"""
+
+
+def bridge():
+    if not BRIDGE_DIR or not os.path.isdir(os.path.join(BRIDGE_DIR, ".git")):
+        log("BRIDGE_DIR is not a git clone; bridge skipped")
+        return 1
+    git("pull", "-q", "--rebase")
+    readme = os.path.join(BRIDGE_DIR, "README.md")
+    if not os.path.exists(readme) or "guzar-bridge" not in open(readme, encoding="utf-8").read():
+        with open(readme, "w", encoding="utf-8") as f:
+            f.write(BRIDGE_README)
+    # Group to project: publish the decisions.
+    if os.path.exists(LOG_FILE):
+        shutil.copyfile(LOG_FILE, os.path.join(BRIDGE_DIR, "decisions.jsonl"))
+    daily_src = os.path.join(DATA_DIR, "daily")
+    if os.path.isdir(daily_src):
+        os.makedirs(os.path.join(BRIDGE_DIR, "daily"), exist_ok=True)
+        for path in glob.glob(os.path.join(daily_src, "*.md")):
+            shutil.copyfile(path, os.path.join(BRIDGE_DIR, "daily", os.path.basename(path)))
+    if commit_and_push("Qarorlar yangilandi"):
+        log("bridge: decisions published")
+    # Project to group: deliver the outbox, oldest name first.
+    sent = 0
+    for path in sorted(glob.glob(os.path.join(BRIDGE_DIR, "outbox", "*.md"))):
+        name = os.path.basename(path)
+        with open(path, encoding="utf-8") as f:
+            text = f.read().strip()
+        if text and TOKEN and CHAT:
+            body = "Claude: " + text
+            for start in range(0, len(body), 4000):
+                api("sendMessage", {"chat_id": CHAT, "text": body[start:start + 4000]})
+        os.makedirs(os.path.join(BRIDGE_DIR, "sent"), exist_ok=True)
+        git("mv", f"outbox/{name}", f"sent/{name}")
+        git("commit", "-q", "-m", f"Yuborildi: {name}")
+        sent += 1
+    if sent:
+        git("push", "-q")
+        log(f"bridge: sent {sent} message(s) to the group")
+    return 0
+
+
 def daily(day, send):
     latest = {}
     try:
@@ -238,7 +333,7 @@ def daily(day, send):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[1] not in ("collect", "daily"):
+    if len(argv) < 2 or argv[1] not in ("collect", "daily", "bridge"):
         print(__doc__)
         return 2
     os.makedirs(DATA_DIR, mode=0o700, exist_ok=True)
@@ -249,10 +344,14 @@ def main(argv):
         return 0
     try:
         if argv[1] == "collect":
-            return collect()
+            rc = collect()
+            return bridge() if BRIDGE_DIR and rc == 0 else rc
+        if argv[1] == "bridge":
+            return bridge()
         args = [a for a in argv[2:] if a != "--send"]
         day = args[0] if args else dt.datetime.now(TASHKENT).strftime("%Y-%m-%d")
-        return daily(day, "--send" in argv)
+        rc = daily(day, "--send" in argv)
+        return bridge() if BRIDGE_DIR and rc == 0 else rc
     except ApiError as e:
         log(f"error: {e}")
         return 1
