@@ -98,6 +98,17 @@ export class CloudSyncParkedStore {
       if (row.status === 'resolved') {
         throw new DomainError('SYNC_CONFLICT_ALREADY_RESOLVED', 'Parked event already resolved');
       }
+      // The hub names the user who decided; the device token only proves the hub. The name goes into
+      // the audit columns, so it must at least be a live staff member of this organization (the
+      // `users` rows the hubs push). A made-up id, or one of another organization, is refused.
+      const actor = await client.query(
+        `SELECT 1 FROM users
+          WHERE organization_id = $1 AND id = $2 AND deleted_at_ms IS NULL AND is_active`,
+        [d.organizationId, params.userId],
+      );
+      if (actor.rows.length === 0) {
+        throw new DomainError('AUTH_FORBIDDEN', 'Unknown or inactive user for this organization');
+      }
       const now = String(params.nowMs);
       const res = await client.query<Row>(
         params.action === 'retry'
