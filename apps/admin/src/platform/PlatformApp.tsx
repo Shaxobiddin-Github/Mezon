@@ -10,14 +10,16 @@ import { askCode } from './shared.js';
 import { PlatformHomeView } from './PlatformHome.js';
 import { PlatformSettingsView } from './PlatformSettings.js';
 import { PlatformStaffView } from './PlatformStaff.js';
+import { PlatformSupportView } from './PlatformSupport.js';
 import { PlatformOrganizationsView } from './PlatformOrganizations.js';
 
-type Tab = 'home' | 'organizations' | 'users' | 'settings' | 'staff' | 'audit';
+type Tab = 'home' | 'organizations' | 'users' | 'support' | 'settings' | 'staff' | 'audit';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
   { id: 'home', label: 'platform.nav.home' },
   { id: 'organizations', label: 'platform.nav.organizations' },
   { id: 'users', label: 'platform.nav.users' },
+  { id: 'support', label: 'platform.nav.support' },
   { id: 'settings', label: 'platform.nav.settings' },
   { id: 'staff', label: 'platform.nav.staff' },
   { id: 'audit', label: 'platform.nav.audit' },
@@ -117,6 +119,14 @@ export const PlatformApp: React.FC = () => {
         )}
         {tab === 'organizations' && <PlatformOrganizationsView openId={openOrg} />}
         {tab === 'users' && <PlatformUsersView />}
+        {tab === 'support' && (
+          <PlatformSupportView
+            onOpenOrganization={(id) => {
+              setOpenOrg(id);
+              setTab('organizations');
+            }}
+          />
+        )}
         {tab === 'settings' && <PlatformSettingsView />}
         {tab === 'staff' && <PlatformStaffView />}
         {tab === 'audit' && <PlatformAuditView />}

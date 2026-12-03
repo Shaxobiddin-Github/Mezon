@@ -437,13 +437,19 @@ export class PlatformApiClient {
     );
   }
 
+  addSupportNote(organizationId: string, body: { text: string; contact?: string }) {
+    return this.post<unknown>(`/api/v1/platform/organizations/${organizationId}/notes`, body);
+  }
+
   listAudit(params: {
     organizationId?: string;
+    action?: string;
     beforeMs?: number;
     limit?: number;
   }): Promise<{ entries: PlatformAuditEntry[] }> {
     const q = new URLSearchParams({ limit: String(params.limit ?? 100) });
     if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.action) q.set('action', params.action);
     if (params.beforeMs !== undefined) q.set('beforeMs', String(params.beforeMs));
     return this.request(`/api/v1/platform/audit?${q.toString()}`);
   }

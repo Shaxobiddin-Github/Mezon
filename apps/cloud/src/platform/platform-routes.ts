@@ -111,6 +111,11 @@ const CreateOrganizationBody = z.strictObject({
 });
 
 const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+/** A support contact written down by an operator: who asked, and what was said or done. */
+const SupportNoteBody = z.strictObject({
+  text: z.string().trim().min(3).max(1000),
+  contact: z.string().trim().max(100).optional(),
+});
 const SETTING_KEY = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/);
 const SettingBody = z.strictObject({
   key: SETTING_KEY,
@@ -1042,6 +1047,32 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
     guarded,
     setDeviceStatus('active', 'device.unblock'),
+  );
+
+  // ------------------------------------------------------------------ support desk
+
+  /**
+   * A support note about an organization (a call, a message, what was done). It is a journal
+   * entry, so it carries its author and time and can never be edited or removed.
+   */
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/notes',
+    guarded,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const body = SupportNoteBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      if (!(await store.getOrganization(orgId))) return notFound(reply);
+      await audit(
+        req,
+        actorOf(req),
+        'support.note',
+        'ok',
+        { orgId, type: 'organization', id: orgId },
+        { text: body.data.text, contact: body.data.contact || null },
+      );
+      return reply.code(201).send({ organizationId: orgId });
+    },
   );
 
   // ------------------------------------------------------------------ platform staff

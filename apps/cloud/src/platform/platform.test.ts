@@ -913,6 +913,55 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect((await call('GET', '/api/v1/platform/settings', cabinet)).statusCode).toBe(401);
   });
 
+  it('support notes: written about an organization, listed newest first, never editable', async () => {
+    const token = await platformToken();
+    const note = (text: string, contact?: string) =>
+      call('POST', `/api/v1/platform/organizations/${orgA}/notes`, token, {
+        text,
+        ...(contact ? { contact } : {}),
+      });
+    expect(
+      (await note('Kassa ulanmayapti, qayta juftlash tushuntirildi', '+998901112233')).statusCode,
+    ).toBe(201);
+    tick(1000);
+    expect((await note('Qayta qoʻngʻiroq: hammasi ishladi')).statusCode).toBe(201);
+    expect((await note('x')).statusCode).toBe(400);
+    expect(
+      (
+        await call('POST', `/api/v1/platform/organizations/${idGen.nextId()}/notes`, token, {
+          text: 'yoʻq tashkilot',
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const list = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgA}&action=support.note`,
+      token,
+    );
+    const entries = json<{
+      entries: Array<{ adminLogin: string; details: { text: string; contact: string | null } }>;
+    }>(list).entries;
+    expect(entries.map((e) => e.details.text)).toEqual([
+      'Qayta qoʻngʻiroq: hammasi ishladi',
+      'Kassa ulanmayapti, qayta juftlash tushuntirildi',
+    ]);
+    expect(entries[1]).toMatchObject({
+      adminLogin: 'root',
+      details: { contact: '+998901112233' },
+    });
+    // Another organization's page does not show them.
+    const other = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgB}&action=support.note`,
+      token,
+    );
+    expect(json<{ entries: unknown[] }>(other).entries).toEqual([]);
+    await expect(
+      platformConn.pool.query(`UPDATE platform_audit_log SET details_json = '{}'`),
+    ).rejects.toThrow();
+  });
+
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {
     tick();
     for (let i = 0; i < 4; i += 1) {
