@@ -41,6 +41,8 @@ export {
   type CloudPgConnection,
   createCloudPgPool,
   withPgTenantContext,
+  PG_ACCOUNT_SETTING_KEY,
+  withPgAccountContext,
   assertNonSuperuserNonBypassRls,
 } from './connection.js';
 
@@ -104,7 +106,21 @@ export {
   platformAdmins,
   platformSessions,
   platformAuditLog,
+  accounts,
+  accountPhoneHistory,
+  accountLoginCodes,
+  accountSessions,
+  accountSecondFactors,
+  accountMemberships,
+  platformRegions,
 } from './schema/index.js';
+
+export {
+  type IdentityAccountLookup,
+  type IdentitySessionLookup,
+  findAccountByPhone,
+  findSessionByTokenHash,
+} from './identity-context.js';
 
 export { CloudAuthStore, type CloudLoginLookupResult } from './auth-store.js';
 
