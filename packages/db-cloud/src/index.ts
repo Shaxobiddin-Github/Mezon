@@ -212,6 +212,7 @@ export {
   type SettingScope,
   type SettingScopeKind,
 } from './settings-store.js';
+export { CloudEventStore, type PlatformEventInput } from './event-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
