@@ -40,6 +40,7 @@ CREATE TABLE "platform_sessions" (
 	"token_hash" text NOT NULL,
 	"expires_at_ms" bigint NOT NULL,
 	"revoked_at_ms" bigint,
+	"confirmed_until_ms" bigint,
 	"ip" text NOT NULL,
 	"user_agent" text NOT NULL
 );

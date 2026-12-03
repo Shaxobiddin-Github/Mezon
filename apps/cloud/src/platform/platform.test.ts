@@ -538,6 +538,36 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
   });
 
+  it('dangerous actions need a code typed within the last 5 minutes', async () => {
+    const token = await platformToken();
+    const url = `/api/v1/platform/organizations/${orgB}/users/${ownerB}`;
+    tick(6 * 60 * 1000);
+    const stale = await call('POST', `${url}/block`, token, { reason: 'Eskirgan tasdiq' });
+    expect(stale.statusCode).toBe(403);
+    expect(json<{ code: string }>(stale).code).toBe('CONFIRM_REQUIRED');
+    expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
+    // Reading stays open: only the dangerous actions are closed.
+    expect((await call('GET', '/api/v1/platform/organizations', token)).statusCode).toBe(200);
+
+    const wrong = await call('POST', '/api/v1/platform/auth/confirm', token, { code: '000000' });
+    expect(wrong.statusCode).toBe(403);
+    expect(json<{ code: string }>(wrong).code).toBe('CODE_INVALID');
+    const fresh = code();
+    expect(
+      (await call('POST', '/api/v1/platform/auth/confirm', token, { code: fresh })).statusCode,
+    ).toBe(200);
+    // The same code is not accepted twice.
+    expect(
+      (await call('POST', '/api/v1/platform/auth/confirm', token, { code: fresh })).statusCode,
+    ).toBe(403);
+    expect((await call('POST', `${url}/block`, token, { reason: 'Tasdiqlandi' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await call('POST', `${url}/unblock`, token, { reason: 'Sinov tugadi' })).statusCode,
+    ).toBe(200);
+  });
+
   it('enters an organization as its owner with a short, journaled, non-refreshable token', async () => {
     const token = await platformToken();
     const res = await call('POST', `/api/v1/platform/organizations/${orgB}/enter`, token, {

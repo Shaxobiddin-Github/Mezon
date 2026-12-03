@@ -27,6 +27,7 @@ export interface PlatformSessionRow {
   readonly tokenHash: string;
   readonly expiresAtMs: bigint;
   readonly revokedAtMs: bigint | null;
+  readonly confirmedUntilMs: bigint | null;
 }
 
 export interface PlatformAuditEntry {
@@ -358,13 +359,14 @@ export class PlatformStore {
     readonly expiresAtMs: UnixMs;
     readonly ip: string;
     readonly userAgent: string;
+    readonly confirmedUntilMs: UnixMs;
     readonly nowMs: UnixMs;
   }): Promise<UuidV7> {
     const id = this.idGen.nextId();
     await this.pool.query(
       `INSERT INTO platform_sessions (id, created_at_ms, updated_at_ms, admin_id, token_hash,
-         expires_at_ms, ip, user_agent)
-       VALUES ($1, $2, $2, $3, $4, $5, $6, $7)`,
+         expires_at_ms, ip, user_agent, confirmed_until_ms)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8)`,
       [
         id,
         String(params.nowMs),
@@ -373,6 +375,7 @@ export class PlatformStore {
         String(params.expiresAtMs),
         params.ip,
         params.userAgent,
+        String(params.confirmedUntilMs),
       ],
     );
     return id;
@@ -384,6 +387,7 @@ export class PlatformStore {
     token_hash: string;
     expires_at_ms: string | bigint;
     revoked_at_ms: string | bigint | null;
+    confirmed_until_ms: string | bigint | null;
   }): PlatformSessionRow {
     return {
       id: parseUuidV7(r.id),
@@ -391,12 +395,13 @@ export class PlatformStore {
       tokenHash: r.token_hash,
       expiresAtMs: big(r.expires_at_ms),
       revokedAtMs: bigOrNull(r.revoked_at_ms),
+      confirmedUntilMs: bigOrNull(r.confirmed_until_ms),
     };
   }
 
   async getSession(id: UuidV7): Promise<PlatformSessionRow | null> {
     const res = await this.pool.query(
-      `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms
+      `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms, confirmed_until_ms
          FROM platform_sessions WHERE id = $1 LIMIT 1`,
       [id],
     );
@@ -420,7 +425,7 @@ export class PlatformStore {
   }): Promise<PlatformSessionRow | null> {
     return inTransaction(this.pool, async (client) => {
       const res = await client.query(
-        `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms, updated_at_ms
+        `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms, confirmed_until_ms, updated_at_ms
            FROM platform_sessions WHERE id = $1 FOR UPDATE`,
         [params.sessionId],
       );
@@ -442,6 +447,33 @@ export class PlatformStore {
         [session.id, params.newTokenHash, String(params.nowMs)],
       );
       return { ...session, tokenHash: params.newTokenHash };
+    });
+  }
+
+  /**
+   * Accepts an authenticator step for a repeated confirmation (never twice the same step) and
+   * marks the session as confirmed until `untilMs`. False when the code was already used.
+   */
+  async confirmSession(params: {
+    readonly sessionId: UuidV7;
+    readonly adminId: UuidV7;
+    readonly step: bigint;
+    readonly untilMs: UnixMs;
+    readonly nowMs: UnixMs;
+  }): Promise<boolean> {
+    return inTransaction(this.pool, async (client) => {
+      const used = await client.query(
+        `UPDATE platform_admins SET totp_last_step = $2, updated_at_ms = $3
+          WHERE id = $1 AND totp_last_step < $2`,
+        [params.adminId, String(params.step), String(params.nowMs)],
+      );
+      if ((used.rowCount ?? 0) === 0) return false;
+      await client.query(
+        `UPDATE platform_sessions SET confirmed_until_ms = $3, updated_at_ms = $4
+          WHERE id = $1 AND admin_id = $2 AND revoked_at_ms IS NULL`,
+        [params.sessionId, params.adminId, String(params.untilMs), String(params.nowMs)],
+      );
+      return true;
     });
   }
 
