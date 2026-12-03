@@ -87,6 +87,30 @@ export const CloudConfigSchema = z.object({
   identityCodeChannel: z.enum(['off', 'test']).default('off'),
   /** Must be exactly `staging-only` to allow the `test` channel when NODE_ENV=production. */
   identityTestCodesAck: z.string().optional(),
+  /**
+   * Platform superadmin panel (both or none, env only). The panel's API exists only when both are
+   * set: a connection string for the separate `mezon_platform` database role, and a signing secret
+   * of its own (never the cabinet's JWT_SECRET).
+   */
+  platformDatabaseUrl: z.string().min(1).optional(),
+  platformJwtSecret: z
+    .string()
+    .min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters')
+    .optional(),
+  /**
+   * Optional comma-separated list of client IP addresses allowed to use the platform panel. Empty =
+   * any address. Needs the real client IP (a correctly configured proxy), otherwise it locks
+   * everybody out, which is the safe direction.
+   */
+  platformAllowedIps: z
+    .string()
+    .default('')
+    .transform((val) =>
+      val
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.length > 0),
+    ),
 });
 
 export type CloudConfig = z.infer<typeof CloudConfigSchema>;
@@ -112,6 +136,9 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     cloudKassaOrgId: env.CLOUD_KASSA_ORG_ID?.toLowerCase() || undefined,
     identityCodeChannel: env.IDENTITY_CODE_CHANNEL || undefined,
     identityTestCodesAck: env.IDENTITY_TEST_CODES_ACK || undefined,
+    platformDatabaseUrl: env.PLATFORM_DATABASE_URL || undefined,
+    platformJwtSecret: env.PLATFORM_JWT_SECRET || undefined,
+    platformAllowedIps: env.PLATFORM_ALLOWED_IPS,
   });
 
   if (!result.success) {
@@ -155,7 +182,25 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
       'Invalid Cloud configuration: IDENTITY_CODE_CHANNEL=test shows sign-in codes to anyone; in production it needs IDENTITY_TEST_CODES_ACK=staging-only',
     );
   }
+  if (
+    (result.data.platformDatabaseUrl === undefined) !==
+    (result.data.platformJwtSecret === undefined)
+  ) {
+    throw new Error(
+      'Invalid Cloud configuration: PLATFORM_DATABASE_URL and PLATFORM_JWT_SECRET must be set together',
+    );
+  }
+  if (
+    result.data.platformJwtSecret !== undefined &&
+    result.data.platformJwtSecret === result.data.jwtSecret
+  ) {
+    throw new Error('Invalid Cloud configuration: PLATFORM_JWT_SECRET must differ from JWT_SECRET');
+  }
   return result.data;
+}
+
+export function isPlatformEnabled(config: CloudConfig): boolean {
+  return config.platformDatabaseUrl !== undefined && config.platformJwtSecret !== undefined;
 }
 
 export function isTelegramEnabled(config: CloudConfig): boolean {

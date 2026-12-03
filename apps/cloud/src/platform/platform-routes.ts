@@ -1,0 +1,1017 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  type CloudLicenceStore,
+  type CloudTenantStore,
+  type PlatformAuditOutcome,
+  type PlatformStore,
+} from '@mezon/db-cloud';
+import {
+  type UnixMs,
+  type UuidV7,
+  normalizeCloudLogin,
+  parseUuidV7,
+  unixMsFromBigInt,
+} from '@mezon/domain';
+import { PLAN_CATALOG, type TrustedLicenceKey, verifyLicence } from '@mezon/licensing';
+import * as argon2 from '@node-rs/argon2';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { CloudConfig } from '../config.js';
+import type { CloudJwtService } from '../jwt.js';
+import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
+import { decryptTotpSecret, verifyTotpCode } from './totp.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    platformAdmin?: PlatformJwtPayload;
+    /** Until when this session counts as freshly confirmed by an authenticator code. */
+    platformConfirmedUntilMs?: bigint | null;
+  }
+}
+
+export interface PlatformRoutesOptions {
+  readonly config: CloudConfig;
+  /** PLATFORM_JWT_SECRET (also the key material that protects the TOTP secrets). */
+  readonly platformSecret: string;
+  readonly platformJwt: PlatformJwtService;
+  readonly store: PlatformStore;
+  /** Tenant store bound to the PLATFORM pool (creates organizations). */
+  readonly tenantStore: CloudTenantStore;
+  /** Licence store and service bound to the PLATFORM pool. */
+  readonly licenceStore: CloudLicenceStore;
+  readonly licenceService: CloudLicenceService;
+  readonly trustedLicenceKeys: readonly TrustedLicenceKey[];
+  /** The cabinet's JWT service: signs the short token a superadmin enters an organization with. */
+  readonly cabinetJwt: CloudJwtService;
+  readonly idGen: { nextId(): UuidV7 };
+  readonly clock: { nowMs(): UnixMs };
+  /** Called after an organization's status changed, so the API stops trusting a cached status. */
+  readonly onOrganizationStatusChanged?: (organizationId: UuidV7) => void;
+}
+
+const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
+/**
+ * Idle limit: the access token lives 10 minutes, so a panel in use refreshes at least that often.
+ * No refresh for 30 minutes means nobody was working, and the session is closed.
+ */
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+/**
+ * Dangerous actions (blocking, entering an organization, licences and money, passwords) need a
+ * code typed within the last 5 minutes; signing in counts as the first confirmation.
+ */
+const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
+const LOCK_AFTER_ATTEMPTS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+/** Lifetime of the cabinet token a superadmin enters an organization with (not refreshable). */
+export const PLATFORM_ENTER_TOKEN_TTL = '30m';
+const REFRESH_COOKIE_NAME = 'mezon_platform_refresh';
+const REFRESH_COOKIE_PATH = '/api/v1/platform/auth';
+const DUMMY_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=4$dummyhashdummyhashdummyhash$dummyhashdummyhashdummyhash';
+
+const LoginBody = z.strictObject({
+  login: z.string().trim().min(3).max(200),
+  password: z.string().min(1).max(400),
+  /**
+   * Left out on the first step of the shared sign-in page: a correct password then gets
+   * `TOTP_REQUIRED` and the page asks for the code. A session is never issued without the code.
+   */
+  code: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
+});
+
+const ConfirmBody = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
+
+const CreateOrganizationBody = z.strictObject({
+  name: z.string().trim().min(2).max(120),
+  storeName: z.string().trim().min(1).max(120),
+  storeCode: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+  ownerName: z.string().trim().min(2).max(80),
+  ownerLogin: z.string().trim().min(3).max(200),
+});
+
+const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+const InvoiceBody = z.strictObject({ period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/) });
+const LicenceBody = z.strictObject({ envelope: z.unknown() });
+
+const ListQuery = z.object({
+  search: z.string().trim().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+
+const AuditQuery = z.object({
+  organizationId: z.string().uuid().optional(),
+  action: z.string().trim().min(1).max(80).optional(),
+  beforeMs: z
+    .string()
+    .regex(/^\d{1,16}$/)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ab = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+function parseCookie(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf('=');
+    if (eq !== -1 && trimmed.slice(0, eq).trim() === name) {
+      try {
+        return decodeURIComponent(trimmed.slice(eq + 1).trim());
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/** `::ffff:1.2.3.4` (IPv4 seen through an IPv6 socket) is compared as `1.2.3.4`. */
+export function normalizeIp(ip: string): string {
+  const lower = ip.trim().toLowerCase();
+  return lower.startsWith('::ffff:') && lower.includes('.') ? lower.slice(7) : lower;
+}
+
+const ms = (v: bigint | null): number | null => (v === null ? null : Number(v));
+
+/**
+ * Platform superadmin API (`/api/v1/platform/*`). Everything here is cross-organization, so every
+ * route except sign-in requires a live platform session, and every change is written to the
+ * append-only platform audit journal.
+ */
+export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOptions): void {
+  const { config, store, clock } = o;
+  const isProd = config.nodeEnv === 'production';
+
+  const clientIp = (req: FastifyRequest): string => normalizeIp(req.ip);
+  const userAgent = (req: FastifyRequest): string => {
+    const ua = req.headers['user-agent'];
+    return typeof ua === 'string' ? ua : '';
+  };
+
+  const ipAllowed = (req: FastifyRequest): boolean =>
+    config.platformAllowedIps.length === 0 ||
+    config.platformAllowedIps.map(normalizeIp).includes(clientIp(req));
+
+  const setRefreshCookie = (reply: FastifyReply, value: string, maxAgeSeconds: number) => {
+    void reply.header(
+      'Set-Cookie',
+      `${REFRESH_COOKIE_NAME}=${encodeURIComponent(value)}; Path=${REFRESH_COOKIE_PATH}; HttpOnly; SameSite=Strict; Max-Age=${String(maxAgeSeconds)}${isProd ? '; Secure' : ''}`,
+    );
+  };
+  const clearRefreshCookie = (reply: FastifyReply) => setRefreshCookie(reply, '', 0);
+
+  /** CSRF guard of the cookie routes: a header a cross-site form cannot set, plus the Origin list. */
+  const rejectCsrf = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (req.headers['x-mezon-platform'] !== '1') {
+      void reply
+        .code(400)
+        .send({ error: 'Bad Request', message: 'Missing X-Mezon-Platform header' });
+      return true;
+    }
+    const origin = req.headers.origin;
+    if (origin && !config.corsOrigins.includes('*') && !config.corsOrigins.includes(origin)) {
+      void reply.code(403).send({ error: 'Forbidden', message: 'Cross-origin request rejected' });
+      return true;
+    }
+    return false;
+  };
+
+  const audit = async (
+    req: FastifyRequest,
+    actor: { readonly id: UuidV7 | null; readonly login: string },
+    action: string,
+    outcome: PlatformAuditOutcome,
+    target: {
+      readonly orgId?: string | null;
+      readonly type?: string | null;
+      readonly id?: string | null;
+    } = {},
+    details: Readonly<Record<string, string | number | boolean | null>> = {},
+  ): Promise<void> => {
+    await store.appendAudit({
+      adminId: actor.id,
+      adminLogin: actor.login,
+      action,
+      outcome,
+      targetOrgId: target.orgId ?? null,
+      targetType: target.type ?? null,
+      targetId: target.id ?? null,
+      ip: clientIp(req),
+      userAgent: userAgent(req),
+      details,
+      nowMs: clock.nowMs(),
+    });
+  };
+
+  /**
+   * Bearer platform token + a live session + an active admin, re-checked in the database on every
+   * request: signing out, disabling an admin or replacing credentials takes effect immediately.
+   */
+  const requirePlatformAuth = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!ipAllowed(req)) {
+      return reply.code(403).send({ error: 'Forbidden', code: 'PLATFORM_IP_DENIED' });
+    }
+    const header = req.headers.authorization;
+    if (!header?.startsWith('Bearer ')) {
+      return reply.code(401).send({ error: 'Unauthorized', message: 'Missing Bearer token' });
+    }
+    let payload: PlatformJwtPayload;
+    try {
+      payload = await o.platformJwt.verifyAccessToken(header.slice(7).trim());
+    } catch {
+      return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid or expired token' });
+    }
+    const nowMs = clock.nowMs();
+    const [session, admin] = await Promise.all([
+      store.getSession(payload.sid),
+      store.getAdminById(payload.sub),
+    ]);
+    if (
+      !session ||
+      session.adminId !== payload.sub ||
+      session.revokedAtMs !== null ||
+      session.expiresAtMs <= BigInt(nowMs) ||
+      !admin ||
+      admin.status !== 'active'
+    ) {
+      return reply.code(401).send({ error: 'Unauthorized', message: 'Session is not active' });
+    }
+    req.platformAdmin = { ...payload, login: admin.login, name: admin.displayName };
+    req.platformConfirmedUntilMs = session.confirmedUntilMs;
+  };
+
+  /** After `requirePlatformAuth`: refuses unless a code was typed within the last few minutes. */
+  const requireFreshCode = async (req: FastifyRequest, reply: FastifyReply) => {
+    const until = req.platformConfirmedUntilMs ?? null;
+    if (until === null || until <= BigInt(clock.nowMs())) {
+      return reply
+        .code(403)
+        .send({ error: 'Forbidden', code: 'CONFIRM_REQUIRED', message: 'Code required' });
+    }
+  };
+
+  const guarded = { preHandler: [requirePlatformAuth] };
+  const confirmed = { preHandler: [requirePlatformAuth, requireFreshCode] };
+  const actorOf = (req: FastifyRequest) => {
+    const a = req.platformAdmin!;
+    return { id: a.sub, login: a.login };
+  };
+  const uuid = (raw: string): UuidV7 | null => {
+    try {
+      return parseUuidV7(raw);
+    } catch {
+      return null;
+    }
+  };
+  const badRequest = (reply: FastifyReply) =>
+    reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+  const notFound = (reply: FastifyReply) =>
+    reply.code(404).send({ error: 'Not Found', code: 'NOT_FOUND' });
+
+  // ------------------------------------------------------------------ sign-in
+
+  app.post(
+    '/api/v1/platform/auth/login',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      if (!ipAllowed(req)) {
+        return reply.code(403).send({ error: 'Forbidden', code: 'PLATFORM_IP_DENIED' });
+      }
+      const body = LoginBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const login = body.data.login.toLowerCase();
+      const nowMs = clock.nowMs();
+      // One answer for a wrong login, a wrong password and a wrong code.
+      const denied = () =>
+        reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
+
+      const admin = await store.findAdminByLogin(login);
+      if (!admin) {
+        await argon2.verify(DUMMY_HASH, body.data.password).catch(() => false);
+        // The shared sign-in page tries every wrong cabinet password here without a code: journal
+        // only attempts that carry a code, or the journal fills with other people's typos.
+        if (body.data.code !== undefined) {
+          await audit(
+            req,
+            { id: null, login },
+            'auth.login',
+            'denied',
+            {},
+            { reason: 'unknown_login' },
+          );
+        }
+        return denied();
+      }
+      const actor = { id: admin.id, login: admin.login };
+      if (admin.status !== 'active') {
+        await audit(req, actor, 'auth.login', 'denied', {}, { reason: 'disabled' });
+        return denied();
+      }
+      if (admin.lockedUntilMs !== null && admin.lockedUntilMs > BigInt(nowMs)) {
+        await audit(req, actor, 'auth.login', 'denied', {}, { reason: 'locked' });
+        return reply.code(429).send({
+          error: 'Too Many Requests',
+          message: 'Account temporarily locked due to failed attempts. Try again later.',
+        });
+      }
+
+      const fail = async (reason: string) => {
+        const attempts = admin.failedLoginAttempts + 1;
+        await store.recordAdminLoginFailure({
+          adminId: admin.id,
+          attempts,
+          lockedUntilMs:
+            attempts >= LOCK_AFTER_ATTEMPTS
+              ? unixMsFromBigInt(BigInt(nowMs) + BigInt(LOCK_MS))
+              : null,
+          nowMs,
+        });
+        await audit(req, actor, 'auth.login', 'denied', {}, { reason, attempts });
+        return denied();
+      };
+
+      const passwordOk = await argon2.verify(admin.passwordHash, body.data.password);
+      if (!passwordOk) return fail('bad_password');
+      const code = body.data.code;
+      if (code === undefined) {
+        // Not a failure and not a sign-in: the lock still counts wrong passwords before this point.
+        await audit(req, actor, 'auth.login', 'denied', {}, { reason: 'code_required' });
+        return reply
+          .code(401)
+          .send({ error: 'Unauthorized', code: 'TOTP_REQUIRED', message: 'Code required' });
+      }
+
+      let step: bigint | null;
+      try {
+        step = verifyTotpCode(
+          decryptTotpSecret(admin.totpSecretEnc, o.platformSecret),
+          code,
+          nowMs,
+        );
+      } catch {
+        // The stored secret cannot be decrypted (PLATFORM_JWT_SECRET changed): nobody can sign in
+        // until `superadmin reset` issues new credentials. Never fall back to password only.
+        await audit(req, actor, 'auth.login', 'error', {}, { reason: 'totp_secret_unreadable' });
+        return denied();
+      }
+      if (step === null) return fail('bad_code');
+      // A code is accepted once: this also refuses a replay of a code captured a moment ago.
+      const accepted = await store.acceptTotpStepAndRecordLogin(admin.id, step, nowMs);
+      if (!accepted) return fail('code_reused');
+
+      const secret = randomBytes(32).toString('base64url');
+      const sessionId = await store.createSession({
+        adminId: admin.id,
+        tokenHash: sha256Hex(secret),
+        expiresAtMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(SESSION_LIFETIME_MS)),
+        ip: clientIp(req),
+        userAgent: userAgent(req),
+        confirmedUntilMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(CONFIRM_WINDOW_MS)),
+        nowMs,
+      });
+      const accessToken = await o.platformJwt.signAccessToken({
+        sub: admin.id,
+        sid: sessionId,
+        login: admin.login,
+        name: admin.displayName,
+      });
+      setRefreshCookie(reply, `${sessionId}.${secret}`, SESSION_LIFETIME_MS / 1000);
+      await audit(req, actor, 'auth.login', 'ok', {}, { sessionId });
+      return reply.code(200).send({
+        accessToken,
+        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+      });
+    },
+  );
+
+  app.post(
+    '/api/v1/platform/auth/refresh',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      if (rejectCsrf(req, reply)) return reply;
+      if (!ipAllowed(req)) {
+        return reply.code(403).send({ error: 'Forbidden', code: 'PLATFORM_IP_DENIED' });
+      }
+      const unauthorized = () => {
+        clearRefreshCookie(reply);
+        return reply.code(401).send({ error: 'Unauthorized', message: 'Session is not active' });
+      };
+      const cookie = parseCookie(req.headers.cookie, REFRESH_COOKIE_NAME);
+      const dot = cookie?.indexOf('.') ?? -1;
+      if (!cookie || dot === -1) return unauthorized();
+      const sessionId = uuid(cookie.slice(0, dot));
+      if (sessionId === null) return unauthorized();
+
+      const nowMs = clock.nowMs();
+      const nextSecret = randomBytes(32).toString('base64url');
+      const session = await store.rotateSession({
+        sessionId,
+        oldTokenHash: sha256Hex(cookie.slice(dot + 1)),
+        newTokenHash: sha256Hex(nextSecret),
+        nowMs,
+        idleLimitMs: SESSION_IDLE_MS,
+      });
+      if (!session) return unauthorized();
+      const admin = await store.getAdminById(session.adminId);
+      if (!admin || admin.status !== 'active') {
+        await store.revokeSession(session.id, nowMs);
+        return unauthorized();
+      }
+      const accessToken = await o.platformJwt.signAccessToken({
+        sub: admin.id,
+        sid: session.id,
+        login: admin.login,
+        name: admin.displayName,
+      });
+      // The cookie never outlives the session's absolute end.
+      const leftSeconds = Math.max(
+        1,
+        Math.floor(Number(session.expiresAtMs - BigInt(nowMs)) / 1000),
+      );
+      setRefreshCookie(reply, `${session.id}.${nextSecret}`, leftSeconds);
+      return reply.code(200).send({
+        accessToken,
+        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+      });
+    },
+  );
+
+  app.post('/api/v1/platform/auth/logout', async (req, reply) => {
+    if (rejectCsrf(req, reply)) return reply;
+    const cookie = parseCookie(req.headers.cookie, REFRESH_COOKIE_NAME);
+    const dot = cookie?.indexOf('.') ?? -1;
+    if (cookie && dot !== -1) {
+      const sessionId = uuid(cookie.slice(0, dot));
+      const session = sessionId === null ? null : await store.getSession(sessionId);
+      // Only the holder of the current secret can end the session.
+      if (session && safeEqualHex(session.tokenHash, sha256Hex(cookie.slice(dot + 1)))) {
+        await store.revokeSession(session.id, clock.nowMs());
+        const admin = await store.getAdminById(session.adminId);
+        if (admin) {
+          await audit(req, { id: admin.id, login: admin.login }, 'auth.logout', 'ok');
+        }
+      }
+    }
+    clearRefreshCookie(reply);
+    return reply.code(200).send({ success: true });
+  });
+
+  /**
+   * Repeated confirmation: a fresh authenticator code opens the dangerous actions for a few minutes.
+   * 403 (not 401) on a wrong code, so the client does not mistake it for an expired token.
+   */
+  app.post(
+    '/api/v1/platform/auth/confirm',
+    {
+      preHandler: [requirePlatformAuth],
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      const body = ConfirmBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const actor = actorOf(req);
+      const nowMs = clock.nowMs();
+      const admin = await store.getAdminById(actor.id);
+      const refused = async (reason: string) => {
+        await audit(req, actor, 'auth.confirm', 'denied', {}, { reason });
+        return reply.code(403).send({ error: 'Forbidden', code: 'CODE_INVALID' });
+      };
+      if (!admin) return refused('unknown_admin');
+      let step: bigint | null;
+      try {
+        step = verifyTotpCode(
+          decryptTotpSecret(admin.totpSecretEnc, o.platformSecret),
+          body.data.code,
+          nowMs,
+        );
+      } catch {
+        return refused('totp_secret_unreadable');
+      }
+      if (step === null) return refused('bad_code');
+      const ok = await store.confirmSession({
+        sessionId: req.platformAdmin!.sid,
+        adminId: actor.id,
+        step,
+        untilMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(CONFIRM_WINDOW_MS)),
+        nowMs,
+      });
+      if (!ok) return refused('code_reused');
+      await audit(req, actor, 'auth.confirm', 'ok', {}, {});
+      return reply.code(200).send({ confirmedForSeconds: CONFIRM_WINDOW_MS / 1000 });
+    },
+  );
+
+  app.get('/api/v1/platform/me', guarded, async (req, reply) => {
+    const a = req.platformAdmin!;
+    return reply.code(200).send({ admin: { id: a.sub, login: a.login, name: a.name } });
+  });
+
+  // ------------------------------------------------------------------ overview and lists
+
+  app.get('/api/v1/platform/overview', guarded, async (_req, reply) => {
+    return reply.code(200).send({ totals: await store.getTotals() });
+  });
+
+  app.get('/api/v1/platform/organizations', guarded, async (req, reply) => {
+    const q = ListQuery.safeParse(req.query);
+    if (!q.success) return badRequest(reply);
+    const rows = await store.listOrganizations({
+      ...(q.data.search ? { search: q.data.search } : {}),
+      limit: q.data.limit,
+      offset: q.data.offset,
+    });
+    return reply.code(200).send({
+      organizations: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        status: r.status,
+        createdAtMs: Number(r.createdAtMs),
+        stores: r.stores,
+        users: r.users,
+        activeDevices: r.activeDevices,
+        lastDeviceSeenAtMs: ms(r.lastDeviceSeenAtMs),
+        licencePlan: r.licencePlan,
+        licenceValidUntilMs: ms(r.licenceValidUntilMs),
+      })),
+    });
+  });
+
+  app.post('/api/v1/platform/organizations', guarded, async (req, reply) => {
+    const body = CreateOrganizationBody.safeParse(req.body);
+    if (!body.success) return badRequest(reply);
+    let ownerLogin: string;
+    try {
+      ownerLogin = normalizeCloudLogin(body.data.ownerLogin);
+    } catch {
+      return badRequest(reply);
+    }
+    if (await store.isLoginTaken(ownerLogin)) {
+      return reply.code(409).send({ error: 'Conflict', code: 'LOGIN_TAKEN' });
+    }
+    const nowMs = clock.nowMs();
+    const organizationId = o.idGen.nextId();
+    const ownerUserId = o.idGen.nextId();
+    // The first password is generated here and shown once; it is never logged or stored in clear.
+    const temporaryPassword = randomBytes(12).toString('base64url');
+    try {
+      await o.tenantStore.createOrganizationWithStoreAndOwner({
+        organizationId,
+        storeId: o.idGen.nextId(),
+        ownerUserId,
+        loginIdentityId: o.idGen.nextId(),
+        organizationName: body.data.name,
+        storeName: body.data.storeName,
+        storeCode: body.data.storeCode,
+        ownerUsername: body.data.ownerName,
+        ownerLogin,
+        passwordHash: await argon2.hash(temporaryPassword),
+        nowMs,
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        return reply.code(409).send({ error: 'Conflict', code: 'LOGIN_TAKEN' });
+      }
+      throw err;
+    }
+    await audit(
+      req,
+      actorOf(req),
+      'organization.create',
+      'ok',
+      { orgId: organizationId, type: 'organization', id: organizationId },
+      { name: body.data.name, ownerLogin },
+    );
+    return reply.code(201).send({
+      organization: { id: organizationId, name: body.data.name, status: 'active' },
+      owner: { id: ownerUserId, login: ownerLogin, temporaryPassword },
+    });
+  });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id',
+    guarded,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      if (orgId === null) return badRequest(reply);
+      const org = await store.getOrganization(orgId);
+      if (!org) return notFound(reply);
+      const nowMs = clock.nowMs();
+      const [stores, users, devices, status, usage, invoices] = await Promise.all([
+        store.listStores(orgId),
+        store.listUsers({ organizationId: orgId, limit: 200, offset: 0 }),
+        store.listDevices(orgId),
+        o.licenceService.getStatus(orgId, nowMs),
+        o.licenceService.getUsage(orgId),
+        o.licenceStore.listInvoices(orgId),
+      ]);
+      return reply.code(200).send({
+        organization: {
+          id: org.id,
+          name: org.name,
+          status: org.status,
+          createdAtMs: Number(org.createdAtMs),
+        },
+        stores: stores.map((s) => ({ ...s, createdAtMs: Number(s.createdAtMs) })),
+        users: users.map((u) => ({
+          id: u.id,
+          username: u.username,
+          login: u.login,
+          role: u.role,
+          status: u.status,
+          lockedUntilMs: ms(u.lockedUntilMs),
+          createdAtMs: Number(u.createdAtMs),
+        })),
+        devices: devices.map((d) => ({ ...d, lastSeenAtMs: Number(d.lastSeenAtMs) })),
+        licence: {
+          state: status.state,
+          plan: status.plan,
+          limits: status.limits,
+          endsAtMs: status.endsAtMs === null ? null : Number(status.endsAtMs),
+          daysLeft: status.daysLeft,
+          invalidLicence: status.invalidLicence,
+          usage,
+        },
+        invoices: invoices.map((i) => ({
+          period: i.period,
+          plan: i.plan,
+          amountTiyin: i.amountTiyin.toString(),
+          status: i.status,
+          paidAtMs: ms(i.paidAtMs),
+        })),
+      });
+    },
+  );
+
+  // ------------------------------------------------------------------ organization control
+
+  const setOrgStatus = (status: 'active' | 'blocked', action: string) =>
+    async function handler(
+      req: FastifyRequest<{ Params: { id: string } }>,
+      reply: FastifyReply,
+    ): Promise<FastifyReply> {
+      const orgId = uuid(req.params.id);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      const previous = await store.setOrganizationStatus(orgId, status, clock.nowMs());
+      if (previous === null) return notFound(reply);
+      o.onOrganizationStatusChanged?.(orgId);
+      await audit(
+        req,
+        actorOf(req),
+        action,
+        'ok',
+        { orgId, type: 'organization', id: orgId },
+        { reason: body.data.reason, previous },
+      );
+      return reply.code(200).send({ id: orgId, status });
+    };
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/block',
+    confirmed,
+    setOrgStatus('blocked', 'organization.block'),
+  );
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/unblock',
+    confirmed,
+    setOrgStatus('active', 'organization.unblock'),
+  );
+
+  /**
+   * "Enter the organization": a short cabinet token as the organization's owner, so the superadmin
+   * can see and fix anything the owner can. It cannot be refreshed, carries the superadmin's id
+   * (`imp`), and the journal entry is written BEFORE the token is handed out.
+   */
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/enter',
+    {
+      preHandler: [requirePlatformAuth, requireFreshCode],
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      const org = await store.getOrganization(orgId);
+      if (!org) return notFound(reply);
+      const owner = await store.getActiveOwner(orgId);
+      if (!owner) {
+        return reply.code(409).send({ error: 'Conflict', code: 'NO_ACTIVE_OWNER' });
+      }
+      const admin = req.platformAdmin!;
+      await audit(
+        req,
+        actorOf(req),
+        'organization.enter',
+        'ok',
+        { orgId, type: 'user', id: owner.id },
+        { reason: body.data.reason, ttl: PLATFORM_ENTER_TOKEN_TTL },
+      );
+      const accessToken = await o.cabinetJwt.signAccessToken(
+        { sub: owner.id, org: orgId, role: 'owner', name: owner.username, imp: admin.sub },
+        PLATFORM_ENTER_TOKEN_TTL,
+      );
+      return reply.code(200).send({
+        accessToken,
+        expiresIn: PLATFORM_ENTER_TOKEN_TTL,
+        organization: { id: org.id, name: org.name },
+        user: { id: owner.id, organizationId: orgId, role: 'owner', name: owner.username },
+      });
+    },
+  );
+
+  // ------------------------------------------------------------------ licences and invoices
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/licences',
+    confirmed,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const body = LicenceBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      if (!(await store.getOrganization(orgId))) return notFound(reply);
+      let env: ReturnType<typeof verifyLicence>;
+      try {
+        // Signature, organization and validity are checked against the trusted keys, exactly as the
+        // `licence import` CLI does: the panel cannot invent a licence.
+        env = verifyLicence(
+          body.data.envelope,
+          orgId,
+          o.trustedLicenceKeys,
+          nodeEd25519LicenceVerifier,
+        );
+      } catch (err) {
+        await audit(
+          req,
+          actorOf(req),
+          'licence.import',
+          'denied',
+          { orgId, type: 'licence' },
+          { reason: err instanceof Error ? err.message.slice(0, 200) : 'invalid' },
+        );
+        return reply.code(422).send({ error: 'Unprocessable Entity', code: 'LICENCE_INVALID' });
+      }
+      const saved = await o.licenceStore.saveLicence({
+        organizationId: orgId,
+        licenceId: env.payload.licenceId,
+        plan: env.payload.plan,
+        envelope: body.data.envelope,
+        validFromMs: env.payload.validFromMs,
+        validUntilMs: env.payload.validUntilMs,
+        nowMs: clock.nowMs(),
+      });
+      await audit(
+        req,
+        actorOf(req),
+        'licence.import',
+        'ok',
+        { orgId, type: 'licence', id: env.payload.licenceId },
+        { plan: env.payload.plan, alreadyImported: !saved },
+      );
+      return reply.code(200).send({
+        licenceId: env.payload.licenceId,
+        plan: env.payload.plan,
+        imported: saved,
+      });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/invoices',
+    guarded,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const body = InvoiceBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      if (!(await store.getOrganization(orgId))) return notFound(reply);
+      const nowMs = clock.nowMs();
+      const status = await o.licenceService.getStatus(orgId, nowMs);
+      if (status.plan === null || status.state === 'expired') {
+        return reply.code(409).send({ error: 'Conflict', code: 'NO_BILLABLE_LICENCE' });
+      }
+      const amountTiyin = PLAN_CATALOG[status.plan].monthlyPriceTiyin;
+      const issued = await o.licenceStore.issueInvoice({
+        organizationId: orgId,
+        period: body.data.period,
+        plan: status.plan,
+        amountTiyin,
+        nowMs,
+      });
+      await audit(
+        req,
+        actorOf(req),
+        'invoice.issue',
+        'ok',
+        { orgId, type: 'invoice', id: body.data.period },
+        { plan: status.plan, amountTiyin: amountTiyin.toString(), alreadyIssued: !issued },
+      );
+      return reply.code(200).send({ period: body.data.period, plan: status.plan, issued });
+    },
+  );
+
+  app.post<{ Params: { id: string; period: string } }>(
+    '/api/v1/platform/organizations/:id/invoices/:period/paid',
+    confirmed,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const period = InvoiceBody.safeParse({ period: req.params.period });
+      if (orgId === null || !period.success) return badRequest(reply);
+      const ok = await o.licenceStore.markInvoicePaid(orgId, period.data.period, clock.nowMs());
+      if (!ok) return notFound(reply);
+      await audit(req, actorOf(req), 'invoice.paid', 'ok', {
+        orgId,
+        type: 'invoice',
+        id: period.data.period,
+      });
+      return reply.code(200).send({ period: period.data.period, status: 'paid' });
+    },
+  );
+
+  // ------------------------------------------------------------------ cabinet users
+
+  app.get('/api/v1/platform/users', guarded, async (req, reply) => {
+    const q = ListQuery.safeParse(req.query);
+    if (!q.success) return badRequest(reply);
+    const rows = await store.listUsers({
+      ...(q.data.search ? { search: q.data.search } : {}),
+      limit: q.data.limit,
+      offset: q.data.offset,
+    });
+    return reply.code(200).send({
+      users: rows.map((u) => ({
+        id: u.id,
+        organizationId: u.organizationId,
+        organizationName: u.organizationName,
+        username: u.username,
+        login: u.login,
+        role: u.role,
+        status: u.status,
+        lockedUntilMs: ms(u.lockedUntilMs),
+        createdAtMs: Number(u.createdAtMs),
+      })),
+    });
+  });
+
+  const setUserStatus = (status: 'active' | 'blocked', action: string) =>
+    async function handler(
+      req: FastifyRequest<{ Params: { id: string; userId: string } }>,
+      reply: FastifyReply,
+    ): Promise<FastifyReply> {
+      const orgId = uuid(req.params.id);
+      const userId = uuid(req.params.userId);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || userId === null || !body.success) return badRequest(reply);
+      const previous = await store.setUserStatus(orgId, userId, status, clock.nowMs());
+      if (previous === null) return notFound(reply);
+      await audit(
+        req,
+        actorOf(req),
+        action,
+        'ok',
+        { orgId, type: 'user', id: userId },
+        { reason: body.data.reason, previous },
+      );
+      return reply.code(200).send({ id: userId, status });
+    };
+
+  app.post<{ Params: { id: string; userId: string } }>(
+    '/api/v1/platform/organizations/:id/users/:userId/block',
+    confirmed,
+    setUserStatus('blocked', 'user.block'),
+  );
+  app.post<{ Params: { id: string; userId: string } }>(
+    '/api/v1/platform/organizations/:id/users/:userId/unblock',
+    guarded,
+    setUserStatus('active', 'user.unblock'),
+  );
+
+  /**
+   * Replaces a cabinet user's password with a generated one-time password that is shown to the
+   * superadmin once. Every browser of that user is signed out.
+   */
+  app.post<{ Params: { id: string; userId: string } }>(
+    '/api/v1/platform/organizations/:id/users/:userId/reset-password',
+    {
+      preHandler: [requirePlatformAuth, requireFreshCode],
+      config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const userId = uuid(req.params.userId);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || userId === null || !body.success) return badRequest(reply);
+      const user = await store.getUser(orgId, userId);
+      if (!user) return notFound(reply);
+      const temporaryPassword = randomBytes(12).toString('base64url');
+      const hash = await argon2.hash(temporaryPassword);
+      // Journal first: a password is never changed without a record of who did it and why.
+      await audit(
+        req,
+        actorOf(req),
+        'user.reset_password',
+        'ok',
+        { orgId, type: 'user', id: userId },
+        { reason: body.data.reason, role: user.role },
+      );
+      const changed = await store.resetUserPassword(orgId, userId, hash, clock.nowMs());
+      if (!changed) {
+        await audit(req, actorOf(req), 'user.reset_password', 'error', {
+          orgId,
+          type: 'user',
+          id: userId,
+        });
+        return reply.code(409).send({ error: 'Conflict', code: 'NO_LOGIN_IDENTITY' });
+      }
+      return reply.code(200).send({ id: userId, temporaryPassword });
+    },
+  );
+
+  // ------------------------------------------------------------------ devices
+
+  const setDeviceStatus = (status: 'active' | 'blocked', action: string) =>
+    async function handler(
+      req: FastifyRequest<{ Params: { id: string; deviceId: string } }>,
+      reply: FastifyReply,
+    ): Promise<FastifyReply> {
+      const orgId = uuid(req.params.id);
+      const deviceRowId = uuid(req.params.deviceId);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || deviceRowId === null || !body.success) return badRequest(reply);
+      const previous = await store.setDeviceStatus(orgId, deviceRowId, status, clock.nowMs());
+      if (previous === null) return notFound(reply);
+      await audit(
+        req,
+        actorOf(req),
+        action,
+        'ok',
+        { orgId, type: 'device', id: deviceRowId },
+        { reason: body.data.reason, previous },
+      );
+      return reply.code(200).send({ id: deviceRowId, status });
+    };
+
+  app.post<{ Params: { id: string; deviceId: string } }>(
+    '/api/v1/platform/organizations/:id/devices/:deviceId/block',
+    guarded,
+    setDeviceStatus('blocked', 'device.block'),
+  );
+  app.post<{ Params: { id: string; deviceId: string } }>(
+    '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
+    guarded,
+    setDeviceStatus('active', 'device.unblock'),
+  );
+
+  // ------------------------------------------------------------------ audit journal
+
+  app.get('/api/v1/platform/audit', guarded, async (req, reply) => {
+    const q = AuditQuery.safeParse(req.query);
+    if (!q.success) return badRequest(reply);
+    const rows = await store.listAudit({
+      ...(q.data.organizationId ? { organizationId: q.data.organizationId.toLowerCase() } : {}),
+      ...(q.data.action ? { action: q.data.action } : {}),
+      ...(q.data.beforeMs ? { beforeMs: BigInt(q.data.beforeMs) } : {}),
+      limit: q.data.limit,
+    });
+    return reply.code(200).send({
+      entries: rows.map((r) => {
+        let details: unknown = {};
+        try {
+          details = JSON.parse(r.detailsJson);
+        } catch {
+          // keep {}
+        }
+        return {
+          id: r.id,
+          createdAtMs: Number(r.createdAtMs),
+          adminId: r.adminId,
+          adminLogin: r.adminLogin,
+          action: r.action,
+          outcome: r.outcome,
+          targetOrgId: r.targetOrgId,
+          targetType: r.targetType,
+          targetId: r.targetId,
+          ip: r.ip,
+          userAgent: r.userAgent,
+          details,
+        };
+      }),
+    });
+  });
+}
