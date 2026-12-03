@@ -45,9 +45,23 @@ export class AdminApiError extends Error {
 export class AdminApiClient {
   private accessToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
+  private impersonating = false;
 
   setAccessToken(token: string | null) {
     this.accessToken = token;
+  }
+
+  /**
+   * A platform superadmin entered this organization with a short-lived token. That token is never
+   * refreshed: the refresh cookie in this browser, if any, belongs to somebody else's session.
+   */
+  startImpersonation(token: string) {
+    this.accessToken = token;
+    this.impersonating = true;
+  }
+
+  isImpersonating(): boolean {
+    return this.impersonating;
   }
 
   setOnUnauthorized(callback: () => void) {
@@ -74,6 +88,7 @@ export class AdminApiClient {
 
     if (res.status === 401 && retryOn401 && endpoint !== '/api/v1/admin/auth/login') {
       try {
+        if (this.impersonating) throw new Error('Impersonation tokens are not refreshed');
         const refreshed = await this.refresh();
         this.accessToken = refreshed.accessToken;
         headers.set('Authorization', `Bearer ${this.accessToken}`);
@@ -133,6 +148,12 @@ export class AdminApiClient {
   }
 
   async logout(): Promise<void> {
+    if (this.impersonating) {
+      // Nothing to revoke on the server, and the cookie session (if any) is not ours to end.
+      this.accessToken = null;
+      this.impersonating = false;
+      return;
+    }
     try {
       await fetch('/api/v1/admin/auth/logout', {
         method: 'POST',

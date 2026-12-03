@@ -34,6 +34,8 @@ import {
   CloudAuthStore,
   CloudBusinessStore,
   CloudCabinetStore,
+  CloudEventStore,
+  CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
   CloudEventWriter,
@@ -98,6 +100,11 @@ import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
+import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
+import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
+import { SecretBox } from './settings/secret-box.js';
+import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
 
 declare module 'fastify' {
@@ -129,6 +136,8 @@ export interface BuildServerOptions {
   /** Phase 0 unified account: tests inject a sender and tighter limits. */
   readonly loginCodeSender?: LoginCodeSender;
   readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How long resolved settings are cached; tests set 0 to see a change at once. */
+  readonly settingsCacheTtlMs?: number;
   /**
    * Platform superadmin panel: a pool connected as `mezon_platform` (tests inject one). Without it
    * the pool is created from PLATFORM_DATABASE_URL; without that the panel's API does not exist.
@@ -1083,11 +1092,43 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       clock,
     }),
   });
+  // Phase 0 settings mechanism: every undecided number is a key with a default, overridable
+  // per platform, region or organization, with author and effective date.
+  const settings = new SettingsService({
+    store: new CloudSettingsStore(conn.pool, () => idGen.nextId()),
+    registry: createSettingsRegistry(),
+    clock,
+    secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
+    cacheTtlMs: options.settingsCacheTtlMs,
+  });
+  // Measurement events (active shop, sign-ins, ...). Recording never fails a request.
+  const events = new EventRecorder({
+    store: new CloudEventStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+    onError: (err, name) => app.log.warn({ err, event: name }, 'measurement event was not written'),
+  });
+  // What a client asks before sign-in: app version check and module switches.
+  registerRuntimeRoutes(app, { settings, clock });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
     store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    onEvent: (e) => {
+      const at = { organizationId: e.organizationId };
+      if (e.name === 'merchant.profile_saved') {
+        void events.record(
+          PLATFORM_EVENTS.merchantProfileSaved,
+          { businessTypeKey: e.businessTypeKey, isNew: e.isNew },
+          at,
+        );
+      } else if (e.name === 'branch.profile_saved') {
+        void events.record(PLATFORM_EVENTS.branchProfileSaved, {}, at);
+      } else {
+        void events.record(PLATFORM_EVENTS.branchHoursSaved, {}, at);
+      }
+    },
   });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
@@ -1147,14 +1188,28 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
-    const identityPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
+    const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
     registerIdentityRoutes(app, {
-      policy: identityPolicy,
+      policy: httpPolicy,
       service: new IdentityService({
         store: new IdentityStore(conn.pool),
         tokens: new AccountTokenService(config.jwtSecret),
         sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        policy: identityPolicy,
+        // The numbers come from the settings mechanism; what a caller pinned down wins.
+        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+        onEvent: (e) => {
+          if (e.name === 'login_code.requested') {
+            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+          } else {
+            void events.record(
+              e.name === 'account.created'
+                ? PLATFORM_EVENTS.accountCreated
+                : PLATFORM_EVENTS.accountSignedIn,
+              { platform: e.platform },
+              { accountId: e.accountId, source: e.platform },
+            );
+          }
+        },
         idGen,
         clock,
       }),

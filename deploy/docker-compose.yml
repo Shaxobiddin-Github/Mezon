@@ -64,6 +64,12 @@ services:
       # Real client address: the API has no published port, its only peer is the Caddy container on
       # the private Docker network, and Caddy sends one checked address in X-Forwarded-For.
       TRUST_PROXY: ${TRUST_PROXY:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+      # Platform (phase 0), all optional: left empty, the feature stays off.
+      # Phone + code sign-in: off (default) or test (staging only).
+      IDENTITY_CODE_CHANNEL: ${IDENTITY_CODE_CHANNEL:-}
+      IDENTITY_TEST_CODES_ACK: ${IDENTITY_TEST_CODES_ACK:-}
+      # Encrypts provider credentials entered in the panel (at least 32 characters).
+      SETTINGS_SECRET_KEY: ${SETTINGS_SECRET_KEY:-}
       # Telegram (optional: leave TELEGRAM_BOT_TOKEN empty to keep the bot off)
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}

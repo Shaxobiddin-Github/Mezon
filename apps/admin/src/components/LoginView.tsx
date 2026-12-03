@@ -4,6 +4,13 @@ import { AdminApiError } from '../api-client.js';
 import { useAuthStore } from '../state/auth.js';
 import { GuzarMark } from './GuzarMark.js';
 import { LocaleSelect } from './LocaleSelect.js';
+import {
+  PLATFORM_PATH,
+  type PlatformAdmin,
+  PlatformApiError,
+  isCodeRequired,
+  platformApi,
+} from '../platform/api.js';
 
 function loginErrorMessage(err: unknown): string {
   if (err instanceof AdminApiError && err.status === 403) return t('admin.login.cashierForbidden');
@@ -11,12 +18,34 @@ function loginErrorMessage(err: unknown): string {
   return t('admin.login.failed');
 }
 
-export const LoginView: React.FC = () => {
+function codeErrorMessage(err: unknown): string {
+  if (err instanceof PlatformApiError && err.status === 429) return t('admin.login.locked');
+  if (err instanceof PlatformApiError && err.code === 'PLATFORM_IP_DENIED') {
+    return t('platform.login.ipDenied');
+  }
+  return t('platform.login.codeWrong');
+}
+
+/**
+ * The one sign-in page of the whole site. A cabinet user is in after login and password. Platform
+ * staff type the same two fields, are then asked for the code from their authenticator app, and
+ * land in the panel; `onPlatformLogin` is given when the panel itself shows this page.
+ */
+export const LoginView: React.FC<{
+  readonly onPlatformLogin?: (admin: PlatformAdmin) => void;
+}> = ({ onPlatformLogin }) => {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [needCode, setNeedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { login: doLogin } = useAuthStore();
+
+  const enterPanel = (admin: PlatformAdmin) => {
+    if (onPlatformLogin) onPlatformLogin(admin);
+    else window.location.assign(PLATFORM_PATH);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,9 +54,32 @@ export const LoginView: React.FC = () => {
     setError(null);
     setSubmitting(true);
     try {
-      await doLogin(login.trim(), password);
-    } catch (err: unknown) {
-      setError(loginErrorMessage(err));
+      if (needCode) {
+        try {
+          enterPanel(await platformApi.login(login.trim(), password, code));
+        } catch (err: unknown) {
+          setCode('');
+          setError(codeErrorMessage(err));
+        }
+        return;
+      }
+      try {
+        await doLogin(login.trim(), password);
+        // Signed in to the cabinet from the panel's address: the cabinet lives at the root.
+        if (onPlatformLogin) window.location.assign('/');
+      } catch (cabinetErr: unknown) {
+        // Not a cabinet account. The same login and password may belong to platform staff: the
+        // server then asks for the second step and still gives no session.
+        const wrongPassword = cabinetErr instanceof AdminApiError && cabinetErr.status === 401;
+        const staff = wrongPassword
+          ? await platformApi.login(login.trim(), password).then(
+              () => false,
+              (err: unknown) => isCodeRequired(err),
+            )
+          : false;
+        if (staff) setNeedCode(true);
+        else setError(loginErrorMessage(cabinetErr));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -106,6 +158,7 @@ export const LoginView: React.FC = () => {
                 type="text"
                 required
                 autoComplete="username"
+                readOnly={needCode}
                 value={login}
                 onChange={(e) => setLogin(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
@@ -124,11 +177,36 @@ export const LoginView: React.FC = () => {
                 type="password"
                 required
                 autoComplete="current-password"
+                readOnly={needCode}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               />
             </div>
+
+            {needCode && (
+              <div>
+                <label
+                  htmlFor="admin-code"
+                  className="mb-1.5 block text-sm font-medium text-slate-700"
+                >
+                  {t('platform.login.code')}
+                </label>
+                <input
+                  id="admin-code"
+                  required
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm tracking-[0.4em] shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+                <p className="mt-1.5 text-xs text-slate-500">{t('platform.login.codeHelp')}</p>
+              </div>
+            )}
 
             <button
               type="submit"

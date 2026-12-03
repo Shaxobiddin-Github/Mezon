@@ -3,6 +3,7 @@ import {
   type AccountMeResponseDto,
   type AccountSessionDto,
   type ClientPlatform,
+  type CodeChannel,
   type IdentityErrorCode,
   type MembershipDto,
   type PlatformLocale,
@@ -49,10 +50,21 @@ export interface IdentityServiceDeps {
   readonly store: IdentityStore;
   readonly tokens: AccountTokenService;
   readonly sender: LoginCodeSender;
-  readonly policy: IdentityPolicy;
+  /** Asked on every call: the numbers are settings and may change while the server runs. */
+  readonly policy: () => Promise<IdentityPolicy>;
   readonly idGen: { nextId(): UuidV7 };
   readonly clock: { nowMs(): UnixMs };
+  /** Told about things worth counting; must not throw. Optional: sign-in works without it. */
+  readonly onEvent?: (event: IdentityEvent) => void;
 }
+
+export type IdentityEvent =
+  | { readonly name: 'login_code.requested'; readonly channel: CodeChannel }
+  | {
+      readonly name: 'account.created' | 'account.signed_in';
+      readonly accountId: string;
+      readonly platform: ClientPlatform;
+    };
 
 function plus(nowMs: UnixMs, deltaMs: number): UnixMs {
   return unixMsFromBigInt(BigInt(nowMs) + BigInt(deltaMs));
@@ -71,7 +83,8 @@ export class IdentityService {
     readonly locale: PlatformLocale;
     readonly ip: string;
   }): Promise<RequestLoginCodeResponseDto> {
-    const { store, tokens, sender, policy, idGen, clock } = this.deps;
+    const { store, tokens, sender, idGen, clock } = this.deps;
+    const policy = await this.deps.policy();
     const nowMs = clock.nowMs();
 
     if (!policy.allowedPhonePrefixes.some((prefix) => input.phone.startsWith(prefix))) {
@@ -128,6 +141,7 @@ export class IdentityService {
       locale: input.locale,
       ttlSec: policy.codeTtlSec,
     });
+    this.deps.onEvent?.({ name: 'login_code.requested', channel: sender.channel });
 
     return {
       challengeId,
@@ -148,7 +162,8 @@ export class IdentityService {
     readonly ip: string;
     readonly userAgent: string;
   }): Promise<VerifyLoginCodeResponseDto> {
-    const { store, tokens, policy, idGen, clock } = this.deps;
+    const { store, tokens, idGen, clock } = this.deps;
+    const policy = await this.deps.policy();
     const nowMs = clock.nowMs();
 
     const challenge = await store.getLoginCode(input.challengeId);
@@ -227,6 +242,18 @@ export class IdentityService {
       nowMs,
     });
     await store.recordLogin(lookup.accountId, nowMs);
+    if (isNewAccount) {
+      this.deps.onEvent?.({
+        name: 'account.created',
+        accountId: lookup.accountId,
+        platform: input.platform,
+      });
+    }
+    this.deps.onEvent?.({
+      name: 'account.signed_in',
+      accountId: lookup.accountId,
+      platform: input.platform,
+    });
 
     return {
       tokens: await this.issueTokens(lookup.accountId, sessionId, refreshToken, nowMs),
@@ -269,7 +296,8 @@ export class IdentityService {
     readonly refreshToken: string;
     readonly ip: string;
   }): Promise<SessionTokensDto> {
-    const { store, tokens, policy, clock } = this.deps;
+    const { store, tokens, clock } = this.deps;
+    const policy = await this.deps.policy();
     const nowMs = clock.nowMs();
     const unauthorized = () => new IdentityError('UNAUTHORIZED', 401, 'Session is not valid');
 
@@ -404,7 +432,7 @@ export class IdentityService {
     const access = await this.deps.tokens.signAccessToken(
       { accountId, sessionId },
       Number(nowMs),
-      this.deps.policy.accessTokenTtlSec,
+      (await this.deps.policy()).accessTokenTtlSec,
     );
     return { accessToken: access.token, refreshToken, accessExpiresAtMs: access.expiresAtMs };
   }

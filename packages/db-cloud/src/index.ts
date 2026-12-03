@@ -207,6 +207,15 @@ export {
   type MerchantProfileStatus,
   type SaveBranchProfileParams,
 } from './business-store.js';
+export {
+  CloudSettingsStore,
+  type RegionParentRow,
+  type SecretRow,
+  type SettingRow,
+  type SettingScope,
+  type SettingScopeKind,
+} from './settings-store.js';
+export { CloudEventStore, type PlatformEventInput } from './event-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
