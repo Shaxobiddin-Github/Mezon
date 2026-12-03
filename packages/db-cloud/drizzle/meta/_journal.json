@@ -148,6 +148,13 @@
       "when": 1796330246124,
       "tag": "0020_delivery_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796332152776,
+      "tag": "0021_courier_dispatch",
+      "breakpoints": true
     }
   ]
 }

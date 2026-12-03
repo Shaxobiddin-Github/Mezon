@@ -42,3 +42,4 @@ export { businessTypes, merchantProfiles, branchProfiles } from './business-tabl
 export { platformSettings, platformSecrets } from './settings-tables.js';
 export { platformEvents } from './event-tables.js';
 export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
+export { courierPresence, deliveryDispatches, deliveryOffers } from './dispatch-tables.js';

@@ -223,6 +223,18 @@ export {
   type DeliveryTransitionRow,
 } from './delivery-store.js';
 export {
+  CloudDispatchStore,
+  type AcceptOfferResult,
+  type CourierCandidateRow,
+  type CourierStatus,
+  type CourierTransport,
+  type DispatchRow,
+  type DispatchState,
+  type DispatchStepDecision,
+  type OfferRow,
+  type OfferStatus,
+} from './dispatch-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,

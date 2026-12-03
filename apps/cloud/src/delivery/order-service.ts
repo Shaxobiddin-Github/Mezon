@@ -117,6 +117,8 @@ export class DeliveryOrderService {
       readonly store: CloudDeliveryStore;
       readonly settings: SettingsService;
       readonly clock: { nowMs(): UnixMs };
+      /** Told about every completed move, after it is committed (the courier search listens). */
+      readonly onMoved?: (order: DeliveryOrderRow) => Promise<void>;
     },
   ) {}
 
@@ -264,6 +266,7 @@ export class DeliveryOrderService {
       },
     });
     if (!result.ok) throw new DeliveryOrderError(result.code, result.order);
+    await this.o.onMoved?.(result.order);
     return result.order;
   }
 
