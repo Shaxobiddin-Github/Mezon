@@ -343,7 +343,12 @@ describe('@mezon/cloud - identity configuration', () => {
   });
 
   it('refuses on-screen codes in production without an explicit acknowledgement', () => {
-    const prod = { ...base, NODE_ENV: 'production', IDENTITY_CODE_CHANNEL: 'test' };
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://example.test',
+      IDENTITY_CODE_CHANNEL: 'test',
+    };
     expect(() => loadCloudConfig(prod)).toThrow(/IDENTITY_TEST_CODES_ACK/);
     expect(
       loadCloudConfig({ ...prod, IDENTITY_TEST_CODES_ACK: 'staging-only' }).identityCodeChannel,
