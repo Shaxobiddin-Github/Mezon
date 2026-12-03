@@ -407,25 +407,30 @@ export class PlatformStore {
   /**
    * Rotates the refresh secret of a live session. Returns the session when the old secret was the
    * current one; `null` otherwise. A wrong secret for a known session id is treated as theft: the
-   * session is revoked (committed) before `null` is returned.
+   * session is revoked (committed) before `null` is returned. The same happens to a session that
+   * was left idle longer than `idleLimitMs`.
    */
   async rotateSession(params: {
     readonly sessionId: UuidV7;
     readonly oldTokenHash: string;
     readonly newTokenHash: string;
     readonly nowMs: UnixMs;
+    /** A session not refreshed for this long is closed instead of rotated. */
+    readonly idleLimitMs: number;
   }): Promise<PlatformSessionRow | null> {
     return inTransaction(this.pool, async (client) => {
       const res = await client.query(
-        `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms
+        `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms, updated_at_ms
            FROM platform_sessions WHERE id = $1 FOR UPDATE`,
         [params.sessionId],
       );
-      const raw = res.rows[0] as Parameters<typeof PlatformStore.mapSession>[0] | undefined;
+      const raw = res.rows[0] as
+        (Parameters<typeof PlatformStore.mapSession>[0] & { updated_at_ms: string }) | undefined;
       if (!raw) return null;
       const session = PlatformStore.mapSession(raw);
       if (session.revokedAtMs !== null || session.expiresAtMs <= BigInt(params.nowMs)) return null;
-      if (session.tokenHash !== params.oldTokenHash) {
+      const idle = BigInt(params.nowMs) - BigInt(raw.updated_at_ms) > BigInt(params.idleLimitMs);
+      if (idle || session.tokenHash !== params.oldTokenHash) {
         await client.query(
           `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2 WHERE id = $1`,
           [session.id, String(params.nowMs)],

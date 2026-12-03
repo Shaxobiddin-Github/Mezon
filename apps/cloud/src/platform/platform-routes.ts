@@ -49,6 +49,11 @@ export interface PlatformRoutesOptions {
 }
 
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
+/**
+ * Idle limit: the access token lives 10 minutes, so a panel in use refreshes at least that often.
+ * No refresh for 30 minutes means nobody was working, and the session is closed.
+ */
+const SESSION_IDLE_MS = 30 * 60 * 1000;
 const LOCK_AFTER_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 /** Lifetime of the cabinet token a superadmin enters an organization with (not refreshable). */
@@ -399,6 +404,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
         oldTokenHash: sha256Hex(cookie.slice(dot + 1)),
         newTokenHash: sha256Hex(nextSecret),
         nowMs,
+        idleLimitMs: SESSION_IDLE_MS,
       });
       if (!session) return unauthorized();
       const admin = await store.getAdminById(session.adminId);
