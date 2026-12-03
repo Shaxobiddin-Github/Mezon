@@ -190,3 +190,48 @@ export async function withPgTenantContext<
     client.release();
   }
 }
+
+/** Transaction-local setting read by `mezon_current_account_id()`; the twin of the tenant key. */
+export const PG_ACCOUNT_SETTING_KEY = 'app.account_id';
+
+/**
+ * Runs `fn` in one transaction that may see exactly one account: its `accounts` row, sessions,
+ * second factor, phone history and memberships. Without this context `mezon_app` sees none of
+ * them. The setting is transaction-local, so a pooled connection never leaks it to the next user.
+ */
+export async function withPgAccountContext<
+  TResult,
+  TSchema extends Record<string, unknown> = Record<string, never>,
+>(
+  pool: pg.Pool,
+  accountId: UuidV7,
+  fn: (db: NodePgDatabase<TSchema>, client: pg.PoolClient) => Promise<TResult>,
+  schema?: TSchema,
+): Promise<TResult> {
+  const canonicalAccountId = parseUuidV7(accountId);
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+    await client.query(`SELECT set_config($1, $2, true)`, [
+      PG_ACCOUNT_SETTING_KEY,
+      canonicalAccountId,
+    ]);
+    const drizzleClient = wrapPgExecutorForDrizzle(client);
+    const txDb = schema
+      ? drizzle<TSchema, pg.PoolClient>(drizzleClient, { schema })
+      : drizzle<TSchema, pg.PoolClient>(drizzleClient);
+    const result = await fn(txDb, client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // ignore rollback failure
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}

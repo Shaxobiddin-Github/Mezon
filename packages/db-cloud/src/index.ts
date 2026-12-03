@@ -41,6 +41,8 @@ export {
   type CloudPgConnection,
   createCloudPgPool,
   withPgTenantContext,
+  PG_ACCOUNT_SETTING_KEY,
+  withPgAccountContext,
   assertNonSuperuserNonBypassRls,
 } from './connection.js';
 
@@ -101,7 +103,24 @@ export {
   orderPayments,
   organizationTaxProfiles,
   fiscalDocs,
+  platformAdmins,
+  platformSessions,
+  platformAuditLog,
+  accounts,
+  accountPhoneHistory,
+  accountLoginCodes,
+  accountSessions,
+  accountSecondFactors,
+  accountMemberships,
+  platformRegions,
 } from './schema/index.js';
+
+export {
+  type IdentityAccountLookup,
+  type IdentitySessionLookup,
+  findAccountByPhone,
+  findSessionByTokenHash,
+} from './identity-context.js';
 
 export { CloudAuthStore, type CloudLoginLookupResult } from './auth-store.js';
 
@@ -177,3 +196,21 @@ export {
   type ShopProductRow,
   type ShopSettings,
 } from './shop-store.js';
+export {
+  PG_PLATFORM_ROLE_NAME,
+  PlatformStore,
+  assertPlatformRole,
+  type PlatformAdminRow,
+  type PlatformAdminStatus,
+  type PlatformAuditEntry,
+  type PlatformAuditOutcome,
+  type PlatformAuditRow,
+  type PlatformDeviceRow,
+  type PlatformOrganizationListRow,
+  type PlatformOrganizationStatus,
+  type PlatformSessionRow,
+  type PlatformStoreRow,
+  type PlatformTotals,
+  type PlatformUserRow,
+} from './platform-store.js';
+export { syncPgRolePassword } from './role-sync.js';
