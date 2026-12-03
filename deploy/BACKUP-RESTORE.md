@@ -32,9 +32,11 @@ docker compose run --rm --entrypoint age-keygen backup
 
 Natijada ikki qator chiqadi: `# public key: age1...` (ochiq kalit) va `AGE-SECRET-KEY-1...` (yopiq kalit). Yopiq kalitni parol menejeriga va qog‘ozga yozib, serverdan tashqarida saqlang: usiz shifrlangan nusxani hech kim, shu jumladan siz ham ocholmaysiz. Ochiq kalitni `deploy/.env` ga yozing:
 
+```bash
+deploy/scripts/env-sync.sh --set MEZON_BACKUP_AGE_RECIPIENT=age1...
 ```
-MEZON_BACKUP_AGE_RECIPIENT=age1...
-```
+
+Skript yopiq kalitni (`AGE-SECRET-KEY-...`) qabul qilmaydi, qiymatni ekranga chiqarmaydi.
 
 Shundan keyin nusxalar `mezon_cloud_<sana>.dump.age` va `kassa_<nom>_<sana>.sqlite.age` ko‘rinishida saqlanadi. Kalit berilmasa, skript har safar `backups are NOT encrypted` deb ogohlantiradi.
 
