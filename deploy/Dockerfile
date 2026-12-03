@@ -30,7 +30,10 @@ COPY --from=builder /app /app
 
 EXPOSE 4000
 
-CMD ["pnpm", "--filter", "@mezon/cloud", "start"]
+# node directly, not `pnpm start`: corepack keeps only pnpm's launcher in the image, and on every
+# container start pnpm fetched its real binary from registry.npmjs.org (slow start, and no start at
+# all when the registry was unreachable). pnpm stays in the image for the manual CLI commands.
+CMD ["node", "apps/cloud/dist/index.js"]
 
 # HTTPS entry: the admin cabinet (static) and the API on ONE origin (the cabinet calls the API with
 # relative URLs and its refresh cookie is SameSite=Strict).
