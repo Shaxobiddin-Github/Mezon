@@ -23,6 +23,7 @@ import { buildCloudServer } from '../server.js';
 import { createSettingsRegistry } from '../settings/definitions.js';
 import { SettingsService } from '../settings/settings-service.js';
 import { DocumentBox, documentSlot, sniffContentType } from './document-box.js';
+import { driverReviewAllowed } from './driver-review-routes.js';
 import { DRIVER_SETTINGS, loadDriverRules } from './driver-settings.js';
 import { evaluateApplication, fullYearsBetween } from './rules.js';
 
@@ -54,6 +55,18 @@ describe('@mezon/cloud - driver registration: pure rules', () => {
     expect(sniffContentType(Buffer.from('%PDF-1.7\n', 'latin1'))).toBe('application/pdf');
     expect(sniffContentType(Buffer.from('<html><script>', 'latin1'))).toBeNull();
     expect(sniffContentType(Buffer.alloc(0))).toBeNull();
+  });
+
+  it('a viewer reads, support and superadmin decide', () => {
+    for (const role of ['viewer', 'support', 'superadmin', undefined, 'something_new']) {
+      expect(driverReviewAllowed(role, 'GET')).toBe(true);
+    }
+    expect(driverReviewAllowed('viewer', 'POST')).toBe(false);
+    expect(driverReviewAllowed('something_new', 'POST')).toBe(false);
+    expect(driverReviewAllowed('support', 'POST')).toBe(true);
+    expect(driverReviewAllowed('superadmin', 'POST')).toBe(true);
+    // Before the roles migration every admin is a superadmin.
+    expect(driverReviewAllowed(undefined, 'POST')).toBe(true);
   });
 
   it('counts full years', () => {
