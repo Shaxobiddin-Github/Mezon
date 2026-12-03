@@ -86,6 +86,19 @@ describePg('@mezon/cloud - CLI org:create (C4)', () => {
     }
   }, 30_000);
 
+  it('takes the password from ORG_CREATE_PASSWORD, so it need not be on the command line', async () => {
+    process.env.ORG_CREATE_PASSWORD = 'short';
+    try {
+      await expect(runCreateOrgCli(['--login', 'env_pw@guzar.uz'])).rejects.toThrow(/at least 10/);
+      process.env.ORG_CREATE_PASSWORD = 'PasswordFromEnv2026';
+      await runCreateOrgCli(['--store-code', 'envpw', '--login', 'env_pw@guzar.uz']);
+    } finally {
+      delete process.env.ORG_CREATE_PASSWORD;
+    }
+    const lookup = await new CloudAuthStore(adminConn.pool).lookupLogin('env_pw@guzar.uz');
+    expect(lookup?.userRole).toBe('owner');
+  }, 30_000);
+
   it('provisions organization, store, and owner via CLI and enables login without leaking password', async () => {
     const rawPassword = 'CliOwnerPassword2026!';
     const login = 'cli_owner@guzar.uz';

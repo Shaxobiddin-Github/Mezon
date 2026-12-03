@@ -1,4 +1,15 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
+
+function isIpOrCidr(entry: string): boolean {
+  const [address, prefix, ...rest] = entry.split('/');
+  if (rest.length > 0 || address === undefined) return false;
+  const family = isIP(address);
+  if (family === 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (family === 4 ? 32 : 128);
+}
 
 export const CloudConfigSchema = z.object({
   host: z.string().default('0.0.0.0'),
@@ -10,6 +21,25 @@ export const CloudConfigSchema = z.object({
     .default('*')
     .transform((val) => val.split(',').map((s) => s.trim())),
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
+  /**
+   * Which peers may tell the API the client's address in X-Forwarded-For (env TRUST_PROXY: comma
+   * separated addresses or CIDR ranges, e.g. the private network of the Caddy container). Empty =
+   * nobody is trusted and `req.ip` is the socket peer. Behind a reverse proxy without it every
+   * request has the proxy's address and the per-address rate limits become one limit shared by the
+   * whole platform.
+   */
+  trustProxy: z
+    .string()
+    .default('')
+    .transform((val) =>
+      val
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s !== ''),
+    )
+    .refine((list) => list.every(isIpOrCidr), {
+      message: 'TRUST_PROXY: comma separated IP addresses or CIDR ranges',
+    }),
   appDbPassword: z.string().optional(),
   /**
    * T2.8 Telegram bot. Disabled unless both the token and the webhook secret are set (env only,
@@ -61,6 +91,7 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     jwtSecret: env.JWT_SECRET,
     corsOrigins: env.CORS_ORIGINS,
     nodeEnv: env.NODE_ENV,
+    trustProxy: env.TRUST_PROXY,
     appDbPassword: env.MEZON_APP_DB_PASSWORD,
     telegramBotToken: env.TELEGRAM_BOT_TOKEN || undefined,
     telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET || undefined,
@@ -86,6 +117,13 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
   ) {
     throw new Error(
       'Invalid Cloud configuration: TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET must be set together',
+    );
+  }
+  // CORS answers with credentials allowed: '*' would let any website call the API as its visitor.
+  // Fine on a developer's machine, never in production (the unset default is '*').
+  if (result.data.nodeEnv === 'production' && result.data.corsOrigins.includes('*')) {
+    throw new Error(
+      'Invalid Cloud configuration: CORS_ORIGINS must list the allowed origins in production (not *)',
     );
   }
   const kassaParts = [

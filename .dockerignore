@@ -9,3 +9,5 @@
 .claude
 deploy/.env
 **/*.log
+deploy/backups
+deploy/backup-config

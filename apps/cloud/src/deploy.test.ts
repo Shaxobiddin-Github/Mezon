@@ -16,6 +16,22 @@ describe('Deploy & Security Debt Verification (T2.1 debt)', () => {
     expect(config.databaseUrl).toBe('postgres://mezon_app:secret@localhost:5432/mezon_cloud');
   });
 
+  it('refuses the CORS wildcard in production (credentials are allowed)', () => {
+    const base = {
+      DATABASE_URL: 'postgres://mezon_app:secret@localhost:5432/mezon_cloud',
+      JWT_SECRET: 'super-secure-jwt-secret-key-at-least-32-chars-long-12345',
+    };
+    expect(() => loadCloudConfig({ ...base, NODE_ENV: 'production' })).toThrow(/CORS_ORIGINS/);
+    expect(() =>
+      loadCloudConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'https://a.uz, *' }),
+    ).toThrow(/CORS_ORIGINS/);
+    expect(
+      loadCloudConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'https://guzar.example.uz' })
+        .corsOrigins,
+    ).toEqual(['https://guzar.example.uz']);
+    expect(loadCloudConfig({ ...base, NODE_ENV: 'development' }).corsOrigins).toEqual(['*']);
+  });
+
   it('ensures docker-compose.yml does not pass DATABASE_ADMIN_URL to cloud service and isolates migrate', () => {
     const composePath = path.resolve(import.meta.dirname, '../../../deploy/docker-compose.yml');
     const content = fs.readFileSync(composePath, 'utf8');
@@ -40,6 +56,6 @@ describe('Deploy & Security Debt Verification (T2.1 debt)', () => {
     expect(migrateBlockMatch).not.toBeNull();
     const migrateBlock = migrateBlockMatch![0];
     expect(migrateBlock).toContain('DATABASE_ADMIN_URL');
-    expect(migrateBlock).toContain('db:migrate');
+    expect(migrateBlock).toContain('cli/migrate.js');
   });
 });

@@ -48,7 +48,12 @@ function parseCookie(cookieHeader?: string): Record<string, string> {
     if (eqIdx !== -1) {
       const key = trimmed.slice(0, eqIdx).trim();
       const val = trimmed.slice(eqIdx + 1).trim();
-      result[key] = decodeURIComponent(val);
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        // A cookie with a broken %-escape (any site on the domain can set one) is skipped; it used
+        // to throw and every cabinet request with it was answered 500.
+      }
     }
   }
   return result;
@@ -144,18 +149,6 @@ export async function registerAdminRoutes(
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
       }
 
-      if (lookup.userStatus !== 'active') {
-        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
-      }
-
-      // Cashiers cannot use the Admin portal
-      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
-        return reply.code(403).send({
-          error: 'Forbidden',
-          message: 'Cashier accounts cannot access the admin cabinet',
-        });
-      }
-
       if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
         return reply.code(429).send({
           error: 'Too Many Requests',
@@ -185,6 +178,20 @@ export async function registerAdminRoutes(
         }
 
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
+      }
+
+      // Only after the password is proven: before it, these answers told anybody whether a login
+      // exists, whether it is suspended and what its role is (audit 2026-12, finding 3).
+      if (lookup.userStatus !== 'active') {
+        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
+      }
+
+      // Cashiers cannot use the Admin portal
+      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
+        return reply.code(403).send({
+          error: 'Forbidden',
+          message: 'Cashier accounts cannot access the admin cabinet',
+        });
       }
 
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {

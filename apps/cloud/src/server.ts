@@ -164,6 +164,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   );
 
   const app = Fastify({
+    // Real client address behind Caddy: only the listed peers may set X-Forwarded-For. Without it
+    // every request has the proxy's address and the rate limits below are shared by everybody.
+    trustProxy: config.trustProxy.length > 0 ? config.trustProxy : false,
     logger: {
       level: config.nodeEnv === 'test' ? 'silent' : 'info',
       redact: {
@@ -223,12 +226,14 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Health checks
   app.get('/health/live', () => ({ status: 'ok' }));
 
-  app.get('/health/ready', async (_req, reply) => {
+  app.get('/health/ready', async (req, reply) => {
     try {
       await conn.pool.query('SELECT 1');
       return { status: 'ok', database: 'connected' };
     } catch (err) {
-      void reply.code(503).send({ status: 'unhealthy', error: (err as Error).message });
+      // The database error can name the host and the role: it goes to the log, not to the caller.
+      req.log.error({ err }, 'health/ready: database check failed');
+      void reply.code(503).send({ status: 'unhealthy' });
     }
   });
 
@@ -268,19 +273,6 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
       }
 
-      if (lookup.userStatus !== 'active') {
-        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
-      }
-
-      // Cloud accounts are owners and managers only (T2.1 C3): a cashier row never gets a cloud
-      // token (ishchi2 review K3).
-      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
-        return reply.code(403).send({
-          error: 'Forbidden',
-          message: 'Only owners and managers have cloud accounts',
-        });
-      }
-
       // Check progressive lockout
       if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
         return reply.code(429).send({
@@ -311,6 +303,21 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         }
 
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
+      }
+
+      // Only after the password is proven: before it, these answers told anybody whether a login
+      // exists, whether it is suspended and what its role is (audit 2026-12, finding 3).
+      if (lookup.userStatus !== 'active') {
+        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
+      }
+
+      // Cloud accounts are owners and managers only (T2.1 C3): a cashier row never gets a cloud
+      // token (ishchi2 review K3).
+      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
+        return reply.code(403).send({
+          error: 'Forbidden',
+          message: 'Only owners and managers have cloud accounts',
+        });
       }
 
       // Successful login -> reset failure counter
