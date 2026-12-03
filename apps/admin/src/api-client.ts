@@ -144,6 +144,15 @@ export class AdminApiClient {
     }
   }
 
+  /** Changes the signed-in user's own password; every other session of the user ends. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request<unknown>('/api/v1/admin/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mezon-Admin': '1' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
   async getDashboard(params?: {
     storeId?: string;
     tz?: string;

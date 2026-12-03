@@ -120,6 +120,13 @@
       "when": 1796305346084,
       "tag": "0016_identity_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796323712543,
+      "tag": "0017_cabinet_password_change",
+      "breakpoints": true
     }
   ]
 }

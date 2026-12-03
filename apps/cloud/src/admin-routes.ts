@@ -22,6 +22,7 @@ import {
 } from '@mezon/domain';
 import * as argon2 from '@node-rs/argon2';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { CloudConfig } from './config.js';
 import type { CloudJwtPayload, CloudJwtService } from './jwt.js';
 
@@ -38,6 +39,14 @@ export interface AdminRoutesOptions {
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_COOKIE_NAME = 'mezon_admin_refresh';
+
+/** Same lower bound as `org:create`; the upper bound keeps Argon2 from hashing megabytes. */
+const ChangePasswordRequestSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(200),
+    newPassword: z.string().min(10).max(200),
+  })
+  .strict();
 
 function parseCookie(cookieHeader?: string): Record<string, string> {
   if (!cookieHeader) return {};
@@ -365,6 +374,67 @@ export async function registerAdminRoutes(
 
   // RBAC & Tenant Context Hook for /api/v1/admin/* (except /auth/*)
   const requireAdminAuth = createRequireAdminAuth(jwtService);
+
+  // 3b. POST /api/v1/admin/auth/password: the signed-in owner or manager changes their own
+  // password. The current password is asked again (a stolen access token alone is not enough),
+  // every other session of the user ends, and this browser gets a fresh refresh cookie. Lives
+  // under /auth so the cookie path covers it.
+  app.post(
+    '/api/v1/admin/auth/password',
+    {
+      preHandler: [requireAdminAuth],
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      if (rejectAdminCsrf(req, reply)) return reply;
+      const user = req.user!;
+      const parsed = ChangePasswordRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Validation Error', details: parsed.error.flatten() });
+      }
+      const { currentPassword, newPassword } = parsed.data;
+      const organizationId = parseUuidV7(user.org);
+      const userId = parseUuidV7(user.sub);
+
+      const currentHash = await authStore.getPasswordHash({ organizationId, userId });
+      if (currentHash === null || !(await argon2.verify(currentHash, currentPassword))) {
+        req.log.warn(
+          { event: 'cabinet.password_change_refused', userId: user.sub },
+          'Wrong current password',
+        );
+        return reply.code(403).send({
+          error: 'Forbidden',
+          code: 'WRONG_CURRENT_PASSWORD',
+          message: 'Current password is wrong',
+        });
+      }
+      if (newPassword === currentPassword) {
+        return reply.code(400).send({
+          error: 'Validation Error',
+          code: 'PASSWORD_UNCHANGED',
+          message: 'The new password must differ from the current one',
+        });
+      }
+
+      const nowMs = clock.nowMs();
+      const rawSecret = randomBytes(32).toString('base64url');
+      const changed = await authStore.changePassword({
+        organizationId,
+        userId,
+        newPasswordHash: await argon2.hash(newPassword),
+        newTokenId: idGen.nextId(),
+        newTokenHash: createHash('sha256').update(rawSecret).digest('hex'),
+        newTokenExpiresAtMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(THIRTY_DAYS_MS)),
+        nowMs,
+      });
+      if (!changed) {
+        return reply.code(404).send({ error: 'Not Found', message: 'Login not found' });
+      }
+      setRefreshCookie(reply, `${organizationId}.${rawSecret}`);
+      req.log.info({ event: 'cabinet.password_changed', userId: user.sub }, 'Password changed');
+      return reply.code(200).send({ status: 'ok' });
+    },
+  );
 
   // 4. GET /api/v1/admin/dashboard
   app.get('/api/v1/admin/dashboard', { preHandler: [requireAdminAuth] }, async (req, reply) => {
