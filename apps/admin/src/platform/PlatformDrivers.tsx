@@ -457,6 +457,7 @@ const DRIVER_ERRORS: ReadonlySet<string> = new Set([
   'DOCUMENT_UNREADABLE',
   'REASON_TEXT_REQUIRED',
   'UNKNOWN_REASON',
+  'ROLE_FORBIDDEN',
 ]);
 
 function describeDriverError(err: unknown): string {

@@ -1260,6 +1260,7 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'platform.drivers.error.DOCUMENT_UNREADABLE':
     'Файл не открылся: ключ шифрования на сервере не подходит.',
   'platform.drivers.error.REASON_TEXT_REQUIRED': 'Для причины «Другое» нужен комментарий.',
+  'platform.drivers.error.ROLE_FORBIDDEN': 'Вашей роли недостаточно для этого действия.',
   'platform.drivers.error.UNKNOWN_REASON': 'Такой причины нет в списке. Обновите страницу.',
   'platform.action.driver.application_view': 'Открыта заявка водителя',
   'platform.action.driver.document_view': 'Открыт файл документа водителя',

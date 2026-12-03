@@ -1264,6 +1264,7 @@ export const UZ_LATN_MESSAGES = {
   'platform.drivers.error.DOCUMENT_UNREADABLE':
     'Faylni ochib boʻlmadi: serverdagi shifrlash kaliti mos emas.',
   'platform.drivers.error.REASON_TEXT_REQUIRED': '"Boshqa" sababi tanlansa, izoh yozish shart.',
+  'platform.drivers.error.ROLE_FORBIDDEN': 'Bu amal uchun rolingiz yetarli emas.',
   'platform.drivers.error.UNKNOWN_REASON': 'Bunday sabab roʻyxatda yoʻq. Sahifani yangilang.',
   'platform.action.driver.application_view': 'Haydovchi arizasi ochildi',
   'platform.action.driver.document_view': 'Haydovchi hujjati fayli ochildi',
