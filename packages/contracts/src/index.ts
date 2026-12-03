@@ -982,3 +982,8 @@ export {
   AdminShopOrdersResponseSchema,
   SetShopOrderStatusRequestSchema,
 } from './shop.js';
+
+// Phase 0 platform foundation (unified account, business core). Additive.
+export * from './platform-common.js';
+export * from './identity.js';
+export * from './business.js';

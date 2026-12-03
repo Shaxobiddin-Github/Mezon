@@ -45,9 +45,15 @@ import {
   type CloudPgConnection,
   type VerifiedDeviceContext,
   assertNonSuperuserNonBypassRls,
+  PlatformStore,
+  assertPlatformRole,
+  createCloudPgPool,
 } from '@mezon/db-cloud';
 import { createRequireAdminAuth, registerAdminRoutes } from './admin-routes.js';
-import { isTelegramEnabled } from './config.js';
+import { isPlatformEnabled, isTelegramEnabled } from './config.js';
+import { OrgStatusGate } from './org-status-gate.js';
+import { PlatformJwtService } from './platform/platform-jwt.js';
+import { registerPlatformRoutes } from './platform/platform-routes.js';
 import { TelegramBotService } from './telegram/bot-service.js';
 import { TelegramScheduler } from './telegram/scheduler.js';
 import { registerTelegramRoutes } from './telegram-routes.js';
@@ -112,7 +118,14 @@ export interface BuildServerOptions {
   readonly clock?: { nowMs(): UnixMs };
   /** C27: fetch used to reach the cloud kassa's control channel (tests inject a fake). */
   readonly cloudKassaFetch?: typeof fetch;
+  /**
+   * Platform superadmin panel: a pool connected as `mezon_platform` (tests inject one). Without it
+   * the pool is created from PLATFORM_DATABASE_URL; without that the panel's API does not exist.
+   */
+  readonly platformConn?: CloudPgConnection<Record<string, unknown>>;
 }
+
+class OrgBlockedError extends Error {}
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -158,10 +171,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
-  const licenceService = new CloudLicenceService(
-    licenceStore,
-    options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS,
-  );
+  const trustedLicenceKeys = options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS;
+  const licenceService = new CloudLicenceService(licenceStore, trustedLicenceKeys);
+  const orgGate = new OrgStatusGate(tenantStore);
 
   const app = Fastify({
     // Real client address behind Caddy: only the listed peers may set X-Forwarded-For. Without it
@@ -215,6 +227,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     }
   });
 
+  // A blocked organization's cabinet tokens stop working at once (not only when they expire).
+  // A superadmin who entered the organization (`imp`) keeps access, to be able to fix things.
+  app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
+    const user = req.user;
+    if (user && user.imp === undefined && !(await orgGate.isActive(user.org))) {
+      return reply.code(403).send({
+        error: 'Forbidden',
+        code: 'ORG_BLOCKED',
+        message: 'Organization is blocked',
+      });
+    }
+  });
+
   function requireAuth(req: FastifyRequest, reply: FastifyReply): CloudJwtPayload {
     if (!req.user) {
       void reply.code(401).send({ error: 'Unauthorized', message: 'Authentication required' });
@@ -226,12 +251,14 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Health checks
   app.get('/health/live', () => ({ status: 'ok' }));
 
-  app.get('/health/ready', async (_req, reply) => {
+  app.get('/health/ready', async (req, reply) => {
     try {
       await conn.pool.query('SELECT 1');
       return { status: 'ok', database: 'connected' };
     } catch (err) {
-      void reply.code(503).send({ status: 'unhealthy', error: (err as Error).message });
+      // The database error can name the host and the role: it goes to the log, not to the caller.
+      req.log.error({ err }, 'health/ready: database check failed');
+      void reply.code(503).send({ status: 'unhealthy' });
     }
   });
 
@@ -271,19 +298,6 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
       }
 
-      if (lookup.userStatus !== 'active') {
-        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
-      }
-
-      // Cloud accounts are owners and managers only (T2.1 C3): a cashier row never gets a cloud
-      // token (ishchi2 review K3).
-      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
-        return reply.code(403).send({
-          error: 'Forbidden',
-          message: 'Only owners and managers have cloud accounts',
-        });
-      }
-
       // Check progressive lockout
       if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
         return reply.code(429).send({
@@ -314,6 +328,21 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         }
 
         return reply.code(401).send({ error: 'Unauthorized', message: 'Invalid credentials' });
+      }
+
+      // Only after the password is proven: before it, these answers told anybody whether a login
+      // exists, whether it is suspended and what its role is (audit 2026-12, finding 3).
+      if (lookup.userStatus !== 'active') {
+        return reply.code(403).send({ error: 'Forbidden', message: 'User account is suspended' });
+      }
+
+      // Cloud accounts are owners and managers only (T2.1 C3): a cashier row never gets a cloud
+      // token (ishchi2 review K3).
+      if (lookup.userRole !== 'owner' && lookup.userRole !== 'manager') {
+        return reply.code(403).send({
+          error: 'Forbidden',
+          message: 'Only owners and managers have cloud accounts',
+        });
       }
 
       // Successful login -> reset failure counter
@@ -589,8 +618,20 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         void reply.code(401).send({ error: 'Unauthorized', message: 'Invalid device token' });
         throw new Error('DEVICE_AUTH_REQUIRED');
       }
+      if (!(await orgGate.isActive(verified.organizationId))) {
+        throw new OrgBlockedError();
+      }
       return { device: verified, token };
     } catch (err) {
+      if (err instanceof OrgBlockedError) {
+        // The till keeps selling offline; only the exchange with the cloud stops until unblocked.
+        void reply.code(403).send({
+          error: 'Forbidden',
+          code: 'ORG_BLOCKED',
+          message: 'Organization is blocked',
+        });
+        throw new Error('ORG_BLOCKED');
+      }
       if (err instanceof DomainError) {
         if (err.code === 'DEVICE_TOKEN_REUSE') {
           void reply.code(401).send({
@@ -1043,6 +1084,42 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
+  // Platform superadmin panel: its own database role and pool, its own token secret and audience.
+  if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
+    const platformConn =
+      options.platformConn ??
+      createCloudPgPool({ connectionString: config.platformDatabaseUrl, max: 5 });
+    if (options.platformConn === undefined) {
+      app.addHook('onClose', async () => {
+        await platformConn.close();
+      });
+    }
+    let platformReady = false;
+    try {
+      await assertPlatformRole(platformConn.pool);
+      platformReady = true;
+    } catch (err) {
+      // A misconfigured panel must never stop the tills from syncing: the API starts without it.
+      app.log.error({ err }, 'Platform panel is OFF: its database connection failed the check');
+    }
+    if (platformReady) {
+      const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
+      registerPlatformRoutes(app, {
+        config,
+        platformSecret: config.platformJwtSecret,
+        platformJwt: new PlatformJwtService(config.platformJwtSecret),
+        store: new PlatformStore(platformConn.pool, idGen),
+        tenantStore: new CloudTenantStore(platformConn.pool),
+        licenceStore: platformLicenceStore,
+        licenceService: new CloudLicenceService(platformLicenceStore, trustedLicenceKeys),
+        trustedLicenceKeys,
+        cabinetJwt: jwtService,
+        idGen,
+        clock,
+        onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+      });
+    }
+  }
   // V2 / F5: online shop window (public) and its cabinet side.
   registerShopRoutes(app, {
     store: new CloudShopStore(conn.pool, () => idGen.nextId()),
@@ -1123,6 +1200,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
       if (err instanceof DomainError && err.code === 'SYNC_CONFLICT_ALREADY_RESOLVED') {
         return reply.code(409).send({ error: 'Conflict', code: err.code, message: err.message });
+      }
+      if (err instanceof DomainError && err.code === 'AUTH_FORBIDDEN') {
+        return reply.code(403).send({ error: 'Forbidden', code: err.code, message: err.message });
       }
       throw err;
     }
