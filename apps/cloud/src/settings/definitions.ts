@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
+import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
@@ -144,6 +145,8 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
+      ...all(MESSAGING_SETTINGS),
+      ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS);
 }
