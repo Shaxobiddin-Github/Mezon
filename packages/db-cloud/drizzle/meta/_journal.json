@@ -113,6 +113,13 @@
       "when": 1796284869985,
       "tag": "0016_identity_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796287478764,
+      "tag": "0017_business_core",
+      "breakpoints": true
     }
   ]
 }
