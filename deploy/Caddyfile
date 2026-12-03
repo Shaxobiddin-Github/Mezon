@@ -20,6 +20,10 @@
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		# Second line of defence against script injection: the cabinet and the shop page load code
+		# only from this origin. Photos are data: URLs; styles may be inline (no script can).
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), payment=(), usb=(), geolocation=(self)"
 		-Server
 	}
 

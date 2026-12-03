@@ -25,6 +25,10 @@ on:
       - 'pnpm-lock.yaml'
       - '.dockerignore'
 
+# Least privilege: the jobs only read the repository (a job that needs more says so itself).
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -36,7 +40,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build cloud runtime image
         run: docker build -f deploy/Dockerfile --target runner -t guzar-cloud:ci .
@@ -75,7 +79,7 @@ jobs:
           docker compose down -v
           exit 1
 
-      - name: Backup, restore on a fresh server, and the API still starts
+      - name: Encrypted backup (PostgreSQL and a kassa), restore on a fresh server, and the API still starts
         working-directory: deploy
         env:
           MEZON_POSTGRES_ADMIN_PASSWORD: ci-admin-password-1234567890
@@ -86,11 +90,24 @@ jobs:
         run: |
           set -eu
           fail() { docker compose logs postgres migrate cloud || true; docker compose down -v; exit 1; }
-          # Migrated database -> dump with the compose backup service (deploy/BACKUP-RESTORE.md).
+          # Migrated database and a cloud kassa (SQLite) -> encrypted copies with the compose backup
+          # service (deploy/BACKUP-RESTORE.md).
           docker compose up -d --wait postgres || fail
           docker compose run --rm migrate || fail
-          docker compose run --rm backup || fail
-          dump=$(basename "$(ls backups/*.dump | head -n1)")
+          mkdir -p backup-config ci-kassa
+          docker compose run --rm --entrypoint age-keygen backup > backup-config/age-key.txt || fail
+          MEZON_BACKUP_AGE_RECIPIENT=$(grep -o 'age1[a-z0-9]*' backup-config/age-key.txt | head -n1)
+          export MEZON_BACKUP_AGE_RECIPIENT
+          docker compose run --rm -v "$PWD/ci-kassa:/kassa-data/kassa-ci" --entrypoint sqlite3 backup \
+            /kassa-data/kassa-ci/hub.db "create table t(x); insert into t values (42);" || fail
+          docker compose run --rm -v "$PWD/ci-kassa:/kassa-data/kassa-ci" backup || fail
+          # Only the owner may read the directory, and nothing in it is left unencrypted.
+          [ "$(sudo stat -c %a backups)" = "700" ] || fail
+          sudo ls backups
+          [ -z "$(sudo find backups -type f ! -name '*.age' ! -name '*.meta.json')" ] || fail
+          docker compose run --rm --entrypoint /bin/sh backup -c \
+            'age -d -i /backup-config/age-key.txt -o /tmp/k.db /backups/kassa_kassa-ci_*.sqlite.age && [ "$(sqlite3 /tmp/k.db "select x from t")" = 42 ]' || fail
+          dump=$(sudo ls backups | grep '^mezon_cloud_.*\.dump\.age$' | head -n1)
           tables_before=$(docker compose exec -T postgres psql -U mezon_admin -d mezon_cloud -tAc "select count(*) from pg_tables where schemaname='public'")
           policies_before=$(docker compose exec -T postgres psql -U mezon_admin -d mezon_cloud -tAc "select count(*) from pg_policies")
           # A new server: empty volume, roles from init-db, then restore.
