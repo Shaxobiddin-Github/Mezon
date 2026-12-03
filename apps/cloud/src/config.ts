@@ -79,6 +79,14 @@ export const CloudConfigSchema = z.object({
     .regex(/^[A-Za-z0-9_-]{32,256}$/, 'CLOUD_KASSA_TOKEN: 32-256 chars [A-Za-z0-9_-]')
     .optional(),
   cloudKassaOrgId: z.string().uuid('CLOUD_KASSA_ORG_ID must be a uuid').optional(),
+  /**
+   * Phase 0 unified account (phone + one-time code). `off` (default): the `/api/v1/account`
+   * endpoints do not exist. `test`: no message is sent and the API answers with the code itself,
+   * for staging and for the time before an SMS provider is chosen.
+   */
+  identityCodeChannel: z.enum(['off', 'test']).default('off'),
+  /** Must be exactly `staging-only` to allow the `test` channel when NODE_ENV=production. */
+  identityTestCodesAck: z.string().optional(),
 });
 
 export type CloudConfig = z.infer<typeof CloudConfigSchema>;
@@ -102,6 +110,8 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     cloudKassaUrl: env.CLOUD_KASSA_URL || undefined,
     cloudKassaToken: env.CLOUD_KASSA_TOKEN || undefined,
     cloudKassaOrgId: env.CLOUD_KASSA_ORG_ID?.toLowerCase() || undefined,
+    identityCodeChannel: env.IDENTITY_CODE_CHANNEL || undefined,
+    identityTestCodesAck: env.IDENTITY_TEST_CODES_ACK || undefined,
   });
 
   if (!result.success) {
@@ -127,6 +137,15 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
   if (kassaParts !== 0 && kassaParts !== 3) {
     throw new Error(
       'Invalid Cloud configuration: CLOUD_KASSA_URL, CLOUD_KASSA_TOKEN and CLOUD_KASSA_ORG_ID must be set together',
+    );
+  }
+  if (
+    result.data.identityCodeChannel === 'test' &&
+    result.data.nodeEnv === 'production' &&
+    result.data.identityTestCodesAck !== 'staging-only'
+  ) {
+    throw new Error(
+      'Invalid Cloud configuration: IDENTITY_CODE_CHANNEL=test shows sign-in codes to anyone; in production it needs IDENTITY_TEST_CODES_ACK=staging-only',
     );
   }
   return result.data;

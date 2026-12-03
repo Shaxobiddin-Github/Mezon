@@ -119,6 +119,21 @@ export {
   findSessionByTokenHash,
 } from './identity-context.js';
 
+export {
+  IdentityStore,
+  type IdentityCodePurpose,
+  type IdentityCodeChannel,
+  type IdentityPlatform,
+  type IdentityLocale,
+  type IdentityAccountStatus,
+  type IdentityMembershipKind,
+  type IdentityMembershipStatus,
+  type IdentityLoginCodeRow,
+  type IdentityAccountRow,
+  type IdentityMembershipRow,
+  type IdentitySessionRow,
+} from './identity-store.js';
+
 export { CloudAuthStore, type CloudLoginLookupResult } from './auth-store.js';
 
 export {
