@@ -34,7 +34,8 @@ services:
       target: runner
     container_name: mezon-cloud-migrate
     restart: 'no'
-    command: ['pnpm', '--filter', '@mezon/cloud', 'db:migrate']
+    # db:migrate, started with node directly (see the note at CMD in deploy/Dockerfile).
+    command: ['node', 'apps/cloud/dist/cli/migrate.js']
     environment:
       DATABASE_ADMIN_URL: postgres://${POSTGRES_USER:-mezon_admin}:${MEZON_POSTGRES_ADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB:-mezon_cloud}
       # After the migrations this step makes both roles' passwords equal to .env, on every deploy.
@@ -60,6 +61,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://${CLOUD_DOMAIN}}
       NODE_ENV: production
+      # Real client address: the API has no published port, its only peer is the Caddy container on
+      # the private Docker network, and Caddy sends one checked address in X-Forwarded-For.
+      TRUST_PROXY: ${TRUST_PROXY:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
       # Telegram (optional: leave TELEGRAM_BOT_TOKEN empty to keep the bot off)
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
@@ -93,6 +97,8 @@ services:
     environment:
       CLOUD_DOMAIN: ${CLOUD_DOMAIN:?CLOUD_DOMAIN is required}
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      # Proxies in front of Caddy that may pass the client's address (see deploy/Caddyfile).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-private_ranges}
     ports:
       - '80:80'
       - '443:443'

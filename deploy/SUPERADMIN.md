@@ -40,7 +40,7 @@ Buyruqlar `deploy/` papkasida bajariladi.
 3. Birinchi superadminni yarating:
 
    ```bash
-   docker compose exec cloud pnpm --filter @mezon/cloud superadmin create --login suxrob --name "Suxrob"
+   docker compose exec cloud node apps/cloud/dist/cli/superadmin.js create --login suxrob --name "Suxrob"
    ```
 
    Buyruq parolni, autentifikator sirini va `otpauth://` havolasini **bir marta** ko'rsatadi. Ikkalasini darhol parol menejeriga saqlang, sirni autentifikator ilovasiga qo'shing.
@@ -54,10 +54,10 @@ Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is O
 ## Superadminlarni boshqarish
 
 ```bash
-docker compose exec cloud pnpm --filter @mezon/cloud superadmin list
-docker compose exec cloud pnpm --filter @mezon/cloud superadmin reset   --login suxrob   # yangi parol va yangi kod siri
-docker compose exec cloud pnpm --filter @mezon/cloud superadmin disable --login suxrob   # barcha sessiyalari yopiladi
-docker compose exec cloud pnpm --filter @mezon/cloud superadmin enable  --login suxrob
+docker compose exec cloud node apps/cloud/dist/cli/superadmin.js list
+docker compose exec cloud node apps/cloud/dist/cli/superadmin.js reset   --login suxrob   # yangi parol va yangi kod siri
+docker compose exec cloud node apps/cloud/dist/cli/superadmin.js disable --login suxrob   # barcha sessiyalari yopiladi
+docker compose exec cloud node apps/cloud/dist/cli/superadmin.js enable  --login suxrob
 ```
 
 Telefon yo'qolsa yoki parol unutilsa: `superadmin reset`. Xodim ketganda: `superadmin disable`.
