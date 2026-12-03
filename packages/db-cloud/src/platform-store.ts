@@ -1,0 +1,884 @@
+import { type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
+import type pg from 'pg';
+
+/** PostgreSQL role of the platform (superadmin) pool. Never the tenant runtime role. */
+export const PG_PLATFORM_ROLE_NAME = 'mezon_platform';
+
+export type PlatformAdminStatus = 'active' | 'disabled';
+export type PlatformOrganizationStatus = 'active' | 'blocked';
+export type PlatformAuditOutcome = 'ok' | 'denied' | 'error';
+
+export interface PlatformAdminRow {
+  readonly id: UuidV7;
+  readonly login: string;
+  readonly displayName: string;
+  readonly passwordHash: string;
+  readonly totpSecretEnc: string;
+  readonly totpLastStep: bigint;
+  readonly status: PlatformAdminStatus;
+  readonly failedLoginAttempts: number;
+  readonly lockedUntilMs: bigint | null;
+  readonly lastLoginAtMs: bigint | null;
+}
+
+export interface PlatformSessionRow {
+  readonly id: UuidV7;
+  readonly adminId: UuidV7;
+  readonly tokenHash: string;
+  readonly expiresAtMs: bigint;
+  readonly revokedAtMs: bigint | null;
+}
+
+export interface PlatformAuditEntry {
+  readonly adminId: UuidV7 | null;
+  readonly adminLogin: string;
+  readonly action: string;
+  readonly outcome: PlatformAuditOutcome;
+  readonly targetOrgId?: string | null;
+  readonly targetType?: string | null;
+  readonly targetId?: string | null;
+  readonly ip: string;
+  readonly userAgent: string;
+  /** Non-secret details only: never a password, a token or a one-time code. */
+  readonly details?: Readonly<Record<string, string | number | boolean | null>>;
+  readonly nowMs: UnixMs;
+}
+
+export interface PlatformAuditRow {
+  readonly id: string;
+  readonly createdAtMs: bigint;
+  readonly adminId: string | null;
+  readonly adminLogin: string;
+  readonly action: string;
+  readonly outcome: PlatformAuditOutcome;
+  readonly targetOrgId: string | null;
+  readonly targetType: string | null;
+  readonly targetId: string | null;
+  readonly ip: string;
+  readonly userAgent: string;
+  readonly detailsJson: string;
+}
+
+export interface PlatformOrganizationListRow {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+  readonly createdAtMs: bigint;
+  readonly stores: number;
+  readonly users: number;
+  readonly activeDevices: number;
+  readonly lastDeviceSeenAtMs: bigint | null;
+  /** Index columns of the newest non-revoked licence. Informational: not signature-verified. */
+  readonly licencePlan: string | null;
+  readonly licenceValidUntilMs: bigint | null;
+}
+
+export interface PlatformUserRow {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly username: string;
+  readonly login: string | null;
+  readonly role: string;
+  readonly status: string;
+  readonly lockedUntilMs: bigint | null;
+  readonly createdAtMs: bigint;
+}
+
+export interface PlatformStoreRow {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly isActive: boolean;
+  readonly createdAtMs: bigint;
+}
+
+export interface PlatformDeviceRow {
+  readonly id: string;
+  readonly storeId: string;
+  readonly deviceId: string;
+  readonly name: string;
+  readonly platform: string;
+  readonly appVersion: string;
+  readonly status: string;
+  readonly lastSeenAtMs: bigint;
+}
+
+export interface PlatformTotals {
+  readonly organizations: number;
+  readonly blockedOrganizations: number;
+  readonly stores: number;
+  readonly users: number;
+  readonly activeDevices: number;
+}
+
+const big = (v: string | number | bigint): bigint => BigInt(v);
+const bigOrNull = (v: string | number | bigint | null): bigint | null =>
+  v === null ? null : BigInt(v);
+
+/** `%` and `_` typed by the operator are searched literally. */
+function likePattern(search: string): string {
+  return `%${search.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+async function inTransaction<T>(pool: pg.Pool, fn: (client: pg.PoolClient) => Promise<T>) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // ignore rollback failure
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Startup self-check of the platform pool: it must be exactly `mezon_platform`, never a superuser
+ * or BYPASSRLS role, and never the tenant runtime role.
+ */
+export async function assertPlatformRole(pool: pg.Pool): Promise<void> {
+  const res = await pool.query<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean }>(
+    'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+  );
+  const row = res.rows[0];
+  if (!row || row.rolname !== PG_PLATFORM_ROLE_NAME || row.rolsuper || row.rolbypassrls) {
+    throw new Error(
+      `Platform database check failed: PLATFORM_DATABASE_URL must connect as "${PG_PLATFORM_ROLE_NAME}" (no superuser, no bypassrls), got "${row?.rolname ?? 'unknown'}"`,
+    );
+  }
+}
+
+/**
+ * Persistence of the platform (superadmin) panel. Runs on its OWN pool as `mezon_platform`: that
+ * role sees every organization (explicit `*_platform_admin` policies on a fixed list of tables) and
+ * owns the `platform_*` tables, which the tenant runtime role cannot touch.
+ */
+export class PlatformStore {
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly idGen: { nextId(): UuidV7 },
+  ) {}
+
+  // ---------------------------------------------------------------- admins and sessions
+
+  private static readonly ADMIN_COLUMNS = `id, login, display_name, password_hash, totp_secret_enc,
+    totp_last_step, status, failed_login_attempts, locked_until_ms, last_login_at_ms`;
+
+  private static mapAdmin(r: {
+    id: string;
+    login: string;
+    display_name: string;
+    password_hash: string;
+    totp_secret_enc: string;
+    totp_last_step: string | bigint;
+    status: string;
+    failed_login_attempts: number;
+    locked_until_ms: string | bigint | null;
+    last_login_at_ms: string | bigint | null;
+  }): PlatformAdminRow {
+    return {
+      id: parseUuidV7(r.id),
+      login: r.login,
+      displayName: r.display_name,
+      passwordHash: r.password_hash,
+      totpSecretEnc: r.totp_secret_enc,
+      totpLastStep: big(r.totp_last_step),
+      status: r.status === 'active' ? 'active' : 'disabled',
+      failedLoginAttempts: Number(r.failed_login_attempts),
+      lockedUntilMs: bigOrNull(r.locked_until_ms),
+      lastLoginAtMs: bigOrNull(r.last_login_at_ms),
+    };
+  }
+
+  async findAdminByLogin(login: string): Promise<PlatformAdminRow | null> {
+    const res = await this.pool.query(
+      `SELECT ${PlatformStore.ADMIN_COLUMNS} FROM platform_admins WHERE login = $1 LIMIT 1`,
+      [login.trim().toLowerCase()],
+    );
+    const row = res.rows[0] as Parameters<typeof PlatformStore.mapAdmin>[0] | undefined;
+    return row ? PlatformStore.mapAdmin(row) : null;
+  }
+
+  async getAdminById(id: UuidV7): Promise<PlatformAdminRow | null> {
+    const res = await this.pool.query(
+      `SELECT ${PlatformStore.ADMIN_COLUMNS} FROM platform_admins WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    const row = res.rows[0] as Parameters<typeof PlatformStore.mapAdmin>[0] | undefined;
+    return row ? PlatformStore.mapAdmin(row) : null;
+  }
+
+  async listAdmins(): Promise<
+    Array<Pick<PlatformAdminRow, 'id' | 'login' | 'displayName' | 'status' | 'lastLoginAtMs'>>
+  > {
+    const res = await this.pool.query(
+      `SELECT ${PlatformStore.ADMIN_COLUMNS} FROM platform_admins ORDER BY login`,
+    );
+    return (res.rows as Array<Parameters<typeof PlatformStore.mapAdmin>[0]>).map((r) => {
+      const a = PlatformStore.mapAdmin(r);
+      return {
+        id: a.id,
+        login: a.login,
+        displayName: a.displayName,
+        status: a.status,
+        lastLoginAtMs: a.lastLoginAtMs,
+      };
+    });
+  }
+
+  /** Creates a superadmin, or replaces the credentials of an existing one (ops CLI only). */
+  async upsertAdmin(params: {
+    readonly login: string;
+    readonly displayName: string;
+    readonly passwordHash: string;
+    readonly totpSecretEnc: string;
+    readonly nowMs: UnixMs;
+  }): Promise<{ readonly id: UuidV7; readonly created: boolean }> {
+    const login = params.login.trim().toLowerCase();
+    return inTransaction(this.pool, async (client) => {
+      const existing = await client.query<{ id: string }>(
+        'SELECT id FROM platform_admins WHERE login = $1 FOR UPDATE',
+        [login],
+      );
+      const found = existing.rows[0];
+      if (found) {
+        await client.query(
+          `UPDATE platform_admins
+              SET display_name = $2, password_hash = $3, totp_secret_enc = $4, totp_last_step = 0,
+                  status = 'active', failed_login_attempts = 0, locked_until_ms = NULL,
+                  updated_at_ms = $5
+            WHERE id = $1`,
+          [
+            found.id,
+            params.displayName,
+            params.passwordHash,
+            params.totpSecretEnc,
+            String(params.nowMs),
+          ],
+        );
+        // New credentials end every open session of that admin.
+        await client.query(
+          `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2
+            WHERE admin_id = $1 AND revoked_at_ms IS NULL`,
+          [found.id, String(params.nowMs)],
+        );
+        return { id: parseUuidV7(found.id), created: false };
+      }
+      const id = this.idGen.nextId();
+      await client.query(
+        `INSERT INTO platform_admins (id, created_at_ms, updated_at_ms, login, display_name,
+           password_hash, totp_secret_enc)
+         VALUES ($1, $2, $2, $3, $4, $5, $6)`,
+        [
+          id,
+          String(params.nowMs),
+          login,
+          params.displayName,
+          params.passwordHash,
+          params.totpSecretEnc,
+        ],
+      );
+      return { id, created: true };
+    });
+  }
+
+  /** Disables (or re-enables) a superadmin; disabling ends every open session. */
+  async setAdminStatus(
+    login: string,
+    status: PlatformAdminStatus,
+    nowMs: UnixMs,
+  ): Promise<boolean> {
+    return inTransaction(this.pool, async (client) => {
+      const res = await client.query<{ id: string }>(
+        `UPDATE platform_admins SET status = $2, updated_at_ms = $3 WHERE login = $1 RETURNING id`,
+        [login.trim().toLowerCase(), status, String(nowMs)],
+      );
+      const row = res.rows[0];
+      if (!row) return false;
+      if (status === 'disabled') {
+        await client.query(
+          `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2
+            WHERE admin_id = $1 AND revoked_at_ms IS NULL`,
+          [row.id, String(nowMs)],
+        );
+      }
+      return true;
+    });
+  }
+
+  async recordAdminLoginFailure(params: {
+    readonly adminId: UuidV7;
+    readonly attempts: number;
+    readonly lockedUntilMs: UnixMs | null;
+    readonly nowMs: UnixMs;
+  }): Promise<void> {
+    await this.pool.query(
+      `UPDATE platform_admins
+          SET failed_login_attempts = $2, locked_until_ms = $3, updated_at_ms = $4
+        WHERE id = $1`,
+      [
+        params.adminId,
+        params.attempts,
+        params.lockedUntilMs === null ? null : String(params.lockedUntilMs),
+        String(params.nowMs),
+      ],
+    );
+  }
+
+  /**
+   * Accepts a TOTP time step exactly once: the row is updated only when the step is newer than the
+   * last accepted one, so a captured code cannot be replayed (even by a parallel request).
+   */
+  async acceptTotpStepAndRecordLogin(
+    adminId: UuidV7,
+    step: bigint,
+    nowMs: UnixMs,
+  ): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE platform_admins
+          SET totp_last_step = $2, failed_login_attempts = 0, locked_until_ms = NULL,
+              last_login_at_ms = $3, updated_at_ms = $3
+        WHERE id = $1 AND totp_last_step < $2`,
+      [adminId, String(step), String(nowMs)],
+    );
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  async createSession(params: {
+    readonly adminId: UuidV7;
+    readonly tokenHash: string;
+    readonly expiresAtMs: UnixMs;
+    readonly ip: string;
+    readonly userAgent: string;
+    readonly nowMs: UnixMs;
+  }): Promise<UuidV7> {
+    const id = this.idGen.nextId();
+    await this.pool.query(
+      `INSERT INTO platform_sessions (id, created_at_ms, updated_at_ms, admin_id, token_hash,
+         expires_at_ms, ip, user_agent)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7)`,
+      [
+        id,
+        String(params.nowMs),
+        params.adminId,
+        params.tokenHash,
+        String(params.expiresAtMs),
+        params.ip,
+        params.userAgent,
+      ],
+    );
+    return id;
+  }
+
+  private static mapSession(r: {
+    id: string;
+    admin_id: string;
+    token_hash: string;
+    expires_at_ms: string | bigint;
+    revoked_at_ms: string | bigint | null;
+  }): PlatformSessionRow {
+    return {
+      id: parseUuidV7(r.id),
+      adminId: parseUuidV7(r.admin_id),
+      tokenHash: r.token_hash,
+      expiresAtMs: big(r.expires_at_ms),
+      revokedAtMs: bigOrNull(r.revoked_at_ms),
+    };
+  }
+
+  async getSession(id: UuidV7): Promise<PlatformSessionRow | null> {
+    const res = await this.pool.query(
+      `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms
+         FROM platform_sessions WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    const row = res.rows[0] as Parameters<typeof PlatformStore.mapSession>[0] | undefined;
+    return row ? PlatformStore.mapSession(row) : null;
+  }
+
+  /**
+   * Rotates the refresh secret of a live session. Returns the session when the old secret was the
+   * current one; `null` otherwise. A wrong secret for a known session id is treated as theft: the
+   * session is revoked (committed) before `null` is returned.
+   */
+  async rotateSession(params: {
+    readonly sessionId: UuidV7;
+    readonly oldTokenHash: string;
+    readonly newTokenHash: string;
+    readonly nowMs: UnixMs;
+  }): Promise<PlatformSessionRow | null> {
+    return inTransaction(this.pool, async (client) => {
+      const res = await client.query(
+        `SELECT id, admin_id, token_hash, expires_at_ms, revoked_at_ms
+           FROM platform_sessions WHERE id = $1 FOR UPDATE`,
+        [params.sessionId],
+      );
+      const raw = res.rows[0] as Parameters<typeof PlatformStore.mapSession>[0] | undefined;
+      if (!raw) return null;
+      const session = PlatformStore.mapSession(raw);
+      if (session.revokedAtMs !== null || session.expiresAtMs <= BigInt(params.nowMs)) return null;
+      if (session.tokenHash !== params.oldTokenHash) {
+        await client.query(
+          `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2 WHERE id = $1`,
+          [session.id, String(params.nowMs)],
+        );
+        return null;
+      }
+      await client.query(
+        `UPDATE platform_sessions SET token_hash = $2, updated_at_ms = $3 WHERE id = $1`,
+        [session.id, params.newTokenHash, String(params.nowMs)],
+      );
+      return { ...session, tokenHash: params.newTokenHash };
+    });
+  }
+
+  async revokeSession(id: UuidV7, nowMs: UnixMs): Promise<void> {
+    await this.pool.query(
+      `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2
+        WHERE id = $1 AND revoked_at_ms IS NULL`,
+      [id, String(nowMs)],
+    );
+  }
+
+  // ---------------------------------------------------------------- audit journal
+
+  async appendAudit(entry: PlatformAuditEntry): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO platform_audit_log (id, created_at_ms, updated_at_ms, admin_id, admin_login,
+         action, outcome, target_org_id, target_type, target_id, ip, user_agent, details_json)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        this.idGen.nextId(),
+        String(entry.nowMs),
+        entry.adminId,
+        entry.adminLogin.slice(0, 200),
+        entry.action,
+        entry.outcome,
+        entry.targetOrgId ?? null,
+        entry.targetType ?? null,
+        entry.targetId ?? null,
+        entry.ip.slice(0, 100),
+        entry.userAgent.slice(0, 300),
+        JSON.stringify(entry.details ?? {}),
+      ],
+    );
+  }
+
+  /** Newest first. `beforeMs` pages backwards; at most 200 rows per call. */
+  async listAudit(params: {
+    readonly organizationId?: string;
+    readonly action?: string;
+    readonly beforeMs?: bigint;
+    readonly limit: number;
+  }): Promise<PlatformAuditRow[]> {
+    const limit = Math.min(Math.max(params.limit, 1), 200);
+    const res = await this.pool.query<{
+      id: string;
+      created_at_ms: string | bigint;
+      admin_id: string | null;
+      admin_login: string;
+      action: string;
+      outcome: PlatformAuditOutcome;
+      target_org_id: string | null;
+      target_type: string | null;
+      target_id: string | null;
+      ip: string;
+      user_agent: string;
+      details_json: string;
+    }>(
+      `SELECT id, created_at_ms, admin_id, admin_login, action, outcome, target_org_id, target_type,
+              target_id, ip, user_agent, details_json
+         FROM platform_audit_log
+        WHERE ($1::text IS NULL OR target_org_id = $1)
+          AND ($2::text IS NULL OR action = $2)
+          AND ($3::bigint IS NULL OR created_at_ms < $3)
+        ORDER BY created_at_ms DESC, id DESC
+        LIMIT $4`,
+      [
+        params.organizationId ?? null,
+        params.action ?? null,
+        params.beforeMs === undefined ? null : String(params.beforeMs),
+        limit,
+      ],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      createdAtMs: big(r.created_at_ms),
+      adminId: r.admin_id,
+      adminLogin: r.admin_login,
+      action: r.action,
+      outcome: r.outcome,
+      targetOrgId: r.target_org_id,
+      targetType: r.target_type,
+      targetId: r.target_id,
+      ip: r.ip,
+      userAgent: r.user_agent,
+      detailsJson: r.details_json,
+    }));
+  }
+
+  // ---------------------------------------------------------------- organizations
+
+  async getTotals(): Promise<PlatformTotals> {
+    const res = await this.pool.query<{
+      organizations: string;
+      blocked: string;
+      stores: string;
+      users: string;
+      devices: string;
+    }>(
+      `SELECT
+         (SELECT count(*) FROM cloud_organizations) AS organizations,
+         (SELECT count(*) FROM cloud_organizations WHERE status <> 'active') AS blocked,
+         (SELECT count(*) FROM cloud_stores WHERE is_active = true) AS stores,
+         (SELECT count(*) FROM cloud_users) AS users,
+         (SELECT count(*) FROM cloud_devices WHERE status = 'active') AS devices`,
+    );
+    const r = res.rows[0];
+    return {
+      organizations: Number(r?.organizations ?? 0),
+      blockedOrganizations: Number(r?.blocked ?? 0),
+      stores: Number(r?.stores ?? 0),
+      users: Number(r?.users ?? 0),
+      activeDevices: Number(r?.devices ?? 0),
+    };
+  }
+
+  async listOrganizations(params: {
+    readonly search?: string;
+    readonly limit: number;
+    readonly offset: number;
+  }): Promise<PlatformOrganizationListRow[]> {
+    const limit = Math.min(Math.max(params.limit, 1), 200);
+    const search = params.search?.trim() ?? '';
+    const res = await this.pool.query<{
+      id: string;
+      name: string;
+      status: string;
+      created_at_ms: string | bigint;
+      stores: string;
+      users: string;
+      active_devices: string;
+      last_seen: string | bigint | null;
+      licence_plan: string | null;
+      licence_until: string | bigint | null;
+    }>(
+      `SELECT o.id, o.name, o.status, o.created_at_ms,
+              (SELECT count(*) FROM cloud_stores s
+                WHERE s.organization_id = o.id AND s.is_active = true) AS stores,
+              (SELECT count(*) FROM cloud_users u WHERE u.organization_id = o.id) AS users,
+              (SELECT count(*) FROM cloud_devices d
+                WHERE d.organization_id = o.id AND d.status = 'active') AS active_devices,
+              (SELECT max(d.last_seen_at_ms) FROM cloud_devices d
+                WHERE d.organization_id = o.id) AS last_seen,
+              l.plan AS licence_plan, l.valid_until_ms AS licence_until
+         FROM cloud_organizations o
+         LEFT JOIN LATERAL (
+           SELECT plan, valid_until_ms FROM cloud_licences cl
+            WHERE cl.organization_id = o.id AND cl.revoked_at_ms IS NULL
+            ORDER BY cl.valid_until_ms DESC LIMIT 1
+         ) l ON true
+        WHERE ($1 = '' OR lower(o.name) LIKE $2 ESCAPE '\\' OR o.id::text = $1)
+        ORDER BY o.created_at_ms DESC, o.id
+        LIMIT $3 OFFSET $4`,
+      [search.toLowerCase(), likePattern(search), limit, Math.max(params.offset, 0)],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      status: r.status,
+      createdAtMs: big(r.created_at_ms),
+      stores: Number(r.stores),
+      users: Number(r.users),
+      activeDevices: Number(r.active_devices),
+      lastDeviceSeenAtMs: bigOrNull(r.last_seen),
+      licencePlan: r.licence_plan,
+      licenceValidUntilMs: bigOrNull(r.licence_until),
+    }));
+  }
+
+  async getOrganization(
+    organizationId: UuidV7,
+  ): Promise<{ id: string; name: string; status: string; createdAtMs: bigint } | null> {
+    const res = await this.pool.query<{
+      id: string;
+      name: string;
+      status: string;
+      created_at_ms: string | bigint;
+    }>('SELECT id, name, status, created_at_ms FROM cloud_organizations WHERE id = $1 LIMIT 1', [
+      organizationId,
+    ]);
+    const r = res.rows[0];
+    return r
+      ? { id: r.id, name: r.name, status: r.status, createdAtMs: big(r.created_at_ms) }
+      : null;
+  }
+
+  /**
+   * Blocks or unblocks an organization. Blocking also revokes every cabinet refresh token of the
+   * organization, so open cabinets stop within one access-token lifetime; sign-in is already
+   * refused for a non-active organization (`auth_lookup_login`), and the API refuses its devices.
+   * Returns the previous status, or `null` when the organization does not exist.
+   */
+  async setOrganizationStatus(
+    organizationId: UuidV7,
+    status: PlatformOrganizationStatus,
+    nowMs: UnixMs,
+  ): Promise<string | null> {
+    return inTransaction(this.pool, async (client) => {
+      const cur = await client.query<{ status: string }>(
+        'SELECT status FROM cloud_organizations WHERE id = $1 FOR UPDATE',
+        [organizationId],
+      );
+      const row = cur.rows[0];
+      if (!row) return null;
+      await client.query(
+        'UPDATE cloud_organizations SET status = $2, updated_at_ms = $3 WHERE id = $1',
+        [organizationId, status, String(nowMs)],
+      );
+      if (status === 'blocked') {
+        await client.query(
+          `UPDATE cloud_refresh_tokens SET revoked_at_ms = $2, updated_at_ms = $2
+            WHERE organization_id = $1 AND revoked_at_ms IS NULL`,
+          [organizationId, String(nowMs)],
+        );
+      }
+      return row.status;
+    });
+  }
+
+  async listStores(organizationId: UuidV7): Promise<PlatformStoreRow[]> {
+    const res = await this.pool.query<{
+      id: string;
+      name: string;
+      code: string;
+      is_active: boolean;
+      created_at_ms: string | bigint;
+    }>(
+      `SELECT id, name, code, is_active, created_at_ms FROM cloud_stores
+        WHERE organization_id = $1 ORDER BY created_at_ms, id`,
+      [organizationId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      isActive: r.is_active,
+      createdAtMs: big(r.created_at_ms),
+    }));
+  }
+
+  async listDevices(organizationId: UuidV7): Promise<PlatformDeviceRow[]> {
+    const res = await this.pool.query<{
+      id: string;
+      store_id: string;
+      device_id: string;
+      name: string;
+      platform: string;
+      app_version: string;
+      status: string;
+      last_seen_at_ms: string | bigint;
+    }>(
+      `SELECT id, store_id, device_id, name, platform, app_version, status, last_seen_at_ms
+         FROM cloud_devices WHERE organization_id = $1 ORDER BY last_seen_at_ms DESC, id LIMIT 500`,
+      [organizationId],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      storeId: r.store_id,
+      deviceId: r.device_id,
+      name: r.name,
+      platform: r.platform,
+      appVersion: r.app_version,
+      status: r.status,
+      lastSeenAtMs: big(r.last_seen_at_ms),
+    }));
+  }
+
+  /**
+   * Blocks or unblocks one device (`active` <-> `blocked`). A revoked device stays revoked: it has
+   * to be paired again. Returns the previous status, or `null` when nothing matched.
+   */
+  async setDeviceStatus(
+    organizationId: UuidV7,
+    deviceRowId: UuidV7,
+    status: 'active' | 'blocked',
+    nowMs: UnixMs,
+  ): Promise<string | null> {
+    return inTransaction(this.pool, async (client) => {
+      const cur = await client.query<{ status: string }>(
+        'SELECT status FROM cloud_devices WHERE organization_id = $1 AND id = $2 FOR UPDATE',
+        [organizationId, deviceRowId],
+      );
+      const row = cur.rows[0];
+      if (!row || row.status === 'revoked') return null;
+      await client.query(
+        'UPDATE cloud_devices SET status = $3, updated_at_ms = $4 WHERE organization_id = $1 AND id = $2',
+        [organizationId, deviceRowId, status, String(nowMs)],
+      );
+      return row.status;
+    });
+  }
+
+  // ---------------------------------------------------------------- cabinet users
+
+  /** Cabinet users of one organization, or (without `organizationId`) across all of them. */
+  async listUsers(params: {
+    readonly organizationId?: UuidV7;
+    readonly search?: string;
+    readonly limit: number;
+    readonly offset: number;
+  }): Promise<PlatformUserRow[]> {
+    const limit = Math.min(Math.max(params.limit, 1), 200);
+    const search = params.search?.trim() ?? '';
+    const res = await this.pool.query<{
+      id: string;
+      organization_id: string;
+      organization_name: string;
+      username: string;
+      login: string | null;
+      role: string;
+      status: string;
+      locked_until_ms: string | bigint | null;
+      created_at_ms: string | bigint;
+    }>(
+      `SELECT u.id, u.organization_id, o.name AS organization_name, u.username, i.login, u.role,
+              u.status, u.locked_until_ms, u.created_at_ms
+         FROM cloud_users u
+         JOIN cloud_organizations o ON o.id = u.organization_id
+         LEFT JOIN cloud_login_identities i
+           ON i.user_id = u.id::text AND i.org_id = u.organization_id::text
+        WHERE ($1::uuid IS NULL OR u.organization_id = $1)
+          AND ($2 = '' OR lower(u.username) LIKE $3 ESCAPE '\\' OR i.login LIKE $3 ESCAPE '\\')
+        ORDER BY o.name, u.username, u.id
+        LIMIT $4 OFFSET $5`,
+      [
+        params.organizationId ?? null,
+        search.toLowerCase(),
+        likePattern(search),
+        limit,
+        Math.max(params.offset, 0),
+      ],
+    );
+    return res.rows.map((r) => ({
+      id: r.id,
+      organizationId: r.organization_id,
+      organizationName: r.organization_name,
+      username: r.username,
+      login: r.login,
+      role: r.role,
+      status: r.status,
+      lockedUntilMs: bigOrNull(r.locked_until_ms),
+      createdAtMs: big(r.created_at_ms),
+    }));
+  }
+
+  async getUser(
+    organizationId: UuidV7,
+    userId: UuidV7,
+  ): Promise<{ id: string; username: string; role: string; status: string } | null> {
+    const res = await this.pool.query<{
+      id: string;
+      username: string;
+      role: string;
+      status: string;
+    }>(
+      'SELECT id, username, role, status FROM cloud_users WHERE organization_id = $1 AND id = $2',
+      [organizationId, userId],
+    );
+    return res.rows[0] ?? null;
+  }
+
+  /** The oldest active owner: the identity a superadmin enters the organization as. */
+  async getActiveOwner(organizationId: UuidV7): Promise<{ id: UuidV7; username: string } | null> {
+    const res = await this.pool.query<{ id: string; username: string }>(
+      `SELECT id, username FROM cloud_users
+        WHERE organization_id = $1 AND role = 'owner' AND status = 'active'
+        ORDER BY created_at_ms, id LIMIT 1`,
+      [organizationId],
+    );
+    const r = res.rows[0];
+    return r ? { id: parseUuidV7(r.id), username: r.username } : null;
+  }
+
+  /**
+   * Blocks or unblocks a cabinet user. Blocking revokes the user's refresh tokens; unblocking also
+   * clears a lockout. Returns the previous status, or `null` when the user does not exist.
+   */
+  async setUserStatus(
+    organizationId: UuidV7,
+    userId: UuidV7,
+    status: 'active' | 'blocked',
+    nowMs: UnixMs,
+  ): Promise<string | null> {
+    return inTransaction(this.pool, async (client) => {
+      const cur = await client.query<{ status: string }>(
+        'SELECT status FROM cloud_users WHERE organization_id = $1 AND id = $2 FOR UPDATE',
+        [organizationId, userId],
+      );
+      const row = cur.rows[0];
+      if (!row) return null;
+      await client.query(
+        `UPDATE cloud_users
+            SET status = $3, failed_login_attempts = 0, locked_until_ms = NULL, updated_at_ms = $4
+          WHERE organization_id = $1 AND id = $2`,
+        [organizationId, userId, status, String(nowMs)],
+      );
+      if (status === 'blocked') {
+        await client.query(
+          `UPDATE cloud_refresh_tokens SET revoked_at_ms = $3, updated_at_ms = $3
+            WHERE organization_id = $1 AND user_id = $2 AND revoked_at_ms IS NULL`,
+          [organizationId, userId, String(nowMs)],
+        );
+      }
+      return row.status;
+    });
+  }
+
+  /**
+   * Replaces a cabinet user's password hash, clears the lockout and revokes every refresh token of
+   * that user (all browsers are signed out). Returns false when the user has no login identity.
+   */
+  async resetUserPassword(
+    organizationId: UuidV7,
+    userId: UuidV7,
+    passwordHash: string,
+    nowMs: UnixMs,
+  ): Promise<boolean> {
+    return inTransaction(this.pool, async (client) => {
+      const res = await client.query(
+        `UPDATE cloud_login_identities SET password_hash = $3, updated_at_ms = $4
+          WHERE org_id = $1 AND user_id = $2`,
+        [organizationId, userId, passwordHash, String(nowMs)],
+      );
+      if ((res.rowCount ?? 0) === 0) return false;
+      await client.query(
+        `UPDATE cloud_users SET failed_login_attempts = 0, locked_until_ms = NULL, updated_at_ms = $3
+          WHERE organization_id = $1 AND id = $2`,
+        [organizationId, userId, String(nowMs)],
+      );
+      await client.query(
+        `UPDATE cloud_refresh_tokens SET revoked_at_ms = $3, updated_at_ms = $3
+          WHERE organization_id = $1 AND user_id = $2 AND revoked_at_ms IS NULL`,
+        [organizationId, userId, String(nowMs)],
+      );
+      return true;
+    });
+  }
+
+  /** True when a cabinet login is already taken (logins are global across organizations). */
+  async isLoginTaken(login: string): Promise<boolean> {
+    const res = await this.pool.query('SELECT 1 FROM cloud_login_identities WHERE login = $1', [
+      login,
+    ]);
+    return (res.rowCount ?? 0) > 0;
+  }
+}
