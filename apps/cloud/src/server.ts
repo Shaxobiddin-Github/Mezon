@@ -34,6 +34,7 @@ import {
   CloudAuthStore,
   CloudBusinessStore,
   CloudCabinetStore,
+  CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
   CloudEventWriter,
@@ -92,6 +93,9 @@ import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
+import { SecretBox } from './settings/secret-box.js';
+import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
 
 declare module 'fastify' {
@@ -123,6 +127,8 @@ export interface BuildServerOptions {
   /** Phase 0 unified account: tests inject a sender and tighter limits. */
   readonly loginCodeSender?: LoginCodeSender;
   readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How long resolved settings are cached; tests set 0 to see a change at once. */
+  readonly settingsCacheTtlMs?: number;
 }
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
@@ -1068,16 +1074,26 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
   });
+  // Phase 0 settings mechanism: every undecided number is a key with a default, overridable
+  // per platform, region or organization, with author and effective date.
+  const settings = new SettingsService({
+    store: new CloudSettingsStore(conn.pool, () => idGen.nextId()),
+    registry: createSettingsRegistry(),
+    clock,
+    secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
+    cacheTtlMs: options.settingsCacheTtlMs,
+  });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
-    const identityPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
+    const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
     registerIdentityRoutes(app, {
-      policy: identityPolicy,
+      policy: httpPolicy,
       service: new IdentityService({
         store: new IdentityStore(conn.pool),
         tokens: new AccountTokenService(config.jwtSecret),
         sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        policy: identityPolicy,
+        // The numbers come from the settings mechanism; what a caller pinned down wins.
+        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
         idGen,
         clock,
       }),

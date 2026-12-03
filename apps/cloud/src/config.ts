@@ -87,6 +87,14 @@ export const CloudConfigSchema = z.object({
   identityCodeChannel: z.enum(['off', 'test']).default('off'),
   /** Must be exactly `staging-only` to allow the `test` channel when NODE_ENV=production. */
   identityTestCodesAck: z.string().optional(),
+  /**
+   * Key material for provider credentials entered in the platform panel (stored encrypted in
+   * the database). Without it everything works except storing and reading such credentials.
+   */
+  settingsSecretKey: z
+    .string()
+    .min(32, 'SETTINGS_SECRET_KEY must be at least 32 characters')
+    .optional(),
 });
 
 export type CloudConfig = z.infer<typeof CloudConfigSchema>;
@@ -112,6 +120,7 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     cloudKassaOrgId: env.CLOUD_KASSA_ORG_ID?.toLowerCase() || undefined,
     identityCodeChannel: env.IDENTITY_CODE_CHANNEL || undefined,
     identityTestCodesAck: env.IDENTITY_TEST_CODES_ACK || undefined,
+    settingsSecretKey: env.SETTINGS_SECRET_KEY || undefined,
   });
 
   if (!result.success) {
