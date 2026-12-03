@@ -670,7 +670,9 @@ export class PlatformStore {
          (SELECT count(*) FROM cloud_users WHERE locked_until_ms > $1) AS locked,
          (SELECT count(*) FROM cloud_organizations WHERE created_at_ms >= $2) AS fresh,
          (SELECT count(*) FROM platform_audit_log
-           WHERE action = 'auth.login' AND outcome = 'denied' AND created_at_ms >= $3) AS failed`,
+           WHERE action = 'auth.login' AND outcome = 'denied' AND created_at_ms >= $3
+             -- the first step of every normal sign-in (password accepted, code not typed yet)
+             AND details_json NOT LIKE '%"code_required"%') AS failed`,
       [String(now), String(now - BigInt(params.newMs)), String(now - BigInt(params.failedMs))],
     );
     const c = counts.rows[0];
