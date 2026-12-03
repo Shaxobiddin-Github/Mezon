@@ -25,5 +25,11 @@ services:
     networks:
       - mezon_internal
 
+  # The daily backup (deploy/BACKUP-RESTORE.md) also takes this kassa's database: add one line
+  # for each kassa, and run the backup with this file (-f docker-compose.kassa.yml).
+  backup:
+    volumes:
+      - mezon_kassa1_data:/kassa-data/kassa-1
+
 volumes:
   mezon_kassa1_data:
