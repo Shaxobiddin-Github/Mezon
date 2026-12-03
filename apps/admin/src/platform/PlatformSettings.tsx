@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { t } from '@mezon/i18n';
 import { type PlatformSecretView, type PlatformSettingView, platformApi } from './api.js';
-import { askReason, describePlatformError, formatMs } from './shared.js';
+import { askReason, can, describePlatformError, formatMs } from './shared.js';
 
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 
@@ -91,7 +91,7 @@ const SettingRow: React.FC<{
             {t(overridden ? 'platform.settings.changed' : 'platform.settings.default')}
           </p>
         </div>
-        <div className="flex gap-3 text-xs font-semibold">
+        <div className={can('superadmin') ? 'flex gap-3 text-xs font-semibold' : 'hidden'}>
           <button type="button" className="text-indigo-700" onClick={begin}>
             {t('platform.settings.edit')}
           </button>
@@ -128,7 +128,7 @@ const SettingRow: React.FC<{
           </span>
           <button
             type="button"
-            className="font-semibold text-red-600"
+            className={can('superadmin') ? 'font-semibold text-red-600' : 'hidden'}
             onClick={() => {
               const reason = askReason(t('platform.settings.confirmCancel'));
               if (!reason) return;
@@ -239,7 +239,7 @@ const SecretRow: React.FC<{
             </p>
           )}
         </div>
-        <div className="flex gap-3 text-xs font-semibold">
+        <div className={can('superadmin') ? 'flex gap-3 text-xs font-semibold' : 'hidden'}>
           <button type="button" className="text-indigo-700" onClick={() => setEditing(true)}>
             {t('platform.settings.secretReplace')}
           </button>

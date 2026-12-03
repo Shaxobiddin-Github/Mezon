@@ -7,7 +7,7 @@ import {
   type PlatformUser,
   platformApi,
 } from './api.js';
-import { StatusBadge, describePlatformError, formatMs, label } from './shared.js';
+import { StatusBadge, can, describePlatformError, formatMs, label } from './shared.js';
 
 const input = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const NOTE_ACTION = 'support.note';
@@ -105,7 +105,10 @@ const SupportCard: React.FC<{
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <form onSubmit={(e) => void add(e)} className="card space-y-3 p-4">
+      <form
+        onSubmit={(e) => void add(e)}
+        className={can('support') ? 'card space-y-3 p-4' : 'hidden'}
+      >
         <label className="block text-xs text-slate-600">
           {t('platform.support.contact')}
           <input

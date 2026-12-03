@@ -233,6 +233,7 @@ export {
   PlatformStore,
   assertPlatformRole,
   type PlatformAdminRow,
+  type PlatformAdminRole,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,

@@ -56,7 +56,7 @@ export async function runSuperadminCommand(
     for (const a of admins) {
       const last =
         a.lastLoginAtMs === null ? 'never' : new Date(Number(a.lastLoginAtMs)).toISOString();
-      log(`${a.login}\t${a.status}\t${a.displayName}\tlast sign-in: ${last}`);
+      log(`${a.login}\t${a.status}\t${a.role}\t${a.displayName}\tlast sign-in: ${last}`);
     }
     return;
   }

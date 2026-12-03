@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { t } from '@mezon/i18n';
 import { QrSvg } from '../components/QrSvg.js';
-import { type PlatformStaffCredentials, type PlatformStaffMember, platformApi } from './api.js';
-import { StatusBadge, askReason, describePlatformError, formatMs } from './shared.js';
+import {
+  type PlatformRole,
+  type PlatformStaffCredentials,
+  type PlatformStaffMember,
+  platformApi,
+} from './api.js';
+import { StatusBadge, askReason, can, describePlatformError, formatMs, label } from './shared.js';
+
+const ROLES: readonly PlatformRole[] = ['viewer', 'support', 'superadmin'];
 
 const input = 'mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 
@@ -57,6 +64,7 @@ export const PlatformStaffView: React.FC = () => {
   const [showCreate, setShowCreate] = useState(false);
   const [login, setLogin] = useState('');
   const [name, setName] = useState('');
+  const [role, setRole] = useState<PlatformRole>('support');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -90,7 +98,7 @@ export const PlatformStaffView: React.FC = () => {
     if (!reason) return;
     void run(async () => {
       setCredentials(
-        await platformApi.createStaff({ login: login.trim(), name: name.trim(), reason }),
+        await platformApi.createStaff({ login: login.trim(), name: name.trim(), role, reason }),
       );
       setLogin('');
       setName('');
@@ -105,9 +113,15 @@ export const PlatformStaffView: React.FC = () => {
           <h1 className="page-title">{t('platform.staff.title')}</h1>
           <p className="page-subtitle">{t('platform.staff.subtitle')}</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowCreate((v) => !v)}>
-          {t('platform.staff.add')}
-        </button>
+        {can('superadmin') && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowCreate((v) => !v)}
+          >
+            {t('platform.staff.add')}
+          </button>
+        )}
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {credentials && (
@@ -139,6 +153,23 @@ export const PlatformStaffView: React.FC = () => {
               onChange={(e) => setName(e.target.value)}
             />
           </label>
+          <label className="text-xs text-slate-600 sm:col-span-2">
+            {t('platform.staff.role')}
+            <select
+              className={input}
+              value={role}
+              onChange={(e) => setRole(e.target.value as PlatformRole)}
+            >
+              {ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {label('platform.staffRole', r)}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-slate-500">
+              {label('platform.staffRoleHint', role)}
+            </span>
+          </label>
           <p className="text-xs text-slate-500 sm:col-span-2">{t('platform.staff.createHint')}</p>
           <div className="sm:col-span-2">
             <button type="submit" className="btn btn-primary" disabled={busy}>
@@ -153,7 +184,8 @@ export const PlatformStaffView: React.FC = () => {
             <div className="min-w-0 flex-1">
               <p className="font-medium text-slate-900">{s.name}</p>
               <p className="text-xs text-slate-500">
-                {s.login} · {t('platform.staff.lastLogin')}: {formatMs(s.lastLoginAtMs)}
+                {s.login} · {label('platform.staffRole', s.role)} · {t('platform.staff.lastLogin')}:{' '}
+                {formatMs(s.lastLoginAtMs)}
               </p>
             </div>
             {s.self && (
@@ -162,8 +194,30 @@ export const PlatformStaffView: React.FC = () => {
               </span>
             )}
             <StatusBadge status={s.status} />
-            {!s.self && (
+            {!s.self && can('superadmin') && (
               <>
+                <select
+                  className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  aria-label={t('platform.staff.role')}
+                  value={s.role}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next = e.target.value as PlatformRole;
+                    const reason = askReason(
+                      t('platform.staff.confirmRole', {
+                        login: s.login,
+                        role: label('platform.staffRole', next),
+                      }),
+                    );
+                    if (reason) void run(() => platformApi.setStaffRole(s.login, next, reason));
+                  }}
+                >
+                  {ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {label('platform.staffRole', r)}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   className="text-xs font-semibold text-indigo-700"

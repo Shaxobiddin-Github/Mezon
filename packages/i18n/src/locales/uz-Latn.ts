@@ -1288,6 +1288,20 @@ export const UZ_LATN_MESSAGES = {
   'platform.support.text': 'Nima soʻraldi va nima qilindi',
   'platform.support.add': 'Murojaatni yozib qoʻyish',
   'platform.action.support.note': 'Murojaat yozildi',
+  'platform.staff.role': 'Rol',
+  'platform.staffRole.superadmin': 'Superadmin',
+  'platform.staffRole.support': 'Operator',
+  'platform.staffRole.viewer': 'Kuzatuvchi',
+  'platform.staffRoleHint.superadmin':
+    'Hamma narsa: sozlamalar, xodimlar, litsenziya, tashkilotni bloklash va kabinetiga kirish.',
+  'platform.staffRoleHint.support':
+    'Hammasini koʻradi, murojaat yozadi, foydalanuvchi parolini yangilaydi, foydalanuvchi va kassani bloklaydi yoki ochadi.',
+  'platform.staffRoleHint.viewer': 'Faqat koʻradi, hech narsani oʻzgartira olmaydi.',
+  'platform.staff.confirmRole':
+    '{login} roli "{role}" ga oʻzgartirilsinmi? Ochiq sessiyalari yopiladi.',
+  'platform.error.roleForbidden': 'Bu amal uchun rolingiz yetarli emas.',
+  'platform.action.platform_admin.role': 'Xodim roli oʻzgartirildi',
+  'platform.action.auth.role_denied': 'Ruxsatsiz amalga urinish',
   'platform.nav.organizations': 'Tashkilotlar',
   'platform.nav.users': 'Foydalanuvchilar',
   'platform.nav.audit': 'Jurnal',

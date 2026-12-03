@@ -1,6 +1,9 @@
 import React from 'react';
 import { type I18nKey, UZ_LATN_MESSAGES, t } from '@mezon/i18n';
-import { PlatformApiError } from './api.js';
+import { PlatformApiError, type PlatformRole, platformApi } from './api.js';
+
+/** Whether to show a control that needs this role (the server decides for real). */
+export const can = (need: PlatformRole): boolean => platformApi.can(need);
 
 /** Every change in the panel needs a written reason: it goes to the audit journal. */
 export function askReason(question: string): string | null {
@@ -27,6 +30,7 @@ ${t('platform.confirm.prompt')}`
 const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   LOGIN_TAKEN: 'platform.error.loginTaken',
   STAFF_SELF: 'platform.error.staffSelf',
+  ROLE_FORBIDDEN: 'platform.error.roleForbidden',
   SETTING_INVALID_VALUE: 'platform.error.settingInvalid',
   SETTING_UNKNOWN_KEY: 'platform.error.settingInvalid',
   SETTING_NOTICE_TOO_SHORT: 'platform.error.settingNotice',

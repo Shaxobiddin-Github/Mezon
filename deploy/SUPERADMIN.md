@@ -55,6 +55,14 @@ Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is O
 
 Birinchi superadmin faqat server buyrug'i bilan yaratiladi. Keyingi xodimlarni panelning **Xodimlar** bo'limidan qo'shish, parol va kodini yangilash, o'chirish va yoqish mumkin: har bir amal sabab va yangi 6 xonali kod so'raydi, jurnalga yoziladi, parol va QR kod faqat bir marta ko'rsatiladi. O'z hisobingizni paneldan o'zgartirib bo'lmaydi. Quyidagi buyruqlar zaxira yo'l bo'lib qoladi (masalan, hech kim kira olmay qolsa):
 
+Har bir xodimning roli bor, uni qo'shishda tanlaysiz va keyin **Xodimlar** bo'limida o'zgartirasiz (rol o'zgarsa, o'sha xodimning ochiq sessiyalari yopiladi):
+
+- **Kuzatuvchi**: hammasini ko'radi, hech narsani o'zgartira olmaydi.
+- **Operator**: hammasini ko'radi, murojaat yozadi, foydalanuvchi parolini yangilaydi, foydalanuvchi va kassani bloklaydi yoki ochadi.
+- **Superadmin**: hamma narsa, jumladan sozlamalar, xodimlar, litsenziya, hisob-fakturalar, tashkilotni bloklash va uning kabinetiga kirish.
+
+Huquq serverda tekshiriladi: roli yetmagan so'rov `403 ROLE_FORBIDDEN` bilan rad etiladi va jurnalga "Ruxsatsiz amalga urinish" deb yoziladi. Server buyrug'i bilan yaratilgan hisob har doim superadmin bo'ladi.
+
 ```bash
 docker compose exec cloud node apps/cloud/dist/cli/superadmin.js list
 docker compose exec cloud node apps/cloud/dist/cli/superadmin.js reset   --login suxrob   # yangi parol va yangi kod siri

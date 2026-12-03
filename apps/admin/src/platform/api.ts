@@ -21,11 +21,16 @@ export function isCodeRequired(err: unknown): boolean {
   return err instanceof PlatformApiError && err.code === 'TOTP_REQUIRED';
 }
 
+export type PlatformRole = 'superadmin' | 'support' | 'viewer';
+
 export interface PlatformAdmin {
   readonly id: string;
   readonly login: string;
   readonly name: string;
+  readonly role: PlatformRole;
 }
+
+const ROLE_RANK: Readonly<Record<string, number>> = { viewer: 0, support: 1, superadmin: 2 };
 
 export interface PlatformTotals {
   readonly organizations: number;
@@ -62,6 +67,7 @@ export interface PlatformStaffMember {
   readonly login: string;
   readonly name: string;
   readonly status: string;
+  readonly role: PlatformRole;
   readonly lastLoginAtMs: number | null;
   readonly self: boolean;
 }
@@ -199,6 +205,15 @@ export class PlatformApiClient {
   private accessToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
   private refreshing: Promise<PlatformAdmin> | null = null;
+  private role: PlatformRole = 'viewer';
+
+  /**
+   * Whether the signed-in staff member's role reaches `need`. Only decides what the panel shows:
+   * the server checks every request by itself.
+   */
+  can(need: PlatformRole): boolean {
+    return (ROLE_RANK[this.role] ?? 0) >= (ROLE_RANK[need] ?? 2);
+  }
   private codePrompt: ((wrong: boolean) => string | null) | null = null;
 
   setOnUnauthorized(callback: () => void): void {
@@ -283,6 +298,7 @@ export class PlatformApiClient {
       false,
     );
     this.accessToken = res.accessToken;
+    this.role = res.admin.role;
     return res.admin;
   }
 
@@ -306,6 +322,7 @@ export class PlatformApiClient {
     if (!res.ok) throw new PlatformApiError(res.status, null, 'Refresh failed');
     const data = (await res.json()) as { accessToken: string; admin: PlatformAdmin };
     this.accessToken = data.accessToken;
+    this.role = data.admin.role;
     return data.admin;
   }
 
@@ -376,6 +393,7 @@ export class PlatformApiClient {
   createStaff(body: {
     login: string;
     name: string;
+    role: PlatformRole;
     reason: string;
   }): Promise<PlatformStaffCredentials> {
     return this.post('/api/v1/platform/staff', body);
@@ -383,6 +401,13 @@ export class PlatformApiClient {
 
   resetStaff(login: string, reason: string): Promise<PlatformStaffCredentials> {
     return this.post(`/api/v1/platform/staff/${encodeURIComponent(login)}/reset`, { reason });
+  }
+
+  setStaffRole(login: string, role: PlatformRole, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/staff/${encodeURIComponent(login)}/role`, {
+      role,
+      reason,
+    });
   }
 
   setStaffDisabled(login: string, disabled: boolean, reason: string) {

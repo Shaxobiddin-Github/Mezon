@@ -744,6 +744,7 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     const created = await call('POST', '/api/v1/platform/staff', token, {
       login: 'Operator.One',
       name: 'Operator One',
+      role: 'superadmin',
       reason: 'yangi xodim',
     });
     expect(created.statusCode, created.payload).toBe(201);
@@ -960,6 +961,144 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     await expect(
       platformConn.pool.query(`UPDATE platform_audit_log SET details_json = '{}'`),
     ).rejects.toThrow();
+  });
+
+  it('roles: a viewer only reads, the support desk does support work, the rest is superadmin-only', async () => {
+    const token = await platformToken();
+    const hire = async (login: string, role?: string) => {
+      const res = await call('POST', '/api/v1/platform/staff', token, {
+        login,
+        name: login,
+        reason: 'rol sinovi',
+        ...(role ? { role } : {}),
+      });
+      expect(res.statusCode, res.payload).toBe(201);
+      const creds = json<{ password: string; totpSecret: string }>(res);
+      tick();
+      const signIn = await platformLogin({
+        login,
+        password: creds.password,
+        code: totpCodeForStep(creds.totpSecret, totpStepAt(nowMs)),
+      });
+      expect(signIn.statusCode, signIn.payload).toBe(200);
+      return json<{ accessToken: string; admin: { role: string } }>(signIn);
+    };
+    // Without a role a new account gets the least power.
+    const viewer = await hire('role.viewer');
+    expect(viewer.admin.role).toBe('viewer');
+    const support = await hire('role.support', 'support');
+    expect(support.admin.role).toBe('support');
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff', token, {
+          login: 'role.bad',
+          name: 'x',
+          role: 'root',
+          reason: 'notoʻgʻri rol',
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    const denied = async (who: string, method: 'GET' | 'POST', url: string, body?: object) => {
+      const res = await call(method, url, who, body as Record<string, unknown> | undefined);
+      expect(res.statusCode, `${method} ${url}: ${res.payload}`).toBe(403);
+      expect(json<{ code: string }>(res).code).toBe('ROLE_FORBIDDEN');
+    };
+    const reason = { reason: 'rol sinovi' };
+    const note = { text: 'rol sinovi yozuvi' };
+
+    // Viewer: every screen opens, nothing changes.
+    for (const url of ['overview', 'organizations', 'users', 'staff', 'settings', 'audit']) {
+      const res = await call('GET', `/api/v1/platform/${url}`, viewer.accessToken);
+      expect(res.statusCode, url).toBe(200);
+    }
+    expect(
+      json<{ admin: { role: string } }>(
+        await call('GET', '/api/v1/platform/me', viewer.accessToken),
+      ).admin.role,
+    ).toBe('viewer');
+    await denied(viewer.accessToken, 'POST', `/api/v1/platform/organizations/${orgA}/notes`, note);
+    await denied(
+      viewer.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/block`,
+      reason,
+    );
+    await denied(viewer.accessToken, 'POST', '/api/v1/platform/staff/role.support/disable', reason);
+
+    // Support desk: notes and a user's password, but no organization, staff or settings power.
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/v1/platform/organizations/${orgA}/notes`,
+          support.accessToken,
+          note,
+        )
+      ).statusCode,
+    ).toBe(201);
+    const resetUser = await call(
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/users/${ownerA}/reset-password`,
+      support.accessToken,
+      reason,
+    );
+    expect(resetUser.statusCode, resetUser.payload).toBe(200);
+    // Put the owner's password back for the tests that follow.
+    await q('UPDATE cloud_login_identities SET password_hash = $2 WHERE user_id = $1', [
+      ownerA,
+      await argon2.hash(ownerPassword),
+    ]);
+    await denied(
+      support.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/block`,
+      reason,
+    );
+    await denied(
+      support.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/enter`,
+      reason,
+    );
+    await denied(support.accessToken, 'POST', '/api/v1/platform/organizations', { name: 'x' });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/staff', {
+      login: 'role.self.made',
+      name: 'x',
+      role: 'superadmin',
+      reason: 'oʻzimga huquq',
+    });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/staff/role.viewer/role', {
+      role: 'superadmin',
+      reason: 'oʻzimga huquq',
+    });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/settings', {
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'rol sinovi',
+    });
+
+    // A superadmin changes a role: the open session ends, the new role works after sign-in.
+    const promoted = await call('POST', '/api/v1/platform/staff/role.viewer/role', token, {
+      role: 'support',
+      reason: 'aloqa markaziga oʻtdi',
+    });
+    expect(promoted.statusCode, promoted.payload).toBe(200);
+    expect((await call('GET', '/api/v1/platform/me', viewer.accessToken)).statusCode).toBe(401);
+    expect(
+      (await call('POST', '/api/v1/platform/staff/root/role', token, { role: 'viewer', ...reason }))
+        .statusCode,
+    ).toBe(409);
+
+    const journal = await q<{ action: string; admin_login: string }>(
+      `SELECT action, admin_login FROM platform_audit_log
+        WHERE action IN ('auth.role_denied', 'platform_admin.role') ORDER BY created_at_ms, id`,
+    );
+    expect(journal.filter((j) => j.action === 'auth.role_denied').length).toBe(9);
+    expect(journal.at(-1)).toMatchObject({ action: 'platform_admin.role', admin_login: 'root' });
+    for (const login of ['role.viewer', 'role.support']) {
+      await call('POST', `/api/v1/platform/staff/${login}/disable`, token, { reason: 'tozalash' });
+    }
   });
 
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {

@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   type CloudLicenceStore,
   type CloudTenantStore,
+  type PlatformAdminRole,
   type PlatformAuditOutcome,
   type PlatformStore,
 } from '@mezon/db-cloud';
@@ -31,7 +32,7 @@ import {
 
 declare module 'fastify' {
   interface FastifyRequest {
-    platformAdmin?: PlatformJwtPayload;
+    platformAdmin?: PlatformJwtPayload & { readonly role: PlatformAdminRole };
     /** Until when this session counts as freshly confirmed by an authenticator code. */
     platformConfirmedUntilMs?: bigint | null;
   }
@@ -131,6 +132,33 @@ const SecretBody = z.strictObject({
   reason: z.string().trim().min(3).max(300),
 });
 const DAY_MS = 86_400_000;
+const StaffRole = z.enum(['superadmin', 'support', 'viewer']);
+const RoleBody = z.strictObject({ role: StaffRole, reason: z.string().trim().min(3).max(300) });
+
+/**
+ * What each role may call. Reading is open to every signed-in staff member; a change needs the
+ * support desk's role when it is everyday support work, and the superadmin's for everything else.
+ * A route that is not listed here is superadmin-only, so a new route is closed by default.
+ */
+const ROLE_RANK: Readonly<Record<PlatformAdminRole, number>> = {
+  viewer: 0,
+  support: 1,
+  superadmin: 2,
+};
+const SUPPORT_ROUTES: ReadonlySet<string> = new Set([
+  '/api/v1/platform/auth/confirm',
+  '/api/v1/platform/organizations/:id/notes',
+  '/api/v1/platform/organizations/:id/users/:userId/block',
+  '/api/v1/platform/organizations/:id/users/:userId/unblock',
+  '/api/v1/platform/organizations/:id/users/:userId/reset-password',
+  '/api/v1/platform/organizations/:id/devices/:deviceId/block',
+  '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
+]);
+export function requiredPlatformRole(method: string, routeUrl: string): PlatformAdminRole {
+  if (method === 'GET' || method === 'HEAD') return 'viewer';
+  return SUPPORT_ROUTES.has(routeUrl) ? 'support' : 'superadmin';
+}
+
 const STAFF_LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
 const CreateStaffBody = z.strictObject({
   login: z
@@ -139,6 +167,7 @@ const CreateStaffBody = z.strictObject({
     .transform((v) => v.toLowerCase())
     .pipe(z.string().regex(STAFF_LOGIN)),
   name: z.string().trim().min(1).max(100),
+  role: StaffRole.default('viewer'),
   reason: z.string().trim().min(3).max(300),
 });
 const InvoiceBody = z.strictObject({ period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/) });
@@ -297,8 +326,25 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     ) {
       return reply.code(401).send({ error: 'Unauthorized', message: 'Session is not active' });
     }
-    req.platformAdmin = { ...payload, login: admin.login, name: admin.displayName };
+    req.platformAdmin = {
+      ...payload,
+      login: admin.login,
+      name: admin.displayName,
+      role: admin.role,
+    };
     req.platformConfirmedUntilMs = session.confirmedUntilMs;
+    const need = requiredPlatformRole(req.method, req.routeOptions.url ?? '');
+    if (ROLE_RANK[admin.role] < ROLE_RANK[need]) {
+      await audit(
+        req,
+        { id: admin.id, login: admin.login },
+        'auth.role_denied',
+        'denied',
+        {},
+        { route: `${req.method} ${req.routeOptions.url ?? ''}`, role: admin.role },
+      );
+      return reply.code(403).send({ error: 'Forbidden', code: 'ROLE_FORBIDDEN' });
+    }
   };
 
   /** After `requirePlatformAuth`: refuses unless a code was typed within the last few minutes. */
@@ -440,7 +486,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       await audit(req, actor, 'auth.login', 'ok', {}, { sessionId });
       return reply.code(200).send({
         accessToken,
-        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+        admin: { id: admin.id, login: admin.login, name: admin.displayName, role: admin.role },
       });
     },
   );
@@ -492,7 +538,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       setRefreshCookie(reply, `${session.id}.${nextSecret}`, leftSeconds);
       return reply.code(200).send({
         accessToken,
-        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+        admin: { id: admin.id, login: admin.login, name: admin.displayName, role: admin.role },
       });
     },
   );
@@ -564,7 +610,9 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.get('/api/v1/platform/me', guarded, async (req, reply) => {
     const a = req.platformAdmin!;
-    return reply.code(200).send({ admin: { id: a.sub, login: a.login, name: a.name } });
+    return reply
+      .code(200)
+      .send({ admin: { id: a.sub, login: a.login, name: a.name, role: a.role } });
   });
 
   // ------------------------------------------------------------------ overview and lists
@@ -1085,6 +1133,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
         login: r.login,
         name: r.displayName,
         status: r.status,
+        role: r.role,
         lastLoginAtMs: ms(r.lastLoginAtMs),
         self: r.id === req.platformAdmin!.sub,
       })),
@@ -1095,7 +1144,11 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
    * New credentials for a staff member: a generated password and a new authenticator secret, sent
    * back exactly once (the panel shows the secret as a QR code). Nothing readable is stored.
    */
-  const issueStaffCredentials = async (login: string, displayName: string) => {
+  const issueStaffCredentials = async (
+    login: string,
+    displayName: string,
+    role?: PlatformAdminRole,
+  ) => {
     const password = randomBytes(18).toString('base64url');
     const secret = generateTotpSecret();
     await store.upsertAdmin({
@@ -1103,6 +1156,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       displayName,
       passwordHash: await argon2.hash(password),
       totpSecretEnc: encryptTotpSecret(secret, o.platformSecret),
+      ...(role ? { role } : {}),
       nowMs: clock.nowMs(),
     });
     return {
@@ -1116,18 +1170,18 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
   app.post('/api/v1/platform/staff', confirmed, async (req, reply) => {
     const body = CreateStaffBody.safeParse(req.body);
     if (!body.success) return badRequest(reply);
-    const { login, name, reason } = body.data;
+    const { login, name, role, reason } = body.data;
     if (await store.findAdminByLogin(login)) {
       return reply.code(409).send({ error: 'Conflict', code: 'LOGIN_TAKEN' });
     }
-    const credentials = await issueStaffCredentials(login, name);
+    const credentials = await issueStaffCredentials(login, name, role);
     await audit(
       req,
       actorOf(req),
       'platform_admin.create',
       'ok',
       { type: 'platform_admin', id: login },
-      { reason },
+      { reason, role },
     );
     return reply.code(201).send(credentials);
   });
@@ -1184,6 +1238,28 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       );
       return reply.code(200).send({ login: target.login, status });
     };
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/role',
+    confirmed,
+    async (req, reply) => {
+      const body = RoleBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      const previous = await store.setAdminRole(target.login, body.data.role, clock.nowMs());
+      await audit(
+        req,
+        actorOf(req),
+        'platform_admin.role',
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason, previous, role: body.data.role },
+      );
+      return reply.code(200).send({ login: target.login, role: body.data.role });
+    },
+  );
 
   app.post<{ Params: { login: string } }>(
     '/api/v1/platform/staff/:login/disable',

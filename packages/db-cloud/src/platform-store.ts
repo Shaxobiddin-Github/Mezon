@@ -5,6 +5,8 @@ import type pg from 'pg';
 export const PG_PLATFORM_ROLE_NAME = 'mezon_platform';
 
 export type PlatformAdminStatus = 'active' | 'disabled';
+/** Everything; support-desk work only; read only. */
+export type PlatformAdminRole = 'superadmin' | 'support' | 'viewer';
 export type PlatformOrganizationStatus = 'active' | 'blocked';
 export type PlatformAuditOutcome = 'ok' | 'denied' | 'error';
 
@@ -16,6 +18,7 @@ export interface PlatformAdminRow {
   readonly totpSecretEnc: string;
   readonly totpLastStep: bigint;
   readonly status: PlatformAdminStatus;
+  readonly role: PlatformAdminRole;
   readonly failedLoginAttempts: number;
   readonly lockedUntilMs: bigint | null;
   readonly lastLoginAtMs: bigint | null;
@@ -195,7 +198,7 @@ export class PlatformStore {
   // ---------------------------------------------------------------- admins and sessions
 
   private static readonly ADMIN_COLUMNS = `id, login, display_name, password_hash, totp_secret_enc,
-    totp_last_step, status, failed_login_attempts, locked_until_ms, last_login_at_ms`;
+    totp_last_step, status, role, failed_login_attempts, locked_until_ms, last_login_at_ms`;
 
   private static mapAdmin(r: {
     id: string;
@@ -205,6 +208,7 @@ export class PlatformStore {
     totp_secret_enc: string;
     totp_last_step: string | bigint;
     status: string;
+    role: string;
     failed_login_attempts: number;
     locked_until_ms: string | bigint | null;
     last_login_at_ms: string | bigint | null;
@@ -217,6 +221,8 @@ export class PlatformStore {
       totpSecretEnc: r.totp_secret_enc,
       totpLastStep: big(r.totp_last_step),
       status: r.status === 'active' ? 'active' : 'disabled',
+      // An unknown value can only mean a newer server wrote it: treat it as the least power.
+      role: r.role === 'superadmin' || r.role === 'support' ? r.role : 'viewer',
       failedLoginAttempts: Number(r.failed_login_attempts),
       lockedUntilMs: bigOrNull(r.locked_until_ms),
       lastLoginAtMs: bigOrNull(r.last_login_at_ms),
@@ -242,7 +248,9 @@ export class PlatformStore {
   }
 
   async listAdmins(): Promise<
-    Array<Pick<PlatformAdminRow, 'id' | 'login' | 'displayName' | 'status' | 'lastLoginAtMs'>>
+    Array<
+      Pick<PlatformAdminRow, 'id' | 'login' | 'displayName' | 'status' | 'role' | 'lastLoginAtMs'>
+    >
   > {
     const res = await this.pool.query(
       `SELECT ${PlatformStore.ADMIN_COLUMNS} FROM platform_admins ORDER BY login`,
@@ -254,6 +262,7 @@ export class PlatformStore {
         login: a.login,
         displayName: a.displayName,
         status: a.status,
+        role: a.role,
         lastLoginAtMs: a.lastLoginAtMs,
       };
     });
@@ -265,6 +274,8 @@ export class PlatformStore {
     readonly displayName: string;
     readonly passwordHash: string;
     readonly totpSecretEnc: string;
+    /** For a new account (default: superadmin). An existing account keeps its role. */
+    readonly role?: PlatformAdminRole;
     readonly nowMs: UnixMs;
   }): Promise<{ readonly id: UuidV7; readonly created: boolean }> {
     const login = params.login.trim().toLowerCase();
@@ -300,8 +311,8 @@ export class PlatformStore {
       const id = this.idGen.nextId();
       await client.query(
         `INSERT INTO platform_admins (id, created_at_ms, updated_at_ms, login, display_name,
-           password_hash, totp_secret_enc)
-         VALUES ($1, $2, $2, $3, $4, $5, $6)`,
+           password_hash, totp_secret_enc, role)
+         VALUES ($1, $2, $2, $3, $4, $5, $6, $7)`,
         [
           id,
           String(params.nowMs),
@@ -309,9 +320,40 @@ export class PlatformStore {
           params.displayName,
           params.passwordHash,
           params.totpSecretEnc,
+          params.role ?? 'superadmin',
         ],
       );
       return { id, created: true };
+    });
+  }
+
+  /**
+   * Changes what a staff member may do. Open sessions are ended, so the next request already
+   * runs with the new role. Returns the previous role, or `null` when there is no such account.
+   */
+  async setAdminRole(
+    login: string,
+    role: PlatformAdminRole,
+    nowMs: UnixMs,
+  ): Promise<PlatformAdminRole | null> {
+    return inTransaction(this.pool, async (client) => {
+      const cur = await client.query<{ id: string; role: string }>(
+        'SELECT id, role FROM platform_admins WHERE login = $1 FOR UPDATE',
+        [login.trim().toLowerCase()],
+      );
+      const row = cur.rows[0];
+      if (!row) return null;
+      await client.query('UPDATE platform_admins SET role = $2, updated_at_ms = $3 WHERE id = $1', [
+        row.id,
+        role,
+        String(nowMs),
+      ]);
+      await client.query(
+        `UPDATE platform_sessions SET revoked_at_ms = $2, updated_at_ms = $2
+          WHERE admin_id = $1 AND revoked_at_ms IS NULL`,
+        [row.id, String(nowMs)],
+      );
+      return row.role === 'superadmin' || row.role === 'support' ? row.role : 'viewer';
     });
   }
 
