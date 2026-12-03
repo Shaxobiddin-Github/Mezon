@@ -259,7 +259,7 @@ export class PlatformStore {
     });
   }
 
-  /** Creates a superadmin, or replaces the credentials of an existing one (ops CLI only). */
+  /** Creates a superadmin, or replaces the credentials of an existing one. */
   async upsertAdmin(params: {
     readonly login: string;
     readonly displayName: string;

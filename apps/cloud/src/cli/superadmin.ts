@@ -6,7 +6,9 @@ import * as argon2 from '@node-rs/argon2';
 import { encryptTotpSecret, generateTotpSecret, totpProvisioningUri } from '../platform/totp.js';
 
 /**
- * Platform superadmin accounts are managed ONLY here, on the server (never from the web panel):
+ * Platform superadmin accounts from the server's command line. The first one can only be made
+ * here; after that the panel's staff screen does the same (with a fresh code and a journal entry),
+ * and this stays the way back in when nobody can sign in:
  *   superadmin create  --login <login> [--name <display name>]
  *   superadmin reset   --login <login>          new password and new authenticator secret
  *   superadmin disable --login <login>          ends every open session

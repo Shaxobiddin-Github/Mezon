@@ -739,6 +739,127 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     );
   });
 
+  it('staff are managed from the panel: created with one-time credentials, reset, disabled; never oneself', async () => {
+    const token = await platformToken();
+    const created = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'Operator.One',
+      name: 'Operator One',
+      reason: 'yangi xodim',
+    });
+    expect(created.statusCode, created.payload).toBe(201);
+    const creds = json<{ login: string; password: string; totpSecret: string; totpUri: string }>(
+      created,
+    );
+    expect(creds.login).toBe('operator.one');
+    expect(creds.totpUri).toContain('otpauth://totp/');
+    expect(creds.totpUri).toContain(creds.totpSecret);
+
+    const again = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'operator.one',
+      name: 'Twice',
+      reason: 'takror',
+    });
+    expect(again.statusCode).toBe(409);
+    expect(json<{ code: string }>(again).code).toBe('LOGIN_TAKEN');
+    // No reason, no account.
+    expect(
+      (await call('POST', '/api/v1/platform/staff', token, { login: 'no.reason', name: 'X' }))
+        .statusCode,
+    ).toBe(400);
+
+    // The new staff member signs in with exactly what was shown once.
+    tick();
+    const staffCode = () => totpCodeForStep(creds.totpSecret, totpStepAt(nowMs));
+    const signIn = await platformLogin({
+      login: 'operator.one',
+      password: creds.password,
+      code: staffCode(),
+    });
+    expect(signIn.statusCode, signIn.payload).toBe(200);
+    const staffToken = json<{ accessToken: string }>(signIn).accessToken;
+
+    const list = await call('GET', '/api/v1/platform/staff', staffToken);
+    expect(
+      json<{ staff: Array<{ login: string; self: boolean; status: string }> }>(list).staff,
+    ).toMatchObject([
+      { login: 'operator.one', self: true, status: 'active' },
+      { login: 'root', self: false, status: 'active' },
+    ]);
+    expect(list.payload).not.toContain('argon2');
+    expect(list.payload).not.toContain(creds.totpSecret);
+
+    // Nobody disables or resets their own account from the panel.
+    for (const action of ['disable', 'reset']) {
+      const self = await call('POST', `/api/v1/platform/staff/operator.one/${action}`, staffToken, {
+        reason: 'oʻzimni',
+      });
+      expect(self.statusCode, action).toBe(409);
+      expect(json<{ code: string }>(self).code).toBe('STAFF_SELF');
+    }
+    expect(
+      (await call('POST', '/api/v1/platform/staff/ghost.user/disable', token, { reason: 'yoʻq' }))
+        .statusCode,
+    ).toBe(404);
+
+    // Reset: the old password and secret die together with the open session.
+    const reset = await call('POST', '/api/v1/platform/staff/operator.one/reset', token, {
+      reason: 'telefon yoʻqoldi',
+    });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    const fresh = json<{ password: string; totpSecret: string }>(reset);
+    expect(fresh.password).not.toBe(creds.password);
+    expect(fresh.totpSecret).not.toBe(creds.totpSecret);
+    expect((await call('GET', '/api/v1/platform/me', staffToken)).statusCode).toBe(401);
+    tick();
+    const freshSignIn = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(freshSignIn.statusCode, freshSignIn.payload).toBe(200);
+    const freshToken = json<{ accessToken: string }>(freshSignIn).accessToken;
+
+    // Disable: the session stops at once and sign-in is refused; enable brings it back.
+    const disabled = await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'ishdan ketdi',
+    });
+    expect(disabled.statusCode, disabled.payload).toBe(200);
+    expect((await call('GET', '/api/v1/platform/me', freshToken)).statusCode).toBe(401);
+    tick();
+    const refused = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff/operator.one/enable', token, {
+          reason: 'qaytdi',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Every step is in the journal, with the reason and without any secret.
+    const journal = await q<{ action: string; details_json: string }>(
+      `SELECT action, details_json FROM platform_audit_log
+        WHERE target_type = 'platform_admin' AND target_id = 'operator.one' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual([
+      'platform_admin.create',
+      'platform_admin.reset',
+      'platform_admin.disable',
+      'platform_admin.enable',
+    ]);
+    const text = JSON.stringify(journal);
+    expect(text).toContain('telefon yoʻqoldi');
+    expect(text).not.toContain(fresh.password);
+    expect(text).not.toContain(fresh.totpSecret);
+    await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'tozalash',
+    });
+  });
+
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {
     tick();
     for (let i = 0; i < 4; i += 1) {

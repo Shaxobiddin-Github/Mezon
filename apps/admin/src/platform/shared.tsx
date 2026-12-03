@@ -26,6 +26,7 @@ ${t('platform.confirm.prompt')}`
 
 const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   LOGIN_TAKEN: 'platform.error.loginTaken',
+  STAFF_SELF: 'platform.error.staffSelf',
   NO_ACTIVE_OWNER: 'platform.error.noActiveOwner',
   NO_BILLABLE_LICENCE: 'platform.error.noBillableLicence',
   LICENCE_INVALID: 'platform.error.licenceInvalid',

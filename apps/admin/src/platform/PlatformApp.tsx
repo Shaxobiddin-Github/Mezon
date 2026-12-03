@@ -8,14 +8,16 @@ import { type PlatformAdmin, platformApi } from './api.js';
 import { PlatformAuditView, PlatformUsersView } from './PlatformLists.js';
 import { askCode } from './shared.js';
 import { PlatformHomeView } from './PlatformHome.js';
+import { PlatformStaffView } from './PlatformStaff.js';
 import { PlatformOrganizationsView } from './PlatformOrganizations.js';
 
-type Tab = 'home' | 'organizations' | 'users' | 'audit';
+type Tab = 'home' | 'organizations' | 'users' | 'staff' | 'audit';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
   { id: 'home', label: 'platform.nav.home' },
   { id: 'organizations', label: 'platform.nav.organizations' },
   { id: 'users', label: 'platform.nav.users' },
+  { id: 'staff', label: 'platform.nav.staff' },
   { id: 'audit', label: 'platform.nav.audit' },
 ];
 
@@ -113,6 +115,7 @@ export const PlatformApp: React.FC = () => {
         )}
         {tab === 'organizations' && <PlatformOrganizationsView openId={openOrg} />}
         {tab === 'users' && <PlatformUsersView />}
+        {tab === 'staff' && <PlatformStaffView />}
         {tab === 'audit' && <PlatformAuditView />}
       </main>
     </div>

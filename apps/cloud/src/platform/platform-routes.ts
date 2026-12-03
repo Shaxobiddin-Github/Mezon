@@ -20,7 +20,13 @@ import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
-import { decryptTotpSecret, verifyTotpCode } from './totp.js';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateTotpSecret,
+  totpProvisioningUri,
+  verifyTotpCode,
+} from './totp.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -102,6 +108,16 @@ const CreateOrganizationBody = z.strictObject({
 });
 
 const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+const STAFF_LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
+const CreateStaffBody = z.strictObject({
+  login: z
+    .string()
+    .trim()
+    .transform((v) => v.toLowerCase())
+    .pipe(z.string().regex(STAFF_LOGIN)),
+  name: z.string().trim().min(1).max(100),
+  reason: z.string().trim().min(3).max(300),
+});
 const InvoiceBody = z.strictObject({ period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/) });
 const LicenceBody = z.strictObject({ envelope: z.unknown() });
 
@@ -1008,6 +1024,127 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
     guarded,
     setDeviceStatus('active', 'device.unblock'),
+  );
+
+  // ------------------------------------------------------------------ platform staff
+
+  app.get('/api/v1/platform/staff', guarded, async (req, reply) => {
+    const rows = await store.listAdmins();
+    return reply.code(200).send({
+      staff: rows.map((r) => ({
+        id: r.id,
+        login: r.login,
+        name: r.displayName,
+        status: r.status,
+        lastLoginAtMs: ms(r.lastLoginAtMs),
+        self: r.id === req.platformAdmin!.sub,
+      })),
+    });
+  });
+
+  /**
+   * New credentials for a staff member: a generated password and a new authenticator secret, sent
+   * back exactly once (the panel shows the secret as a QR code). Nothing readable is stored.
+   */
+  const issueStaffCredentials = async (login: string, displayName: string) => {
+    const password = randomBytes(18).toString('base64url');
+    const secret = generateTotpSecret();
+    await store.upsertAdmin({
+      login,
+      displayName,
+      passwordHash: await argon2.hash(password),
+      totpSecretEnc: encryptTotpSecret(secret, o.platformSecret),
+      nowMs: clock.nowMs(),
+    });
+    return {
+      login,
+      password,
+      totpSecret: secret,
+      totpUri: totpProvisioningUri({ secretBase32: secret, login, issuer: 'Guzar Platform' }),
+    };
+  };
+
+  app.post('/api/v1/platform/staff', confirmed, async (req, reply) => {
+    const body = CreateStaffBody.safeParse(req.body);
+    if (!body.success) return badRequest(reply);
+    const { login, name, reason } = body.data;
+    if (await store.findAdminByLogin(login)) {
+      return reply.code(409).send({ error: 'Conflict', code: 'LOGIN_TAKEN' });
+    }
+    const credentials = await issueStaffCredentials(login, name);
+    await audit(
+      req,
+      actorOf(req),
+      'platform_admin.create',
+      'ok',
+      { type: 'platform_admin', id: login },
+      { reason },
+    );
+    return reply.code(201).send(credentials);
+  });
+
+  /** A staff member never changes their own account here: that would end the session mid-action. */
+  const staffTarget = async (req: FastifyRequest<{ Params: { login: string } }>) => {
+    const login = req.params.login.trim().toLowerCase();
+    if (!STAFF_LOGIN.test(login)) return null;
+    return store.findAdminByLogin(login);
+  };
+  const selfRefused = (reply: FastifyReply) =>
+    reply.code(409).send({ error: 'Conflict', code: 'STAFF_SELF' });
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/reset',
+    confirmed,
+    async (req, reply) => {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      const credentials = await issueStaffCredentials(target.login, target.displayName);
+      await audit(
+        req,
+        actorOf(req),
+        'platform_admin.reset',
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason },
+      );
+      return reply.code(200).send(credentials);
+    },
+  );
+
+  const setStaffStatus = (status: 'active' | 'disabled', action: string) =>
+    async function handler(
+      req: FastifyRequest<{ Params: { login: string } }>,
+      reply: FastifyReply,
+    ): Promise<FastifyReply> {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      await store.setAdminStatus(target.login, status, clock.nowMs());
+      await audit(
+        req,
+        actorOf(req),
+        action,
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason, previous: target.status },
+      );
+      return reply.code(200).send({ login: target.login, status });
+    };
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/disable',
+    confirmed,
+    setStaffStatus('disabled', 'platform_admin.disable'),
+  );
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/enable',
+    confirmed,
+    setStaffStatus('active', 'platform_admin.enable'),
   );
 
   // ------------------------------------------------------------------ audit journal

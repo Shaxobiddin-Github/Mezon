@@ -57,6 +57,23 @@ export interface PlatformAttention {
   readonly failedStaffLogins: number;
 }
 
+export interface PlatformStaffMember {
+  readonly id: string;
+  readonly login: string;
+  readonly name: string;
+  readonly status: string;
+  readonly lastLoginAtMs: number | null;
+  readonly self: boolean;
+}
+
+/** Sent back exactly once, when a staff account is created or reset. */
+export interface PlatformStaffCredentials {
+  readonly login: string;
+  readonly password: string;
+  readonly totpSecret: string;
+  readonly totpUri: string;
+}
+
 export interface PlatformOrganization {
   readonly id: string;
   readonly name: string;
@@ -322,6 +339,29 @@ export class PlatformApiClient {
 
   markInvoicePaid(id: string, period: string): Promise<unknown> {
     return this.post(`/api/v1/platform/organizations/${id}/invoices/${period}/paid`, {});
+  }
+
+  listStaff(): Promise<{ staff: PlatformStaffMember[] }> {
+    return this.request('/api/v1/platform/staff');
+  }
+
+  createStaff(body: {
+    login: string;
+    name: string;
+    reason: string;
+  }): Promise<PlatformStaffCredentials> {
+    return this.post('/api/v1/platform/staff', body);
+  }
+
+  resetStaff(login: string, reason: string): Promise<PlatformStaffCredentials> {
+    return this.post(`/api/v1/platform/staff/${encodeURIComponent(login)}/reset`, { reason });
+  }
+
+  setStaffDisabled(login: string, disabled: boolean, reason: string) {
+    return this.post<unknown>(
+      `/api/v1/platform/staff/${encodeURIComponent(login)}/${disabled ? 'disable' : 'enable'}`,
+      { reason },
+    );
   }
 
   listUsers(search: string): Promise<{ users: PlatformUser[] }> {
