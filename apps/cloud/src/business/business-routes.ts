@@ -1,0 +1,228 @@
+import {
+  API_V1_PREFIX,
+  type BranchDto,
+  type BranchHoursDto,
+  BranchHoursSchema,
+  BranchListResponseSchema,
+  BranchResponseSchema,
+  type BusinessModule,
+  BusinessModuleSchema,
+  type BusinessTypeDto,
+  BusinessTypeListResponseSchema,
+  LocalizedTextSchema,
+  type MerchantProfileDto,
+  SaveBranchRequestSchema,
+} from '@mezon/contracts';
+import type {
+  BranchRow,
+  BusinessTypeRow,
+  CloudBusinessStore,
+  MerchantProfileRow,
+} from '@mezon/db-cloud';
+import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+
+const BASE = `${API_V1_PREFIX}/business`;
+
+/** The cabinet picks a type and switches some of its modules on. */
+const SaveMerchantProfileRequestSchema = z.strictObject({
+  businessTypeKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
+  modules: z.array(BusinessModuleSchema).min(1).max(9),
+});
+
+const EMPTY_HOURS: BranchHoursDto = { weekly: [], special: [] };
+
+function parseJson<T>(raw: string | null, schema: z.ZodType<T>, fallback: T): T {
+  if (raw === null) return fallback;
+  try {
+    const parsed = schema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function toBusinessTypeDto(row: BusinessTypeRow): BusinessTypeDto {
+  return {
+    key: row.key,
+    name: parseJson(row.nameJson, LocalizedTextSchema, { 'uz-Latn': row.key }),
+    modules: parseJson(row.modulesJson, z.array(BusinessModuleSchema), []),
+    requiredDocuments: parseJson(row.requiredDocumentsJson, z.array(z.string()), []),
+    isActive: row.isActive,
+  };
+}
+
+function toMerchantProfileDto(row: MerchantProfileRow): MerchantProfileDto {
+  return {
+    organizationId: row.organizationId,
+    businessTypeKey: row.businessTypeKey,
+    status: row.status,
+    modules: parseJson(row.modulesJson, z.array(BusinessModuleSchema), []),
+    updatedAtMs: Number(row.updatedAtMs),
+  };
+}
+
+/** A store without a saved profile is a branch that is not shown in the marketplace yet. */
+export function toBranchDto(row: BranchRow): BranchDto {
+  const updated =
+    row.profileUpdatedAtMs !== null && row.profileUpdatedAtMs > row.storeUpdatedAtMs
+      ? row.profileUpdatedAtMs
+      : row.storeUpdatedAtMs;
+  return {
+    id: row.storeId,
+    organizationId: row.organizationId,
+    regionId: row.regionId,
+    name: row.displayName ?? row.storeName,
+    address: row.address,
+    landmark: row.landmark,
+    location: row.lat !== null && row.lon !== null ? { lat: row.lat, lon: row.lon } : null,
+    phone: row.phone,
+    description: parseJson(row.descriptionJson, LocalizedTextSchema.nullable(), null),
+    isActive: row.storeIsActive && row.isListed === true,
+    temporarilyClosed: row.temporarilyClosed ?? false,
+    hours: parseJson(row.hoursJson, BranchHoursSchema, EMPTY_HOURS),
+    createdAtMs: Number(row.storeCreatedAtMs),
+    updatedAtMs: Number(updated),
+  };
+}
+
+/**
+ * Phase 0 business core, cabinet side (owner / manager of the organization):
+ * - GET  /api/v1/business/types                      active business types (templates)
+ * - GET  /api/v1/business/profile                    the organization's type and modules
+ * - PUT  /api/v1/business/profile                    owner only
+ * - GET  /api/v1/business/branches                   every store with its marketplace profile
+ * - PUT  /api/v1/business/branches/:storeId          address, landmark, map point, phone, text
+ * - PUT  /api/v1/business/branches/:storeId/hours    the whole working-hours schedule
+ * A branch is an existing store; these routes never change the store the kassa works with.
+ */
+export function registerBusinessRoutes(
+  app: FastifyInstance,
+  o: {
+    readonly store: CloudBusinessStore;
+    readonly requireAdminAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+    readonly clock: { nowMs(): UnixMs };
+  },
+): void {
+  const pre = { preHandler: [o.requireAdminAuth] };
+  const bad = (reply: FastifyReply, message: string, details?: unknown) =>
+    reply.code(400).send({ error: 'VALIDATION_ERROR', code: 'VALIDATION_ERROR', message, details });
+  const notFound = (reply: FastifyReply) =>
+    reply
+      .code(404)
+      .send({ error: 'NOT_FOUND', code: 'STORE_NOT_FOUND', message: 'Store not found' });
+  const ownerOnly = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (req.user?.role === 'owner') return true;
+    void reply
+      .code(403)
+      .send({ error: 'Forbidden', code: 'FORBIDDEN', message: 'Only the owner may change this' });
+    return false;
+  };
+  const storeIdOf = (raw: string): UuidV7 | null => {
+    try {
+      return parseUuidV7(raw);
+    } catch {
+      return null;
+    }
+  };
+
+  app.get(`${BASE}/types`, pre, async (_req, reply) => {
+    const rows = await o.store.listBusinessTypes(true);
+    return reply.send(
+      BusinessTypeListResponseSchema.parse({ businessTypes: rows.map(toBusinessTypeDto) }),
+    );
+  });
+
+  app.get(`${BASE}/profile`, pre, async (req, reply) => {
+    const row = await o.store.getMerchantProfile(req.user!.org);
+    return reply.send({ profile: row ? toMerchantProfileDto(row) : null });
+  });
+
+  app.put(`${BASE}/profile`, pre, async (req, reply) => {
+    if (!ownerOnly(req, reply)) return reply;
+    const parsed = SaveMerchantProfileRequestSchema.safeParse(req.body);
+    if (!parsed.success) return bad(reply, 'Validation Error', parsed.error.flatten());
+    const type = (await o.store.listBusinessTypes(true))
+      .map(toBusinessTypeDto)
+      .find((t) => t.key === parsed.data.businessTypeKey);
+    if (!type) return bad(reply, 'Unknown business type', { field: 'businessTypeKey' });
+    const modules = [...new Set<BusinessModule>(parsed.data.modules)];
+    const foreign = modules.filter((m) => !type.modules.includes(m));
+    if (foreign.length > 0) {
+      return bad(reply, 'Module is not part of this business type', {
+        field: 'modules',
+        modules: foreign,
+      });
+    }
+    const saved = await o.store.saveMerchantProfile({
+      organizationId: req.user!.org,
+      businessTypeKey: type.key,
+      modulesJson: JSON.stringify(modules),
+      // The platform approves a merchant; the cabinet can only apply.
+      statusIfNew: 'application',
+      nowMs: o.clock.nowMs(),
+    });
+    return reply.send({ profile: toMerchantProfileDto(saved) });
+  });
+
+  app.get(`${BASE}/branches`, pre, async (req, reply) => {
+    const rows = await o.store.listBranches(req.user!.org);
+    return reply.send(BranchListResponseSchema.parse({ branches: rows.map(toBranchDto) }));
+  });
+
+  app.put<{ Params: { storeId: string } }>(`${BASE}/branches/:storeId`, pre, async (req, reply) => {
+    const storeId = storeIdOf(req.params.storeId);
+    if (storeId === null) return notFound(reply);
+    const parsed = SaveBranchRequestSchema.safeParse(req.body);
+    if (!parsed.success) return bad(reply, 'Validation Error', parsed.error.flatten());
+    const body = parsed.data;
+    if (body.regionId !== null && !(await o.store.regionExists(body.regionId))) {
+      return bad(reply, 'Unknown region', { field: 'regionId' });
+    }
+    try {
+      const saved = await o.store.saveBranchProfile({
+        organizationId: req.user!.org,
+        storeId,
+        regionId: body.regionId,
+        displayName: body.name,
+        address: body.address || null,
+        landmark: body.landmark || null,
+        lat: body.location?.lat ?? null,
+        lon: body.location?.lon ?? null,
+        phone: body.phone || null,
+        descriptionJson: body.description ? JSON.stringify(body.description) : null,
+        isListed: body.isActive,
+        temporarilyClosed: body.temporarilyClosed,
+        nowMs: o.clock.nowMs(),
+      });
+      return await reply.send(BranchResponseSchema.parse({ branch: toBranchDto(saved) }));
+    } catch (err) {
+      if (err instanceof DomainError && err.code === 'STORE_NOT_FOUND') return notFound(reply);
+      throw err;
+    }
+  });
+
+  app.put<{ Params: { storeId: string } }>(
+    `${BASE}/branches/:storeId/hours`,
+    pre,
+    async (req, reply) => {
+      const storeId = storeIdOf(req.params.storeId);
+      if (storeId === null) return notFound(reply);
+      const parsed = BranchHoursSchema.safeParse(req.body);
+      if (!parsed.success) return bad(reply, 'Validation Error', parsed.error.flatten());
+      try {
+        const saved = await o.store.saveBranchHours({
+          organizationId: req.user!.org,
+          storeId,
+          hoursJson: JSON.stringify(parsed.data),
+          nowMs: o.clock.nowMs(),
+        });
+        return await reply.send(BranchResponseSchema.parse({ branch: toBranchDto(saved) }));
+      } catch (err) {
+        if (err instanceof DomainError && err.code === 'STORE_NOT_FOUND') return notFound(reply);
+        throw err;
+      }
+    },
+  );
+}

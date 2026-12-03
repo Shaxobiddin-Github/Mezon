@@ -32,6 +32,7 @@ import {
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
+  CloudBusinessStore,
   CloudCabinetStore,
   CloudShopStore,
   CloudEventWriter,
@@ -61,6 +62,7 @@ import { CloudLicenceService, PlanLimitError } from './licence-service.js';
 import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
+import { registerBusinessRoutes } from './business/business-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -1071,6 +1073,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       idGen,
       clock,
     }),
+  });
+  // Phase 0 business core: business type, branch profile and working hours (cabinet side).
+  registerBusinessRoutes(app, {
+    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
   });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {

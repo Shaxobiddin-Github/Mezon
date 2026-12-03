@@ -38,3 +38,4 @@ export {
   accountMemberships,
   platformRegions,
 } from './identity-tables.js';
+export { businessTypes, merchantProfiles, branchProfiles } from './business-tables.js';
