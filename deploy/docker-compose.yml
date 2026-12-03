@@ -84,6 +84,19 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    healthcheck:
+      # Ready = the API answers and reaches the database (docker ps shows healthy / unhealthy).
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     networks:
       - mezon_internal
 
@@ -113,7 +126,9 @@ services:
   # Daily backup and restore (deploy/BACKUP-RESTORE.md). A one-off container from the same
   # PostgreSQL image; it never runs with `up`, only with `docker compose run --rm backup`.
   backup:
-    image: postgres:18-alpine
+    build:
+      context: ./backup-image
+    image: guzar-backup:local
     profiles: ['tools']
     restart: 'no'
     entrypoint: ['/bin/sh', '/scripts/backup-pg.sh']
@@ -121,11 +136,18 @@ services:
       MEZON_POSTGRES_ADMIN_PASSWORD: ${MEZON_POSTGRES_ADMIN_PASSWORD}
       POSTGRES_USER: ${POSTGRES_USER:-mezon_admin}
       POSTGRES_DB: ${POSTGRES_DB:-mezon_cloud}
-      # 13 = the last 14 daily copies (find -mtime +13).
-      RETENTION_DAYS: ${MEZON_BACKUP_RETENTION_DAYS:-13}
+      # 29 = the last 30 daily copies (find -mtime +29).
+      RETENTION_DAYS: ${MEZON_BACKUP_RETENTION_DAYS:-29}
+      # age public key (age1...): backups are encrypted, the private key is kept off this server.
+      BACKUP_AGE_RECIPIENT: ${MEZON_BACKUP_AGE_RECIPIENT:-}
+      # rclone destination (e.g. offsite:guzar-backups) from backup-config/rclone.conf.
+      BACKUP_RCLONE_REMOTE: ${MEZON_BACKUP_RCLONE_REMOTE:-}
+      RCLONE_CONFIG: /backup-config/rclone.conf
     volumes:
       - ./scripts:/scripts:ro
       - ${MEZON_BACKUP_DIR:-./backups}:/backups
+      # rclone.conf, and age-key.txt only while restoring (gitignored).
+      - ./backup-config:/backup-config:ro
     depends_on:
       postgres:
         condition: service_healthy
