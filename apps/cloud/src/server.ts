@@ -176,6 +176,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const orgGate = new OrgStatusGate(tenantStore);
 
   const app = Fastify({
+    // Real client address behind Caddy: only the listed peers may set X-Forwarded-For. Without it
+    // every request has the proxy's address and the rate limits below are shared by everybody.
+    trustProxy: config.trustProxy.length > 0 ? config.trustProxy : false,
     logger: {
       level: config.nodeEnv === 'test' ? 'silent' : 'info',
       redact: {
