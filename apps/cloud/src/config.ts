@@ -80,6 +80,22 @@ export const CloudConfigSchema = z.object({
     .optional(),
   cloudKassaOrgId: z.string().uuid('CLOUD_KASSA_ORG_ID must be a uuid').optional(),
   /**
+   * Phase 0 unified account (phone + one-time code). `off` (default): the `/api/v1/account`
+   * endpoints do not exist. `test`: no message is sent and the API answers with the code itself,
+   * for staging and for the time before an SMS provider is chosen.
+   */
+  identityCodeChannel: z.enum(['off', 'test']).default('off'),
+  /** Must be exactly `staging-only` to allow the `test` channel when NODE_ENV=production. */
+  identityTestCodesAck: z.string().optional(),
+  /**
+   * Key material for provider credentials entered in the platform panel (stored encrypted in
+   * the database). Without it everything works except storing and reading such credentials.
+   */
+  settingsSecretKey: z
+    .string()
+    .min(32, 'SETTINGS_SECRET_KEY must be at least 32 characters')
+    .optional(),
+  /**
    * Platform superadmin panel (both or none, env only). The panel's API exists only when both are
    * set: a connection string for the separate `mezon_platform` database role, and a signing secret
    * of its own (never the cabinet's JWT_SECRET).
@@ -126,6 +142,9 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
     cloudKassaUrl: env.CLOUD_KASSA_URL || undefined,
     cloudKassaToken: env.CLOUD_KASSA_TOKEN || undefined,
     cloudKassaOrgId: env.CLOUD_KASSA_ORG_ID?.toLowerCase() || undefined,
+    identityCodeChannel: env.IDENTITY_CODE_CHANNEL || undefined,
+    identityTestCodesAck: env.IDENTITY_TEST_CODES_ACK || undefined,
+    settingsSecretKey: env.SETTINGS_SECRET_KEY || undefined,
     platformDatabaseUrl: env.PLATFORM_DATABASE_URL || undefined,
     platformJwtSecret: env.PLATFORM_JWT_SECRET || undefined,
     platformAllowedIps: env.PLATFORM_ALLOWED_IPS,
@@ -161,6 +180,15 @@ export function loadCloudConfig(env: NodeJS.ProcessEnv = process.env): CloudConf
   if (kassaParts !== 0 && kassaParts !== 3) {
     throw new Error(
       'Invalid Cloud configuration: CLOUD_KASSA_URL, CLOUD_KASSA_TOKEN and CLOUD_KASSA_ORG_ID must be set together',
+    );
+  }
+  if (
+    result.data.identityCodeChannel === 'test' &&
+    result.data.nodeEnv === 'production' &&
+    result.data.identityTestCodesAck !== 'staging-only'
+  ) {
+    throw new Error(
+      'Invalid Cloud configuration: IDENTITY_CODE_CHANNEL=test shows sign-in codes to anyone; in production it needs IDENTITY_TEST_CODES_ACK=staging-only',
     );
   }
   if (

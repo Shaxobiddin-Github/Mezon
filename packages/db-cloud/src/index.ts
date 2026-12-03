@@ -122,6 +122,21 @@ export {
   findSessionByTokenHash,
 } from './identity-context.js';
 
+export {
+  IdentityStore,
+  type IdentityCodePurpose,
+  type IdentityCodeChannel,
+  type IdentityPlatform,
+  type IdentityLocale,
+  type IdentityAccountStatus,
+  type IdentityMembershipKind,
+  type IdentityMembershipStatus,
+  type IdentityLoginCodeRow,
+  type IdentityAccountRow,
+  type IdentityMembershipRow,
+  type IdentitySessionRow,
+} from './identity-store.js';
+
 export { CloudAuthStore, type CloudLoginLookupResult } from './auth-store.js';
 
 export {
@@ -184,6 +199,23 @@ export {
   type StoredPlatformInvoice,
 } from './licence-store.js';
 
+export {
+  CloudBusinessStore,
+  type BranchRow,
+  type BusinessTypeRow,
+  type MerchantProfileRow,
+  type MerchantProfileStatus,
+  type SaveBranchProfileParams,
+} from './business-store.js';
+export {
+  CloudSettingsStore,
+  type RegionParentRow,
+  type SecretRow,
+  type SettingRow,
+  type SettingScope,
+  type SettingScopeKind,
+} from './settings-store.js';
+export { CloudEventStore, type PlatformEventInput } from './event-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
