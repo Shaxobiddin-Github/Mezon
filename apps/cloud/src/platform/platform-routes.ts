@@ -61,7 +61,14 @@ const DUMMY_HASH =
 const LoginBody = z.strictObject({
   login: z.string().trim().min(3).max(200),
   password: z.string().min(1).max(400),
-  code: z.string().regex(/^\d{6}$/),
+  /**
+   * Left out on the first step of the shared sign-in page: a correct password then gets
+   * `TOTP_REQUIRED` and the page asks for the code. A session is never issued without the code.
+   */
+  code: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
 });
 
 const CreateOrganizationBody = z.strictObject({
@@ -272,14 +279,18 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       const admin = await store.findAdminByLogin(login);
       if (!admin) {
         await argon2.verify(DUMMY_HASH, body.data.password).catch(() => false);
-        await audit(
-          req,
-          { id: null, login },
-          'auth.login',
-          'denied',
-          {},
-          { reason: 'unknown_login' },
-        );
+        // The shared sign-in page tries every wrong cabinet password here without a code: journal
+        // only attempts that carry a code, or the journal fills with other people's typos.
+        if (body.data.code !== undefined) {
+          await audit(
+            req,
+            { id: null, login },
+            'auth.login',
+            'denied',
+            {},
+            { reason: 'unknown_login' },
+          );
+        }
         return denied();
       }
       const actor = { id: admin.id, login: admin.login };
@@ -312,12 +323,20 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
       const passwordOk = await argon2.verify(admin.passwordHash, body.data.password);
       if (!passwordOk) return fail('bad_password');
+      const code = body.data.code;
+      if (code === undefined) {
+        // Not a failure and not a sign-in: the lock still counts wrong passwords before this point.
+        await audit(req, actor, 'auth.login', 'denied', {}, { reason: 'code_required' });
+        return reply
+          .code(401)
+          .send({ error: 'Unauthorized', code: 'TOTP_REQUIRED', message: 'Code required' });
+      }
 
       let step: bigint | null;
       try {
         step = verifyTotpCode(
           decryptTotpSecret(admin.totpSecretEnc, o.platformSecret),
-          body.data.code,
+          code,
           nowMs,
         );
       } catch {

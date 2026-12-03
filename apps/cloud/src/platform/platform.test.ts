@@ -317,8 +317,15 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
       expect(res.statusCode).toBe(401);
       expect(json<{ message: string }>(res).message).toBe('Invalid credentials');
     }
+    // The shared sign-in page sends the password first: a correct one is asked for the code, gets
+    // no session, and a wrong one gets the same answer as everything else.
     const noCode = await platformLogin({ login: 'root', password: adminPassword });
-    expect(noCode.statusCode).toBe(400);
+    expect(noCode.statusCode).toBe(401);
+    expect(json<{ code: string }>(noCode).code).toBe('TOTP_REQUIRED');
+    expect(noCode.headers['set-cookie']).toBeUndefined();
+    expect(noCode.payload).not.toContain('accessToken');
+    const noCodeWrong = await platformLogin({ login: 'root', password: 'nope' });
+    expect(json<{ code?: string }>(noCodeWrong).code).toBeUndefined();
 
     const ok = await platformLogin({ login: 'root', password: adminPassword, code: code() });
     expect(ok.statusCode, ok.payload).toBe(200);
