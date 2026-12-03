@@ -28,3 +28,12 @@ export {
   cloudShopOrders,
   cloudShopOrderLines,
 } from './shop-tables.js';
+export {
+  accounts,
+  accountPhoneHistory,
+  accountLoginCodes,
+  accountSessions,
+  accountSecondFactors,
+  accountMemberships,
+  platformRegions,
+} from './identity-tables.js';
