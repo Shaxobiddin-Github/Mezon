@@ -142,7 +142,8 @@ describe('@mezon/cloud - delivery order status machine', () => {
   });
 });
 
-describePg('@mezon/cloud - delivery orders in PostgreSQL', () => {
+// Each step is several round trips to PostgreSQL; a loaded CI machine needs the room.
+describePg('@mezon/cloud - delivery orders in PostgreSQL', { timeout: 30_000 }, () => {
   let container: StartedPostgreSqlContainer;
   let adminConn: ReturnType<typeof createCloudPgPool>;
   let appConn: ReturnType<typeof createCloudPgPool>;
@@ -309,7 +310,7 @@ describePg('@mezon/cloud - delivery orders in PostgreSQL', () => {
     ]);
     // The step made offline keeps both its own time and the place.
     expect(history[5]).toMatchObject({ lat: 40.11, occurredAtMs: now - 5_000n, createdAtMs: now });
-  }, 30_000);
+  });
 
   it('cancels with a ready reason and keeps it on the order', async () => {
     const placed = await service.place(order());
