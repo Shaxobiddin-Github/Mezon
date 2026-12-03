@@ -54,6 +54,17 @@ export interface DriverReviewRoutesOptions {
   readonly onEvent?: (event: DriverReviewEvent) => void;
 }
 
+/**
+ * Staff roles of the platform panel: a viewer only reads, support does everyday work (reviewing
+ * documents, approving, returning, blocking), a superadmin does everything. Until the roles
+ * migration is on main an admin row carries no role and every admin is a superadmin, which is
+ * what the panel itself assumes; an unknown role value counts as the weakest one.
+ */
+export function driverReviewAllowed(role: unknown, method: string): boolean {
+  if (method === 'GET' || method === 'HEAD') return true;
+  return role === undefined || role === 'superadmin' || role === 'support';
+}
+
 interface Staff {
   readonly id: UuidV7;
   readonly login: string;
@@ -138,7 +149,26 @@ export function registerDriverReviewRoutes(
     ) {
       return unauthorized('Session is not active');
     }
-    return { id: admin.id, login: admin.login, name: admin.displayName };
+    const staff = { id: admin.id, login: admin.login, name: admin.displayName };
+    const role = (admin as { readonly role?: unknown }).role;
+    if (!driverReviewAllowed(role, req.method)) {
+      await platformStore.appendAudit({
+        adminId: staff.id,
+        adminLogin: staff.login,
+        action: 'auth.role_denied',
+        outcome: 'denied',
+        ip: normalizeIp(req.ip),
+        userAgent: String(req.headers['user-agent'] ?? '').slice(0, 300),
+        details: {
+          route: `${req.method} ${req.routeOptions.url ?? ''}`,
+          role: typeof role === 'string' ? role : null,
+        },
+        nowMs: clock.nowMs(),
+      });
+      void reply.code(403).send({ error: 'Forbidden', code: 'ROLE_FORBIDDEN' });
+      return null;
+    }
+    return staff;
   };
 
   const withStaff =
