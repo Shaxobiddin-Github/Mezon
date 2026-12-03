@@ -264,7 +264,7 @@ def bridge():
         return 1
     git("pull", "-q", "--rebase")
     readme = os.path.join(BRIDGE_DIR, "README.md")
-    if not os.path.exists(readme) or "guzar-bridge" not in open(readme, encoding="utf-8").read():
+    if not os.path.exists(readme) or "## Project to group" not in open(readme, encoding="utf-8").read():
         with open(readme, "w", encoding="utf-8") as f:
             f.write(BRIDGE_README)
     # Group to project: publish the decisions.
