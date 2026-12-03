@@ -32,8 +32,10 @@ import {
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
+  CloudBusinessStore,
   CloudCabinetStore,
   CloudShopStore,
+  IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
   type CloudParkedEventRecord,
@@ -61,6 +63,7 @@ import { CloudLicenceService, PlanLimitError } from './licence-service.js';
 import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
+import { registerBusinessRoutes } from './business/business-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -90,6 +93,11 @@ import Fastify, {
 } from 'fastify';
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
+import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
+import { registerIdentityRoutes } from './identity/identity-routes.js';
+import { IdentityService } from './identity/identity-service.js';
+import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
+import { AccountTokenService } from './identity/tokens.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
 
 declare module 'fastify' {
@@ -118,6 +126,9 @@ export interface BuildServerOptions {
   readonly clock?: { nowMs(): UnixMs };
   /** C27: fetch used to reach the cloud kassa's control channel (tests inject a fake). */
   readonly cloudKassaFetch?: typeof fetch;
+  /** Phase 0 unified account: tests inject a sender and tighter limits. */
+  readonly loginCodeSender?: LoginCodeSender;
+  readonly identityPolicy?: Partial<IdentityPolicy>;
   /**
    * Platform superadmin panel: a pool connected as `mezon_platform` (tests inject one). Without it
    * the pool is created from PLATFORM_DATABASE_URL; without that the panel's API does not exist.
@@ -1072,6 +1083,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       clock,
     }),
   });
+  // Phase 0 business core: business type, branch profile and working hours (cabinet side).
+  registerBusinessRoutes(app, {
+    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
+  });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
     config,
@@ -1128,6 +1145,21 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
   });
+  // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
+  if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
+    const identityPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
+    registerIdentityRoutes(app, {
+      policy: identityPolicy,
+      service: new IdentityService({
+        store: new IdentityStore(conn.pool),
+        tokens: new AccountTokenService(config.jwtSecret),
+        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+        policy: identityPolicy,
+        idGen,
+        clock,
+      }),
+    });
+  }
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
   const toParkedDto = (r: CloudParkedEventRecord): CloudParkedEventDto => ({
     id: parseUuidV7(r.id),
