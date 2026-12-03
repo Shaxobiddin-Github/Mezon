@@ -13,6 +13,17 @@ export function askReason(question: string): string | null {
   return reason.slice(0, 300);
 }
 
+/** Dangerous actions ask for a fresh authenticator code (see `PlatformApiClient.setCodePrompt`). */
+export function askCode(wrong: boolean): string | null {
+  const text = wrong
+    ? `${t('platform.login.codeWrong')}
+
+${t('platform.confirm.prompt')}`
+    : t('platform.confirm.prompt');
+  const code = window.prompt(text)?.replace(/\D/g, '') ?? '';
+  return code.length === 0 ? null : code;
+}
+
 const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   LOGIN_TAKEN: 'platform.error.loginTaken',
   NO_ACTIVE_OWNER: 'platform.error.noActiveOwner',
@@ -21,6 +32,7 @@ const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   NO_LOGIN_IDENTITY: 'platform.error.noLoginIdentity',
   VALIDATION_ERROR: 'platform.error.validation',
   PLATFORM_IP_DENIED: 'platform.login.ipDenied',
+  CONFIRM_CANCELLED: 'platform.confirm.cancelled',
 };
 
 export function describePlatformError(err: unknown): string {

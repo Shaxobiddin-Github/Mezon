@@ -132,6 +132,7 @@ export class PlatformApiClient {
   private accessToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
   private refreshing: Promise<PlatformAdmin> | null = null;
+  private codePrompt: ((wrong: boolean) => string | null) | null = null;
 
   setOnUnauthorized(callback: () => void): void {
     this.onUnauthorized = callback;
@@ -169,8 +170,39 @@ export class PlatformApiClient {
     return res.json() as Promise<T>;
   }
 
-  private post<T>(endpoint: string, body: unknown): Promise<T> {
-    return this.request<T>(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  /** Asks the admin for a fresh authenticator code; `null` when they cancel. */
+  setCodePrompt(prompt: (wrong: boolean) => string | null): void {
+    this.codePrompt = prompt;
+  }
+
+  /**
+   * Dangerous actions need a code typed within the last few minutes. When the server says so, ask
+   * for a code (again while it is wrong), confirm it, and send the action once more.
+   */
+  private async post<T>(endpoint: string, body: unknown): Promise<T> {
+    const init = { method: 'POST', body: JSON.stringify(body) };
+    try {
+      return await this.request<T>(endpoint, init);
+    } catch (err) {
+      if (!(err instanceof PlatformApiError) || err.code !== 'CONFIRM_REQUIRED') throw err;
+    }
+    for (let wrong = false; ; wrong = true) {
+      const code = this.codePrompt?.(wrong) ?? null;
+      if (code === null) throw new PlatformApiError(403, 'CONFIRM_CANCELLED', 'Cancelled');
+      try {
+        await this.request('/api/v1/platform/auth/confirm', {
+          method: 'POST',
+          body: JSON.stringify({ code }),
+        });
+        break;
+      } catch (err) {
+        const retry =
+          err instanceof PlatformApiError &&
+          (err.code === 'CODE_INVALID' || err.code === 'VALIDATION_ERROR');
+        if (!retry) throw err;
+      }
+    }
+    return this.request<T>(endpoint, init);
   }
 
   /**

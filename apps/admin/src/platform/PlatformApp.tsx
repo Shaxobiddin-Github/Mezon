@@ -6,6 +6,7 @@ import { useLocaleStore } from '../state/locale.js';
 import { LoginView } from '../components/LoginView.js';
 import { type PlatformAdmin, platformApi } from './api.js';
 import { PlatformAuditView, PlatformUsersView } from './PlatformLists.js';
+import { askCode } from './shared.js';
 import { PlatformOrganizationsView } from './PlatformOrganizations.js';
 
 type Tab = 'organizations' | 'users' | 'audit';
@@ -28,6 +29,7 @@ export const PlatformApp: React.FC = () => {
 
   useEffect(() => {
     platformApi.setOnUnauthorized(() => setAdmin(null));
+    platformApi.setCodePrompt(askCode);
     platformApi
       .refresh()
       .then(setAdmin)

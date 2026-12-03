@@ -1180,6 +1180,9 @@ export const UZ_LATN_MESSAGES = {
   'platform.login.codeHelp':
     'Platforma xodimlari uchun ikkinchi qadam. Kodni telefoningizdagi tasdiqlash ilovasidan oling.',
   'platform.login.codeWrong': 'Kod notoʻgʻri yoki eskirgan. Yangi kodni kiriting.',
+  'platform.confirm.prompt': 'Bu amal uchun tasdiqlash ilovasidagi 6 xonali yangi kodni kiriting:',
+  'platform.confirm.cancelled': 'Kod kiritilmadi, amal bajarilmadi.',
+  'platform.action.auth.confirm': 'Kod bilan tasdiqlash',
   'platform.login.code': 'Tasdiqlash ilovasidagi 6 xonali kod',
   'platform.login.ipDenied': 'Bu tarmoq manzilidan kirishga ruxsat yoʻq.',
   'platform.reason.prompt': 'Sababini yozing (jurnalga tushadi):',

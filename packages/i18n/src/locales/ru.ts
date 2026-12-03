@@ -1178,6 +1178,10 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'platform.login.codeHelp':
     'Второй шаг для сотрудников платформы. Возьмите код в приложении подтверждения на телефоне.',
   'platform.login.codeWrong': 'Код неверен или устарел. Введите новый код.',
+  'platform.confirm.prompt':
+    'Для этого действия введите новый 6-значный код из приложения подтверждения:',
+  'platform.confirm.cancelled': 'Код не введён, действие не выполнено.',
+  'platform.action.auth.confirm': 'Подтверждение кодом',
   'platform.login.code': '6-значный код из приложения подтверждения',
   'platform.login.ipDenied': 'Вход с этого сетевого адреса запрещён.',
   'platform.reason.prompt': 'Укажите причину (попадёт в журнал):',
