@@ -44,6 +44,11 @@ export const platformSessions = cloudSchemaRegistry.defineTable(
     /** Absolute end of the session: refreshing never moves it. */
     expiresAtMs: pgBigint('expires_at_ms').notNull(),
     revokedAtMs: pgBigint('revoked_at_ms'),
+    /**
+     * Until when the admin counts as freshly confirmed by an authenticator code. Dangerous actions
+     * (blocking, entering an organization, money, passwords) need it to be in the future.
+     */
+    confirmedUntilMs: pgBigint('confirmed_until_ms'),
     ip: text('ip').notNull(),
     userAgent: text('user_agent').notNull(),
   }),

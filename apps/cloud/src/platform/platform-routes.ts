@@ -25,6 +25,8 @@ import { decryptTotpSecret, verifyTotpCode } from './totp.js';
 declare module 'fastify' {
   interface FastifyRequest {
     platformAdmin?: PlatformJwtPayload;
+    /** Until when this session counts as freshly confirmed by an authenticator code. */
+    platformConfirmedUntilMs?: bigint | null;
   }
 }
 
@@ -54,6 +56,11 @@ const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
  * No refresh for 30 minutes means nobody was working, and the session is closed.
  */
 const SESSION_IDLE_MS = 30 * 60 * 1000;
+/**
+ * Dangerous actions (blocking, entering an organization, licences and money, passwords) need a
+ * code typed within the last 5 minutes; signing in counts as the first confirmation.
+ */
+const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
 const LOCK_AFTER_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 /** Lifetime of the cabinet token a superadmin enters an organization with (not refreshable). */
@@ -75,6 +82,8 @@ const LoginBody = z.strictObject({
     .regex(/^\d{6}$/)
     .optional(),
 });
+
+const ConfirmBody = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
 
 const CreateOrganizationBody = z.strictObject({
   name: z.string().trim().min(2).max(120),
@@ -245,9 +254,21 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       return reply.code(401).send({ error: 'Unauthorized', message: 'Session is not active' });
     }
     req.platformAdmin = { ...payload, login: admin.login, name: admin.displayName };
+    req.platformConfirmedUntilMs = session.confirmedUntilMs;
+  };
+
+  /** After `requirePlatformAuth`: refuses unless a code was typed within the last few minutes. */
+  const requireFreshCode = async (req: FastifyRequest, reply: FastifyReply) => {
+    const until = req.platformConfirmedUntilMs ?? null;
+    if (until === null || until <= BigInt(clock.nowMs())) {
+      return reply
+        .code(403)
+        .send({ error: 'Forbidden', code: 'CONFIRM_REQUIRED', message: 'Code required' });
+    }
   };
 
   const guarded = { preHandler: [requirePlatformAuth] };
+  const confirmed = { preHandler: [requirePlatformAuth, requireFreshCode] };
   const actorOf = (req: FastifyRequest) => {
     const a = req.platformAdmin!;
     return { id: a.sub, login: a.login };
@@ -362,6 +383,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
         expiresAtMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(SESSION_LIFETIME_MS)),
         ip: clientIp(req),
         userAgent: userAgent(req),
+        confirmedUntilMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(CONFIRM_WINDOW_MS)),
         nowMs,
       });
       const accessToken = await o.platformJwt.signAccessToken({
@@ -450,6 +472,51 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     clearRefreshCookie(reply);
     return reply.code(200).send({ success: true });
   });
+
+  /**
+   * Repeated confirmation: a fresh authenticator code opens the dangerous actions for a few minutes.
+   * 403 (not 401) on a wrong code, so the client does not mistake it for an expired token.
+   */
+  app.post(
+    '/api/v1/platform/auth/confirm',
+    {
+      preHandler: [requirePlatformAuth],
+      config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+    },
+    async (req, reply) => {
+      const body = ConfirmBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const actor = actorOf(req);
+      const nowMs = clock.nowMs();
+      const admin = await store.getAdminById(actor.id);
+      const refused = async (reason: string) => {
+        await audit(req, actor, 'auth.confirm', 'denied', {}, { reason });
+        return reply.code(403).send({ error: 'Forbidden', code: 'CODE_INVALID' });
+      };
+      if (!admin) return refused('unknown_admin');
+      let step: bigint | null;
+      try {
+        step = verifyTotpCode(
+          decryptTotpSecret(admin.totpSecretEnc, o.platformSecret),
+          body.data.code,
+          nowMs,
+        );
+      } catch {
+        return refused('totp_secret_unreadable');
+      }
+      if (step === null) return refused('bad_code');
+      const ok = await store.confirmSession({
+        sessionId: req.platformAdmin!.sid,
+        adminId: actor.id,
+        step,
+        untilMs: unixMsFromBigInt(BigInt(nowMs) + BigInt(CONFIRM_WINDOW_MS)),
+        nowMs,
+      });
+      if (!ok) return refused('code_reused');
+      await audit(req, actor, 'auth.confirm', 'ok', {}, {});
+      return reply.code(200).send({ confirmedForSeconds: CONFIRM_WINDOW_MS / 1000 });
+    },
+  );
 
   app.get('/api/v1/platform/me', guarded, async (req, reply) => {
     const a = req.platformAdmin!;
@@ -618,12 +685,12 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.post<{ Params: { id: string } }>(
     '/api/v1/platform/organizations/:id/block',
-    guarded,
+    confirmed,
     setOrgStatus('blocked', 'organization.block'),
   );
   app.post<{ Params: { id: string } }>(
     '/api/v1/platform/organizations/:id/unblock',
-    guarded,
+    confirmed,
     setOrgStatus('active', 'organization.unblock'),
   );
 
@@ -635,7 +702,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
   app.post<{ Params: { id: string } }>(
     '/api/v1/platform/organizations/:id/enter',
     {
-      preHandler: [requirePlatformAuth],
+      preHandler: [requirePlatformAuth, requireFreshCode],
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     },
     async (req, reply) => {
@@ -674,7 +741,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.post<{ Params: { id: string } }>(
     '/api/v1/platform/organizations/:id/licences',
-    guarded,
+    confirmed,
     async (req, reply) => {
       const orgId = uuid(req.params.id);
       const body = LicenceBody.safeParse(req.body);
@@ -761,7 +828,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.post<{ Params: { id: string; period: string } }>(
     '/api/v1/platform/organizations/:id/invoices/:period/paid',
-    guarded,
+    confirmed,
     async (req, reply) => {
       const orgId = uuid(req.params.id);
       const period = InvoiceBody.safeParse({ period: req.params.period });
@@ -826,7 +893,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.post<{ Params: { id: string; userId: string } }>(
     '/api/v1/platform/organizations/:id/users/:userId/block',
-    guarded,
+    confirmed,
     setUserStatus('blocked', 'user.block'),
   );
   app.post<{ Params: { id: string; userId: string } }>(
@@ -842,7 +909,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
   app.post<{ Params: { id: string; userId: string } }>(
     '/api/v1/platform/organizations/:id/users/:userId/reset-password',
     {
-      preHandler: [requirePlatformAuth],
+      preHandler: [requirePlatformAuth, requireFreshCode],
       config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     },
     async (req, reply) => {

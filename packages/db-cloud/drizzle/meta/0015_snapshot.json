@@ -2887,6 +2887,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "confirmed_until_ms": {
+          "name": "confirmed_until_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "ip": {
           "name": "ip",
           "type": "text",
