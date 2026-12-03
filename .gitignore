@@ -31,3 +31,5 @@ apps/pos/test-results/
 
 # Cloud database dumps (deploy/BACKUP-RESTORE.md)
 deploy/backups/
+# rclone.conf and (only while restoring) the age private key
+deploy/backup-config/
