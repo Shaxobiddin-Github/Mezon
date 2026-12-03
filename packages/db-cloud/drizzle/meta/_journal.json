@@ -106,6 +106,13 @@
       "when": 1795770157415,
       "tag": "0014_loyalty",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796284869985,
+      "tag": "0016_identity_accounts",
+      "breakpoints": true
     }
   ]
 }
