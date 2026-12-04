@@ -246,3 +246,17 @@ export {
   type PlatformUserRow,
 } from './platform-store.js';
 export { syncPgRolePassword } from './role-sync.js';
+export {
+  CloudTicketStore,
+  type NewTicket,
+  type NewTicketEvent,
+  type TicketActorKind,
+  type TicketEventKind,
+  type TicketEventRow,
+  type TicketPatch,
+  type TicketQueueFilter,
+  type TicketRequesterKind,
+  type TicketRow,
+  type TicketStatusCategory,
+  type TicketVisibility,
+} from './ticket-store.js';
