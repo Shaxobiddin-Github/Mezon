@@ -515,7 +515,11 @@ export function productCreateCommands(p: {
   readonly unit: string;
   readonly unlimited: boolean;
   readonly salePriceTiyin: bigint;
-  readonly barcodes: readonly { readonly id: UuidV7; readonly barcode: string; readonly format: string }[];
+  readonly barcodes: readonly {
+    readonly id: UuidV7;
+    readonly barcode: string;
+    readonly format: string;
+  }[];
   readonly changedByUserId: UuidV7;
   readonly priceChangeId: UuidV7;
   readonly nowMs: bigint | number;
@@ -551,26 +555,24 @@ export function productCreateCommands(p: {
         deletedAtMs: null,
       },
     },
-    ...p.barcodes.map(
-      (b): CabinetCommand => ({
-        entity: 'product_barcodes',
-        entityId: b.id,
-        type: 'product_barcode.created',
-        payload: {
-          id: b.id,
-          organizationId: p.organizationId,
-          productId: p.productId,
-          variantId: null,
-          barcode: b.barcode,
-          format: b.format,
-          deviceId: b.id, // replaced by the writer
-          hlc: '', // replaced by the writer
-          createdAtMs: now,
-          updatedAtMs: now,
-          deletedAtMs: null,
-        },
-      }),
-    ),
+    ...p.barcodes.map((b): CabinetCommand => ({
+      entity: 'product_barcodes',
+      entityId: b.id,
+      type: 'product_barcode.created',
+      payload: {
+        id: b.id,
+        organizationId: p.organizationId,
+        productId: p.productId,
+        variantId: null,
+        barcode: b.barcode,
+        format: b.format,
+        deviceId: b.id, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+        updatedAtMs: now,
+        deletedAtMs: null,
+      },
+    })),
     {
       entity: 'price_changes',
       entityId: p.priceChangeId,
@@ -600,14 +602,12 @@ export function productDeleteCommands(p: {
 }): CabinetCommand[] {
   const now = String(p.nowMs);
   return [
-    ...p.barcodes.map(
-      (b): CabinetCommand => ({
-        entity: 'product_barcodes',
-        entityId: parseUuidV7(String(b.id)),
-        type: 'product_barcode.deleted',
-        payload: { ...b, updatedAtMs: now, deletedAtMs: now },
-      }),
-    ),
+    ...p.barcodes.map((b): CabinetCommand => ({
+      entity: 'product_barcodes',
+      entityId: parseUuidV7(String(b.id)),
+      type: 'product_barcode.deleted',
+      payload: { ...b, updatedAtMs: now, deletedAtMs: now },
+    })),
     {
       entity: 'products',
       entityId: parseUuidV7(String(p.product.id)),

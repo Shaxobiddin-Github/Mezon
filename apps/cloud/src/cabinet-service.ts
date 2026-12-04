@@ -214,7 +214,9 @@ export class CloudCabinetService {
       const id = this.o.idGen.nextId();
       return {
         id,
-        commands: [categoryCreateCommand({ organizationId: org, categoryId: id, name, nameSearch, nowMs })],
+        commands: [
+          categoryCreateCommand({ organizationId: org, categoryId: id, name, nameSearch, nowMs }),
+        ],
       };
     }
     if (input.categoryId === undefined) return { id: current, commands: [] };
@@ -334,7 +336,11 @@ export class CloudCabinetService {
     }
     if (input.sku !== undefined) {
       const sku = domain(() => normalizeCatalogSku(input.sku === '' ? null : input.sku));
-      if (sku !== null && sku !== product.sku && (await this.o.store.isSkuTaken(org, sku, p.productId))) {
+      if (
+        sku !== null &&
+        sku !== product.sku &&
+        (await this.o.store.isSkuTaken(org, sku, p.productId))
+      ) {
         throw new CabinetWriteError('REJECTED', 'SKU is already used by another product');
       }
       next.sku = sku;
@@ -399,7 +405,10 @@ export class CloudCabinetService {
     const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
     if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
     if (product.hasVariants === true) {
-      throw new CabinetWriteError('VALIDATION', 'This product has variants: delete it at the kassa');
+      throw new CabinetWriteError(
+        'VALIDATION',
+        'This product has variants: delete it at the kassa',
+      );
     }
     const nowMs = this.o.clock.nowMs();
     const barcodes = await this.o.store.loadProductBarcodeRows(org, p.productId);

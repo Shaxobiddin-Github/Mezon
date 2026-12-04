@@ -218,7 +218,11 @@ export function registerCabinetRoutes(
       const productId = idParam(req.params.id);
       if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
       try {
-        await o.service.deleteProduct({ organizationId: user.org, cloudUserId: user.sub, productId });
+        await o.service.deleteProduct({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+        });
       } catch (err) {
         return sendWriteError(reply, err);
       }
@@ -240,9 +244,7 @@ export function registerCabinetRoutes(
         ids.push(id);
       }
       if (ids.length > MAX_IMAGE_IDS) return reply.code(400).send({ error: 'Validation Error' });
-      return reply
-        .code(200)
-        .send({ items: await o.store.listProductDetails(req.user!.org, ids) });
+      return reply.code(200).send({ items: await o.store.listProductDetails(req.user!.org, ids) });
     },
   );
 
