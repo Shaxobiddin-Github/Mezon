@@ -125,6 +125,11 @@ export const ShopOrderDtoSchema = z.object({
   /** The merchant's own courier (shown to the customer once assigned). */
   courierName: z.string().nullable().optional(),
   courierPhone: z.string().nullable().optional(),
+  /** When the courier took the goods and handed them over (courier's phone clock). */
+  pickedUpAtMs: DecimalString.nullable().optional(),
+  deliveredAtMs: DecimalString.nullable().optional(),
+  /** Cash the courier says was collected, in tiyin. */
+  cashCollected: DecimalString.nullable().optional(),
   createdAtMs: DecimalString,
   updatedAtMs: DecimalString,
   lines: z.array(ShopOrderLineDtoSchema),
@@ -215,3 +220,93 @@ export const SetShopOrderCourierRequestSchema = z.strictObject({
 export type SetShopOrderCourierRequestDto = z.infer<typeof SetShopOrderCourierRequestSchema>;
 
 export const SetShopOrderStatusRequestSchema = z.strictObject({ status: ShopOrderStatusSchema });
+
+/**
+ * After a courier is set: the courier page path with its token (shown once; open it on the
+ * courier's phone). Null when the courier was cleared. Prepend the site origin.
+ */
+export const SetShopOrderCourierResponseSchema = z.object({
+  order: ShopOrderDtoSchema,
+  courierPath: z.string().nullable(),
+});
+export type SetShopOrderCourierResponseDto = z.infer<typeof SetShopOrderCourierResponseSchema>;
+
+// ---- Courier page (merchant's own courier, opened by link, works offline) ----
+
+export const ShopCourierEventKindSchema = z.enum([
+  'picked_up',
+  'delivered',
+  'failed',
+  'cash_collected',
+]);
+export type ShopCourierEventKindDto = z.infer<typeof ShopCourierEventKindSchema>;
+
+/** One courier step. The id is made on the phone, so a step queued offline is stored once. */
+export const ShopCourierEventSchema = z.strictObject({
+  id: z.string().uuid(),
+  kind: ShopCourierEventKindSchema,
+  happenedAtMs: DecimalString,
+  /** Tiyin, for cash_collected. */
+  amount: DecimalString.optional(),
+  note: z.string().trim().max(300).optional(),
+});
+export type ShopCourierEventDto = z.infer<typeof ShopCourierEventSchema>;
+
+export const PostShopCourierEventsRequestSchema = z.strictObject({
+  events: z.array(ShopCourierEventSchema).min(1).max(50),
+});
+export type PostShopCourierEventsRequestDto = z.infer<typeof PostShopCourierEventsRequestSchema>;
+
+export const ShopCourierOrderResponseSchema = z.object({
+  order: ShopOrderDtoSchema,
+  shopTitle: z.string(),
+  shopPhone: z.string().nullable(),
+  /** Steps the server already has, oldest first. */
+  events: z.array(
+    z.object({
+      id: z.string(),
+      kind: ShopCourierEventKindSchema,
+      happenedAtMs: DecimalString,
+      amount: DecimalString.nullable(),
+      note: z.string().nullable(),
+    }),
+  ),
+});
+export type ShopCourierOrderResponseDto = z.infer<typeof ShopCourierOrderResponseSchema>;
+
+// ---- Kassa (hub device) ----
+
+/** The branch's shop orders for its kassa: open ones plus those closed lately. */
+export const DeviceShopOrdersResponseSchema = z.object({
+  /** False: the merchant turned off orders at the kassa (setting). */
+  enabled: z.boolean(),
+  /** How often the kassa should ask again, in seconds (setting). */
+  pollSeconds: z.number().int().min(5).max(600),
+  orders: z.array(ShopOrderDtoSchema),
+  serverNowMs: DecimalString,
+});
+export type DeviceShopOrdersResponseDto = z.infer<typeof DeviceShopOrdersResponseSchema>;
+
+/** The hub's answer to the kassa screen: the last list, the cashier's queued and refused steps. */
+export const HubShopOrdersViewSchema = z.object({
+  state: z.enum(['ok', 'unpaired', 'off']),
+  online: z.boolean(),
+  fetchedAtMs: DecimalString.nullable(),
+  orders: z.array(
+    ShopOrderDtoSchema.extend({ pending: z.boolean(), courierLink: z.string().nullable() }),
+  ),
+  pendingSteps: z.number().int().min(0),
+  dropped: z.array(
+    z.object({
+      step: z.object({
+        orderId: z.string(),
+        kind: z.enum(['status', 'courier']),
+        status: ShopOrderStatusSchema.optional(),
+      }),
+      code: z.string(),
+      atMs: DecimalString,
+    }),
+  ),
+});
+export type HubShopOrdersViewDto = z.infer<typeof HubShopOrdersViewSchema>;
+export type HubShopOrderDto = HubShopOrdersViewDto['orders'][number];

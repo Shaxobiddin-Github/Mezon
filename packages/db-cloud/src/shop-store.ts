@@ -106,9 +106,37 @@ export interface ShopOrderRow {
   readonly paymentMethod: ShopPaymentMethod;
   readonly courierName: string | null;
   readonly courierPhone: string | null;
+  /** The cabinet user who gave the order to the courier (null: the kassa did, or no courier). */
+  readonly courierAssignedBy: string | null;
+  readonly pickedUpAtMs: bigint | null;
+  readonly deliveredAtMs: bigint | null;
+  readonly cashCollectedTiyin: bigint | null;
   readonly createdAtMs: bigint;
   readonly updatedAtMs: bigint;
   readonly lines: readonly ShopOrderLineRow[];
+}
+
+export type ShopCourierEventKind = 'picked_up' | 'delivered' | 'failed' | 'cash_collected';
+
+export interface ShopCourierEventInput {
+  /** Made on the courier's phone: the same step sent twice is stored once. */
+  readonly id: UuidV7;
+  readonly kind: ShopCourierEventKind;
+  readonly happenedAtMs: bigint;
+  readonly amountTiyin: bigint | null;
+  readonly note: string | null;
+}
+
+export interface ShopCourierEventRow extends ShopCourierEventInput {
+  readonly receivedAtMs: bigint;
+}
+
+/** What courier steps may do to the order's status (merchant settings). */
+export interface ShopCourierEffects {
+  /** "Took the goods" moves a new/accepted order to ready. */
+  readonly pickupMarksReady: boolean;
+  /** "Delivered" closes the order (done). */
+  readonly deliveredClosesOrder: boolean;
 }
 
 export interface ShopLookup {
@@ -587,28 +615,46 @@ export class CloudShopStore {
     });
   }
 
-  /** The merchant's own courier for an open order (null clears it). */
+  /**
+   * The merchant's own courier for an open order (null clears it). A new courier gets a new link:
+   * `tokenHash` replaces the old one, so a link given to the previous courier stops working.
+   */
   async setOrderCourier(params: {
     readonly organizationId: UuidV7;
     readonly orderId: UuidV7;
     readonly courier: { readonly name: string; readonly phone: string | null } | null;
+    /** SHA-256 of the courier link token (ignored when the courier is cleared). */
+    readonly tokenHash?: string | null;
+    /** The cabinet user who assigned the courier; null when the kassa did. */
+    readonly assignedBy?: string | null;
+    /** Only orders of this branch (a kassa may touch only its own store's orders). */
+    readonly storeId?: string;
     readonly nowMs: UnixMs;
   }): Promise<ShopOrderRow> {
     return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      const c = params.courier;
       const upd = await client.query(
-        `UPDATE cloud_shop_orders SET courier_name = $3, courier_phone = $4, updated_at_ms = $5
-          WHERE organization_id = $1 AND id = $2 AND status IN ('new', 'accepted', 'ready')`,
+        `UPDATE cloud_shop_orders
+            SET courier_name = $3, courier_phone = $4, courier_token_hash = $5,
+                courier_assigned_by = $6, updated_at_ms = $7
+          WHERE organization_id = $1 AND id = $2 AND status IN ('new', 'accepted', 'ready')
+            AND ($8::text IS NULL OR store_id = $8)`,
         [
           params.organizationId,
           params.orderId,
-          params.courier?.name ?? null,
-          params.courier?.phone ?? null,
+          c?.name ?? null,
+          c?.phone ?? null,
+          c === null ? null : (params.tokenHash ?? null),
+          c === null ? null : (params.assignedBy ?? null),
           params.nowMs,
+          params.storeId ?? null,
         ],
       );
       if (upd.rowCount !== 1) {
         const cur = await readOrder(client, params.organizationId, params.orderId);
-        if (!cur) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+        if (!cur || (params.storeId !== undefined && !(await sameStore(client, params)))) {
+          throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+        }
         throw new DomainError('ORDER_INVALID_TRANSITION', 'The order is already closed');
       }
       const next = await readOrder(client, params.organizationId, params.orderId);
@@ -617,15 +663,162 @@ export class CloudShopStore {
     });
   }
 
+  /** The order a courier link opens, only with its token (null: wrong link or courier changed). */
+  async getOrderForCourier(
+    shop: ShopLookup,
+    orderId: UuidV7,
+    tokenHash: string,
+  ): Promise<ShopOrderRow | null> {
+    return withPgTenantContext(this.pool, shop.organizationId, async (_tx, client) => {
+      const ok = await client.query(
+        `SELECT 1 FROM cloud_shop_orders
+          WHERE organization_id = $1 AND id = $2 AND shop_id = $3 AND courier_token_hash = $4`,
+        [shop.organizationId, orderId, shop.shopId, tokenHash],
+      );
+      return ok.rowCount === 0 ? null : readOrder(client, shop.organizationId, orderId);
+    });
+  }
+
+  /**
+   * Stores the courier's steps (each once, by its phone-made id) and applies them to the order:
+   * times, collected cash and, per the merchant's settings, the status. A step that no longer
+   * fits (the order was cancelled meanwhile) is still kept in the log for the merchant to see.
+   * Returns the order after the steps and how many steps were new.
+   */
+  async recordCourierEvents(params: {
+    readonly organizationId: UuidV7;
+    readonly orderId: UuidV7;
+    readonly events: readonly ShopCourierEventInput[];
+    readonly effects: ShopCourierEffects;
+    readonly nowMs: UnixMs;
+  }): Promise<{ readonly order: ShopOrderRow; readonly accepted: number }> {
+    return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      const org = params.organizationId;
+      await client.query(
+        'SELECT id FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2 FOR UPDATE',
+        [org, params.orderId],
+      );
+      let accepted = 0;
+      const sorted = [...params.events].sort((a, b) =>
+        a.happenedAtMs < b.happenedAtMs ? -1 : a.happenedAtMs > b.happenedAtMs ? 1 : 0,
+      );
+      for (const e of sorted) {
+        const ins = await client.query(
+          `INSERT INTO cloud_shop_courier_events
+             (id, organization_id, created_at_ms, updated_at_ms, order_id, kind, happened_at_ms,
+              amount_tiyin, note)
+           VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
+          [e.id, org, params.nowMs, params.orderId, e.kind, e.happenedAtMs, e.amountTiyin, e.note],
+        );
+        if (ins.rowCount !== 1) continue;
+        accepted += 1;
+        const cur = await readOrder(client, org, params.orderId);
+        if (!cur) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+        if (e.kind === 'picked_up') {
+          const status =
+            params.effects.pickupMarksReady && (cur.status === 'new' || cur.status === 'accepted')
+              ? 'ready'
+              : cur.status;
+          await client.query(
+            `UPDATE cloud_shop_orders
+                SET picked_up_at_ms = COALESCE(picked_up_at_ms, $3), status = $4, updated_at_ms = $5
+              WHERE organization_id = $1 AND id = $2`,
+            [org, params.orderId, e.happenedAtMs, status, params.nowMs],
+          );
+        } else if (e.kind === 'delivered') {
+          const closes =
+            params.effects.deliveredClosesOrder &&
+            cur.status !== 'cancelled' &&
+            cur.status !== 'done';
+          await client.query(
+            `UPDATE cloud_shop_orders
+                SET delivered_at_ms = COALESCE(delivered_at_ms, $3),
+                    picked_up_at_ms = COALESCE(picked_up_at_ms, $3),
+                    status = $4, updated_at_ms = $5
+              WHERE organization_id = $1 AND id = $2`,
+            [org, params.orderId, e.happenedAtMs, closes ? 'done' : cur.status, params.nowMs],
+          );
+        } else if (e.kind === 'cash_collected' && e.amountTiyin !== null) {
+          await client.query(
+            `UPDATE cloud_shop_orders
+                SET cash_collected_tiyin = COALESCE(cash_collected_tiyin, 0) + $3, updated_at_ms = $4
+              WHERE organization_id = $1 AND id = $2`,
+            [org, params.orderId, e.amountTiyin, params.nowMs],
+          );
+        }
+      }
+      const order = await readOrder(client, org, params.orderId);
+      if (!order) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+      return { order, accepted };
+    });
+  }
+
+  /** The courier's steps for an order, oldest first. */
+  async listCourierEvents(organizationId: UuidV7, orderId: UuidV7): Promise<ShopCourierEventRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{
+        id: string;
+        kind: ShopCourierEventKind;
+        happened_at_ms: string;
+        amount_tiyin: string | null;
+        note: string | null;
+        created_at_ms: string;
+      }>(
+        `SELECT id, kind, happened_at_ms, amount_tiyin, note, created_at_ms
+           FROM cloud_shop_courier_events WHERE organization_id = $1 AND order_id = $2
+          ORDER BY happened_at_ms, id`,
+        [organizationId, orderId],
+      );
+      return res.rows.map((r) => ({
+        id: parseUuidV7(r.id),
+        kind: r.kind,
+        happenedAtMs: BigInt(r.happened_at_ms),
+        amountTiyin: r.amount_tiyin === null ? null : BigInt(r.amount_tiyin),
+        note: r.note,
+        receivedAtMs: BigInt(r.created_at_ms),
+      }));
+    });
+  }
+
+  /**
+   * One branch's orders for its kassa: every open one, plus those closed since `closedSinceMs`
+   * (so the kassa sees an order finish elsewhere and drops it). Newest first, at most 200.
+   */
+  async listStoreOrders(
+    organizationId: UuidV7,
+    storeId: string,
+    closedSinceMs: bigint,
+  ): Promise<ShopOrderRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{ id: string }>(
+        `SELECT id FROM cloud_shop_orders
+          WHERE organization_id = $1 AND store_id = $2
+            AND (status IN ('new', 'accepted', 'ready') OR updated_at_ms >= $3)
+          ORDER BY created_at_ms DESC LIMIT 200`,
+        [organizationId, storeId, closedSinceMs],
+      );
+      const out: ShopOrderRow[] = [];
+      for (const r of res.rows) {
+        const o = await readOrder(client, organizationId, r.id);
+        if (o) out.push(o);
+      }
+      return out;
+    });
+  }
+
   async setOrderStatus(params: {
     readonly organizationId: UuidV7;
     readonly orderId: UuidV7;
     readonly status: ShopOrderStatus;
+    /** Only orders of this branch (a kassa may touch only its own store's orders). */
+    readonly storeId?: string;
     readonly nowMs: UnixMs;
   }): Promise<ShopOrderRow> {
     return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
       const cur = await readOrder(client, params.organizationId, params.orderId);
-      if (!cur) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+      if (!cur || (params.storeId !== undefined && !(await sameStore(client, params)))) {
+        throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+      }
       if (!SHOP_ORDER_TRANSITIONS[cur.status].includes(params.status)) {
         throw new DomainError(
           'ORDER_INVALID_TRANSITION',
@@ -645,6 +838,17 @@ export class CloudShopStore {
       return next;
     });
   }
+}
+
+async function sameStore(
+  client: pg.PoolClient,
+  p: { readonly organizationId: UuidV7; readonly orderId: UuidV7; readonly storeId?: string },
+): Promise<boolean> {
+  const res = await client.query(
+    'SELECT 1 FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2 AND store_id = $3',
+    [p.organizationId, p.orderId, p.storeId ?? ''],
+  );
+  return res.rowCount === 1;
 }
 
 async function readShop(
@@ -701,12 +905,17 @@ async function readOrder(
     payment_method: ShopPaymentMethod;
     courier_name: string | null;
     courier_phone: string | null;
+    courier_assigned_by: string | null;
+    picked_up_at_ms: string | null;
+    delivered_at_ms: string | null;
+    cash_collected_tiyin: string | null;
     created_at_ms: string;
     updated_at_ms: string;
   }>(
     `SELECT id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
             total_tiyin, channel, delivery_fee_tiyin, delivery_zone, payment_method, courier_name,
-            courier_phone, created_at_ms, updated_at_ms
+            courier_phone, courier_assigned_by, picked_up_at_ms, delivered_at_ms,
+            cash_collected_tiyin, created_at_ms, updated_at_ms
        FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2`,
     [organizationId, orderId],
   );
@@ -740,6 +949,10 @@ async function readOrder(
     paymentMethod: o.payment_method,
     courierName: o.courier_name,
     courierPhone: o.courier_phone,
+    courierAssignedBy: o.courier_assigned_by,
+    pickedUpAtMs: o.picked_up_at_ms === null ? null : BigInt(o.picked_up_at_ms),
+    deliveredAtMs: o.delivered_at_ms === null ? null : BigInt(o.delivered_at_ms),
+    cashCollectedTiyin: o.cash_collected_tiyin === null ? null : BigInt(o.cash_collected_tiyin),
     createdAtMs: BigInt(o.created_at_ms),
     updatedAtMs: BigInt(o.updated_at_ms),
     lines: lines.rows.map((l) => ({

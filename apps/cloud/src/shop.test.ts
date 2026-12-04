@@ -957,4 +957,225 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
       await setting(key, null);
     }
   });
+
+  it('courier link: offline steps arrive once, pickup marks ready, delivered closes the order', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const placed = await server.inject({
+      method: 'POST',
+      url: '/api/v1/public/shops/non-uyi/orders',
+      payload: order([{ productId: productA, qty: '1000' }], {
+        fulfilment: 'delivery',
+        address: 'Chilonzor 9-kvartal',
+      }),
+      remoteAddress: '10.20.30.51',
+    });
+    expect(placed.statusCode, placed.payload).toBe(201);
+    const orderId = (JSON.parse(placed.payload) as { order: { id: string } }).order.id;
+    const assigned = await call(
+      'POST',
+      `/api/v1/admin/shop/orders/${orderId}/courier`,
+      { courier: { name: 'Jasur', phone: '+998 93 222 11 00' } },
+      h,
+    );
+    expect(assigned.statusCode, assigned.payload).toBe(200);
+    const path = (JSON.parse(assigned.payload) as { courierPath: string }).courierPath;
+    expect(path).toMatch(new RegExp(`^/kuryer/non-uyi/${orderId}\\?t=.{16,}$`));
+    const t = new URL(`http://x${path}`).searchParams.get('t') ?? '';
+    const courierUrl = `/api/v1/public/shops/non-uyi/courier/${orderId}`;
+
+    expect((await call('GET', `${courierUrl}?t=wrong-token-123456789`)).statusCode).toBe(404);
+    const view = await call('GET', `${courierUrl}?t=${t}`);
+    expect(view.statusCode, view.payload).toBe(200);
+    expect(JSON.parse(view.payload)).toMatchObject({
+      shopTitle: 'Non uyi',
+      order: { address: 'Chilonzor 9-kvartal', status: 'new' },
+      events: [],
+    });
+
+    // Steps queued on the phone while offline, sent together (and once more after a timeout).
+    const ev = (kind: string, at: bigint, extra: Record<string, unknown> = {}) => ({
+      id: idGen.nextId(),
+      kind,
+      happenedAtMs: String(at),
+      ...extra,
+    });
+    const picked = ev('picked_up', BigInt(nowMs) - 600_000n);
+    const batch = { events: [picked] };
+    const first = await call('POST', `${courierUrl}/events?t=${t}`, batch);
+    expect(first.statusCode, first.payload).toBe(200);
+    expect(JSON.parse(first.payload)).toMatchObject({ accepted: 1, order: { status: 'ready' } });
+    const again = await call('POST', `${courierUrl}/events?t=${t}`, batch);
+    expect(JSON.parse(again.payload)).toMatchObject({ accepted: 0, order: { status: 'ready' } });
+
+    const done = await call('POST', `${courierUrl}/events?t=${t}`, {
+      events: [
+        ev('cash_collected', BigInt(nowMs) - 60_000n, { amount: '1000000' }),
+        ev('delivered', BigInt(nowMs) - 59_000n),
+      ],
+    });
+    expect(done.statusCode, done.payload).toBe(200);
+    const doneBody = JSON.parse(done.payload) as {
+      accepted: number;
+      order: { status: string; cashCollected: string; deliveredAtMs: string };
+      events: { kind: string }[];
+    };
+    expect(doneBody).toMatchObject({
+      accepted: 2,
+      order: {
+        status: 'done',
+        cashCollected: '1000000',
+        deliveredAtMs: String(BigInt(nowMs) - 59_000n),
+      },
+    });
+    expect(doneBody.events.map((e) => e.kind)).toEqual([
+      'picked_up',
+      'cash_collected',
+      'delivered',
+    ]);
+
+    // A new courier gets a new link; the old one stops working.
+    const placed2 = await server.inject({
+      method: 'POST',
+      url: '/api/v1/public/shops/non-uyi/orders',
+      payload: order([{ productId: productA, qty: '1000' }], {
+        fulfilment: 'delivery',
+        address: 'Chilonzor 9-kvartal',
+      }),
+      remoteAddress: '10.20.30.52',
+    });
+    const id2 = (JSON.parse(placed2.payload) as { order: { id: string } }).order.id;
+    const courierPath = async (name: string) =>
+      (
+        JSON.parse(
+          (await call('POST', `/api/v1/admin/shop/orders/${id2}/courier`, { courier: { name } }, h))
+            .payload,
+        ) as { courierPath: string }
+      ).courierPath;
+    const oldPath = await courierPath('Jasur');
+    const newPath = await courierPath('Bobur');
+    expect(
+      (
+        await call(
+          'GET',
+          oldPath.replace('/kuryer/non-uyi/', '/api/v1/public/shops/non-uyi/courier/'),
+        )
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await call(
+          'GET',
+          newPath.replace('/kuryer/non-uyi/', '/api/v1/public/shops/non-uyi/courier/'),
+        )
+      ).statusCode,
+    ).toBe(200);
+
+    // The merchant may keep the closing for staff.
+    const off = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.courier.delivered_closes_order',
+      { value: false },
+      h,
+    );
+    expect(off.statusCode, off.payload).toBe(200);
+    const t2 = new URL(`http://x${newPath}`).searchParams.get('t') ?? '';
+    const kept = await call('POST', `/api/v1/public/shops/non-uyi/courier/${id2}/events?t=${t2}`, {
+      events: [ev('delivered', BigInt(nowMs))],
+    });
+    expect(JSON.parse(kept.payload)).toMatchObject({ order: { status: 'new' } });
+    await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.courier.delivered_closes_order',
+      { value: null },
+      h,
+    );
+  });
+
+  it('kassa: the branch device sees its shop orders, moves them and sets a courier', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const storeA = await withPgTenantContext(adminConn.pool, orgA, async (_tx, c) => {
+      const r = await c.query<{ store_id: string }>(
+        'SELECT store_id FROM cloud_shops WHERE organization_id = $1',
+        [orgA],
+      );
+      return r.rows[0].store_id;
+    });
+    const code = await call(
+      'POST',
+      '/api/v1/devices/pairing-codes',
+      { storeId: storeA, name: 'Kassa' },
+      h,
+    );
+    expect(code.statusCode, code.payload).toBe(201);
+    const pair = await call('POST', '/api/v1/devices/pair', {
+      code: (JSON.parse(code.payload) as { code: string }).code,
+      deviceId: idGen.nextId(),
+      platform: 'windows',
+      appVersion: '1.0.0',
+    });
+    expect(pair.statusCode, pair.payload).toBe(201);
+    const device = {
+      authorization: `Bearer ${(JSON.parse(pair.payload) as { deviceToken: string }).deviceToken}`,
+    };
+
+    expect((await call('GET', '/api/v1/devices/shop-orders')).statusCode).toBe(401);
+    const placed = await server.inject({
+      method: 'POST',
+      url: '/api/v1/public/shops/non-uyi/orders',
+      payload: order([{ productId: productA, qty: '1000' }]),
+      remoteAddress: '10.20.30.61',
+    });
+    const id = (JSON.parse(placed.payload) as { order: { id: string } }).order.id;
+    const list = async () =>
+      JSON.parse((await call('GET', '/api/v1/devices/shop-orders', undefined, device)).payload) as {
+        enabled: boolean;
+        pollSeconds: number;
+        orders: { id: string; status: string }[];
+      };
+    const first = await list();
+    expect(first).toMatchObject({ enabled: true, pollSeconds: 20 });
+    expect(first.orders.find((x) => x.id === id)?.status).toBe('new');
+
+    const moved = await call(
+      'POST',
+      `/api/v1/devices/shop-orders/${id}/status`,
+      { status: 'accepted' },
+      device,
+    );
+    expect(moved.statusCode, moved.payload).toBe(200);
+    // The same step sent again after a lost answer is a conflict the kassa can drop.
+    const dup = await call(
+      'POST',
+      `/api/v1/devices/shop-orders/${id}/status`,
+      { status: 'accepted' },
+      device,
+    );
+    expect(dup.statusCode).toBe(409);
+    const courier = await call(
+      'POST',
+      `/api/v1/devices/shop-orders/${id}/courier`,
+      { courier: { name: 'Sardor' } },
+      device,
+    );
+    expect(courier.statusCode, courier.payload).toBe(200);
+    expect((JSON.parse(courier.payload) as { courierPath: string }).courierPath).toMatch(
+      /^\/kuryer\//,
+    );
+
+    // Another organization's order is not the kassa's business.
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/v1/devices/shop-orders/${idGen.nextId()}/status`,
+          { status: 'accepted' },
+          device,
+        )
+      ).statusCode,
+    ).toBe(404);
+
+    await call('PUT', '/api/v1/admin/settings/shop.kassa.orders_enabled', { value: false }, h);
+    expect(await list()).toMatchObject({ enabled: false, orders: [] });
+    await call('PUT', '/api/v1/admin/settings/shop.kassa.orders_enabled', { value: null }, h);
+  });
 });

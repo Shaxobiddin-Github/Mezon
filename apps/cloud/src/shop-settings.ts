@@ -3,6 +3,7 @@ import { defineSetting } from './settings/registry.js';
 
 const GROUP = "Onlayn do'kon";
 const DELIVERY = 'Yetkazib berish';
+const KASSA = 'Kassa';
 
 /** One delivery zone of the merchant's own couriers. */
 const DeliveryZoneSchema = z.strictObject({
@@ -139,6 +140,57 @@ export const SHOP_SETTINGS = {
     hint: "O'chiq bo'lsa, kassasiz filialda bor qoldiqdan ko'p tovarni hisobdan chiqarib bo'lmaydi.",
     schema: z.boolean(),
     defaultValue: false,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  kassaOrdersEnabled: defineSetting({
+    key: 'shop.kassa.orders_enabled',
+    group: KASSA,
+    title: 'Onlayn buyurtmalar kassada koʻrinsin',
+    hint: "Yoqilgan bo'lsa, filial kassasi o'z buyurtmalarini ko'radi, qabul qiladi va savatga yuklab sotadi. Internet uzilsa, kassa oxirgi ro'yxatni ko'rsatib turadi va bosilgan holatlarni keyin yuboradi.",
+    schema: z.boolean(),
+    defaultValue: true,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  kassaPollSeconds: defineSetting({
+    key: 'shop.kassa.poll_seconds',
+    group: KASSA,
+    title: 'Kassa yangi buyurtmani necha soniyada tekshirsin',
+    hint: 'Kamroq bo‘lsa buyurtma tezroq ko‘rinadi, lekin internet ko‘proq ishlatiladi.',
+    schema: z.number().int().min(5).max(600),
+    defaultValue: 20,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  kassaClosedVisibleHours: defineSetting({
+    key: 'shop.kassa.closed_visible_hours',
+    group: KASSA,
+    title: 'Yopilgan buyurtma kassada necha soat koʻrinib tursin',
+    hint: "Topshirilgan yoki bekor qilingan buyurtmalar shu vaqtgacha kassa ro'yxatida qoladi.",
+    schema: z.number().int().min(0).max(168),
+    defaultValue: 12,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'count',
+  }),
+  courierPickupMarksReady: defineSetting({
+    key: 'shop.courier.pickup_marks_ready',
+    group: DELIVERY,
+    title: 'Kuryer «oldim» desa buyurtma tayyor holatiga o‘tsin',
+    hint: 'Kuryer sahifasida tovarni olganini belgilasa, buyurtma kassa va kabinetda «tayyor» bo‘lib ko‘rinadi.',
+    schema: z.boolean(),
+    defaultValue: true,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  courierDeliveredClosesOrder: defineSetting({
+    key: 'shop.courier.delivered_closes_order',
+    group: DELIVERY,
+    title: 'Kuryer «topshirdim» desa buyurtma yopilsin',
+    hint: "O'chiq bo'lsa, kuryer belgisi faqat ko'rinadi, buyurtmani xodim o'zi yopadi.",
+    schema: z.boolean(),
+    defaultValue: true,
     scopes: ['region', 'organization', 'store'],
     merchantEditable: true,
   }),

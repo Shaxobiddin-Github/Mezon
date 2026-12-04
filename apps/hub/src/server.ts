@@ -92,6 +92,8 @@ import { registerRulesRoutes } from './rules-routes.js';
 import { HubRulesService, nodeEd25519RulesVerifier } from './rules-service.js';
 import { HubLicenceService } from './licence-service.js';
 import { registerLicenceRoutes } from './licence-routes.js';
+import { HubShopOrdersService } from './shop-orders-service.js';
+import { registerShopOrdersRoutes } from './shop-orders-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { HubSyncPullService } from './sync-pull-service.js';
 import { HubSyncPullWorker } from './sync-pull-worker.js';
@@ -608,6 +610,14 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       logger,
     });
 
+    const shopOrdersService = new HubShopOrdersService({
+      cloud: cloudService,
+      cachePath: path.join(path.dirname(options.dbPath), 'shop-orders.json'),
+      nowMs: () => BigInt(clock.now()),
+      fetchFn: options.cloudFetchFn,
+      logger,
+    });
+
     const getLocalTenant = () => {
       const ctx = store.getActiveRuntimeContext();
       return ctx === null
@@ -797,6 +807,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
       () => store.getActiveRuntimeContext()?.config.organizationId ?? null,
     );
     registerLicenceRoutes(app, authService, licenceService);
+    registerShopOrdersRoutes(app, authService, shopOrdersService);
     const updateGate = new HubUpdateGate();
     registerUpdateGate(app, updateGate);
     registerSyncConflictRoutes(
@@ -889,6 +900,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
         pullWorker.start();
         fiscalWorker.start();
         licenceService.start();
+        shopOrdersService.start();
         if (
           lanPort !== undefined &&
           (options.lanPublicOrigin !== undefined || lanService.hasActiveTerminals())
@@ -913,6 +925,7 @@ export async function createHubServer(options: CreateHubServerOptions): Promise<
           fiscalWorker.stop();
           if (lanListener !== null) await lanListener.close();
           licenceService.stop();
+          shopOrdersService.stop();
           await app.close();
         } finally {
           connection.close();

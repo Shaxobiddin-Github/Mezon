@@ -1215,6 +1215,14 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     settings,
     business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
     orderStock: (p) => cabinetService.syncShopOrderStock(p),
+    requireDevice: async (req, reply) => {
+      try {
+        return (await requireDeviceAuth(req, reply)).device;
+      } catch (err) {
+        if (reply.sent) return null;
+        throw err;
+      }
+    },
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {

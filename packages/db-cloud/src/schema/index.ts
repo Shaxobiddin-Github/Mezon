@@ -27,6 +27,7 @@ export {
   cloudShopProducts,
   cloudShopOrders,
   cloudShopOrderLines,
+  cloudShopCourierEvents,
 } from './shop-tables.js';
 export { platformAdmins, platformSessions, platformAuditLog } from './platform-tables.js';
 export {

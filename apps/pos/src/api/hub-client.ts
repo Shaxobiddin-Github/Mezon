@@ -14,6 +14,8 @@ import {
   SetFiscalModeResponseSchema,
   type LicenceStatusResponseDto,
   LicenceStatusResponseSchema,
+  type HubShopOrdersViewDto,
+  HubShopOrdersViewSchema,
   type FiscalDocDto,
   FiscalDocResponseSchema,
   type FiscalStatusResponse,
@@ -809,6 +811,49 @@ export class HubApiClient {
       method: 'GET',
       path: '/licence/status',
       responseSchema: LicenceStatusResponseSchema,
+    });
+  }
+
+  /** Stage 4: the branch's shop orders (the last list when offline, with queued steps). */
+  async getShopOrders(refresh = false): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: refresh ? 'POST' : 'GET',
+      path: refresh ? '/shop-orders/refresh' : '/shop-orders',
+      ...(refresh ? { body: {} } : {}),
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async setShopOrderStatus(
+    orderId: string,
+    status: 'accepted' | 'ready' | 'done' | 'cancelled',
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/status`,
+      body: { status },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async setShopOrderCourier(
+    orderId: string,
+    courier: { readonly name: string; readonly phone?: string } | null,
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/courier`,
+      body: { courier },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async clearDroppedShopOrderSteps(): Promise<void> {
+    await this.request({
+      method: 'POST',
+      path: '/shop-orders/dropped/clear',
+      body: {},
+      responseSchema: z.object({ ok: z.literal(true) }),
     });
   }
 

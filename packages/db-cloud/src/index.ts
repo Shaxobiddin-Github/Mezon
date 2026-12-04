@@ -230,6 +230,10 @@ export {
   type ShopOrderLineRow,
   type ShopOrderRow,
   type ShopOrderStatus,
+  type ShopCourierEffects,
+  type ShopCourierEventInput,
+  type ShopCourierEventKind,
+  type ShopCourierEventRow,
   type ShopProductRow,
   type ShopSettings,
 } from './shop-store.js';
