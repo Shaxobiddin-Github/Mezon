@@ -36,6 +36,7 @@ import {
   CloudCabinetStore,
   CloudEventStore,
   CloudSettingsStore,
+  CloudTicketStore,
   CloudShopStore,
   IdentityStore,
   CloudEventWriter,
@@ -98,11 +99,15 @@ import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
-import { IdentityService } from './identity/identity-service.js';
+import { IdentityError, IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
+import { createTicketOperatorGuard } from './tickets/operator-guard.js';
+import { type TicketRoutesDeps, registerTicketRoutes } from './tickets/ticket-routes.js';
+import { TicketService } from './tickets/ticket-service.js';
+import { loadTicketPolicy } from './tickets/ticket-settings.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
@@ -1154,6 +1159,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
+  // Operators of the ticket desk are platform staff; without the panel there is no operator side.
+  let ticketOperator: TicketRoutesDeps['operator'];
   // Platform superadmin panel: its own database role and pool, its own token secret and audience.
   if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
     const platformConn =
@@ -1174,11 +1181,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     }
     if (platformReady) {
       const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
+      const platformJwt = new PlatformJwtService(config.platformJwtSecret);
+      const platformStore = new PlatformStore(platformConn.pool, idGen);
+      ticketOperator = createTicketOperatorGuard({
+        platformJwt,
+        store: platformStore,
+        allowedIps: config.platformAllowedIps,
+        clock,
+      });
       registerPlatformRoutes(app, {
         config,
         platformSecret: config.platformJwtSecret,
-        platformJwt: new PlatformJwtService(config.platformJwtSecret),
-        store: new PlatformStore(platformConn.pool, idGen),
+        platformJwt,
+        store: platformStore,
         tenantStore: new CloudTenantStore(platformConn.pool),
         licenceStore: platformLicenceStore,
         licenceService: new CloudLicenceService(platformLicenceStore, trustedLicenceKeys),
@@ -1199,40 +1214,65 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
+  let identityService: IdentityService | undefined;
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    registerIdentityRoutes(app, {
-      policy: httpPolicy,
-      service: new IdentityService({
-        store: new IdentityStore(conn.pool),
-        tokens: new AccountTokenService(config.jwtSecret),
-        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        // The numbers come from the settings mechanism; what a caller pinned down wins.
-        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
-        loginCodeText: async ({ code, ttlSec, locale }) =>
-          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
-            code,
-            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
-            sender: await settings.get(MESSAGING_SETTINGS.senderName),
-          }),
-        onEvent: (e) => {
-          if (e.name === 'login_code.requested') {
-            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
-          } else {
-            void events.record(
-              e.name === 'account.created'
-                ? PLATFORM_EVENTS.accountCreated
-                : PLATFORM_EVENTS.accountSignedIn,
-              { platform: e.platform },
-              { accountId: e.accountId, source: e.platform },
-            );
-          }
-        },
-        idGen,
-        clock,
-      }),
+    identityService = new IdentityService({
+      store: new IdentityStore(conn.pool),
+      tokens: new AccountTokenService(config.jwtSecret),
+      sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+      // The numbers come from the settings mechanism; what a caller pinned down wins.
+      policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+      loginCodeText: async ({ code, ttlSec, locale }) =>
+        renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+          code,
+          ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+          sender: await settings.get(MESSAGING_SETTINGS.senderName),
+        }),
+      onEvent: (e) => {
+        if (e.name === 'login_code.requested') {
+          void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+        } else {
+          void events.record(
+            e.name === 'account.created'
+              ? PLATFORM_EVENTS.accountCreated
+              : PLATFORM_EVENTS.accountSignedIn,
+            { platform: e.platform },
+            { accountId: e.accountId, source: e.platform },
+          );
+        }
+      },
+      idGen,
+      clock,
     });
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identityService });
   }
+  // Complaints and requests (specification 11.4). Registered always; every route answers
+  // 404 TICKETS_OFF until `support.tickets.enabled` is switched on.
+  registerTicketRoutes(app, {
+    service: new TicketService({
+      store: new CloudTicketStore(conn.pool, () => idGen.nextId()),
+      policy: () => loadTicketPolicy(settings),
+      clock,
+    }),
+    clock,
+    resolveAccount: async (req) => {
+      const header = req.headers.authorization;
+      if (!identityService || !header?.startsWith('Bearer ')) return null;
+      try {
+        const who = await identityService.authenticate(header.slice(7).trim());
+        return {
+          accountId: who.account.id,
+          name: who.account.displayName,
+          memberships: who.memberships,
+        };
+      } catch (err) {
+        if (err instanceof IdentityError) return null;
+        throw err;
+      }
+    },
+    ...(ticketOperator ? { operator: ticketOperator } : {}),
+  });
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
   const toParkedDto = (r: CloudParkedEventRecord): CloudParkedEventDto => ({
     id: parseUuidV7(r.id),

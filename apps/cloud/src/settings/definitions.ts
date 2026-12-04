@@ -5,6 +5,7 @@ import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
+import { TICKET_SETTINGS } from '../tickets/ticket-settings.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
 
@@ -148,6 +149,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(TICKET_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
