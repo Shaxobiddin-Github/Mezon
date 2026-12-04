@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { type I18nKey, t } from '@mezon/i18n';
 import { useAuthStore } from '../state/auth.js';
+import { hiddenTabs, useBusinessStore } from '../state/business.js';
 import { GuzarMark } from './GuzarMark.js';
 import { Icon, type IconName } from './Icon.js';
 import { LocaleSelect } from './LocaleSelect.js';
@@ -62,10 +63,13 @@ const Brand: React.FC = () => (
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab }) => {
   const { user, logout } = useAuthStore();
   const [open, setOpen] = useState(false);
+  const profile = useBusinessStore((s) => s.profile);
+  const catalog = useBusinessStore((s) => s.catalog);
+  const hidden = hiddenTabs(profile, catalog);
 
   const nav = (
     <nav className="flex flex-col gap-1" aria-label={t('admin.brand')}>
-      {TABS.map((tab) => {
+      {TABS.filter((tab) => !hidden.has(tab.id)).map((tab) => {
         const active = currentTab === tab.id;
         return (
           <button

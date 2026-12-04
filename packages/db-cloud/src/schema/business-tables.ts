@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, doublePrecision, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, doublePrecision, integer, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { pgBigint, pgUuidV7 } from '../columns.js';
 import { cloudSchemaRegistry } from './registry-instance.js';
 
@@ -19,6 +19,12 @@ export const businessTypes = cloudSchemaRegistry.defineTable(
     modulesJson: text('modules_json').notNull(),
     /** JSON array of document kinds a merchant must upload before approval. */
     requiredDocumentsJson: text('required_documents_json').notNull().default('[]'),
+    /**
+     * Stage 10: JSON object {settingKey: value} written to a merchant's own settings when it picks
+     * this type (only keys the merchant has not set itself), e.g. a barbershop opens booking.
+     */
+    settingsPresetJson: text('settings_preset_json').notNull().default('{}'),
+    sortOrder: integer('sort_order').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
   }),
   (self) => [

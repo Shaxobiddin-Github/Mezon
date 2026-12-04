@@ -145,10 +145,28 @@ describePg('@mezon/cloud - business core: type, branch profile, working hours (p
     expect(res.status).toBe(200);
     const keys = (res.body.businessTypes as Json[]).map((t) => t.key);
     expect(keys).toEqual(
-      expect.arrayContaining(['shop', 'restaurant', 'pharmacy', 'barbershop', 'food_court']),
+      expect.arrayContaining([
+        'shop',
+        'restaurant',
+        'pharmacy',
+        'barbershop',
+        'food_court',
+        'wholesale',
+      ]),
     );
+    // Stage 10: the platform's order (sort_order) and the modules built since phase 0.
+    expect(keys[0]).toBe('shop');
     const shop = (res.body.businessTypes as Json[]).find((t) => t.key === 'shop');
-    expect(shop?.modules).toEqual(['goods_stock', 'delivery', 'pickup']);
+    expect(shop?.modules).toEqual([
+      'goods_stock',
+      'weight_goods',
+      'delivery',
+      'pickup',
+      'own_couriers',
+    ]);
+    const barbershop = (res.body.businessTypes as Json[]).find((t) => t.key === 'barbershop');
+    expect(barbershop?.settingsPreset).toEqual({ 'booking.online_enabled': true });
+    expect((res.body.moduleCatalog as Json[]).length).toBeGreaterThan(10);
     expect(shop?.name['uz-Latn']).toBe("Do'kon");
   });
 

@@ -1148,6 +1148,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
     onEvent: (e) => {
       const at = { organizationId: e.organizationId };
       if (e.name === 'merchant.profile_saved') {
@@ -1207,6 +1208,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         cabinetJwt: jwtService,
         idGen,
         clock,
+        settings,
+        businessTypes: new CloudBusinessStore(platformConn.pool, () => idGen.nextId()),
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
       });
     }
