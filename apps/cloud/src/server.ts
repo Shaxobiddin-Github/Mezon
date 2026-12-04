@@ -35,6 +35,7 @@ import {
   CloudBusinessStore,
   CloudCabinetStore,
   CloudEventStore,
+  CloudLegalStore,
   CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
@@ -101,6 +102,8 @@ import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { consentMembershipKinds, registerLegalRoutes } from './legal/legal-routes.js';
+import { LegalService } from './legal/legal-service.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
@@ -1201,36 +1204,73 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    registerIdentityRoutes(app, {
-      policy: httpPolicy,
-      service: new IdentityService({
-        store: new IdentityStore(conn.pool),
-        tokens: new AccountTokenService(config.jwtSecret),
-        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        // The numbers come from the settings mechanism; what a caller pinned down wins.
-        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
-        loginCodeText: async ({ code, ttlSec, locale }) =>
-          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
-            code,
-            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
-            sender: await settings.get(MESSAGING_SETTINGS.senderName),
-          }),
-        onEvent: (e) => {
-          if (e.name === 'login_code.requested') {
-            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
-          } else {
-            void events.record(
-              e.name === 'account.created'
-                ? PLATFORM_EVENTS.accountCreated
-                : PLATFORM_EVENTS.accountSignedIn,
-              { platform: e.platform },
-              { accountId: e.accountId, source: e.platform },
-            );
-          }
-        },
-        idGen,
-        clock,
-      }),
+    // Legal documents and the consent registry; asks nobody anything until it is switched on.
+    const legal = new LegalService({
+      store: new CloudLegalStore(conn.pool, () => idGen.nextId()),
+      settings,
+      clock,
+    });
+    const identityService = new IdentityService({
+      store: new IdentityStore(conn.pool),
+      tokens: new AccountTokenService(config.jwtSecret),
+      sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+      // The numbers come from the settings mechanism; what a caller pinned down wins.
+      policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+      loginCodeText: async ({ code, ttlSec, locale }) =>
+        renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+          code,
+          ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+          sender: await settings.get(MESSAGING_SETTINGS.senderName),
+        }),
+      onEvent: (e) => {
+        if (e.name === 'login_code.requested') {
+          void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+        } else {
+          void events.record(
+            e.name === 'account.created'
+              ? PLATFORM_EVENTS.accountCreated
+              : PLATFORM_EVENTS.accountSignedIn,
+            { platform: e.platform },
+            { accountId: e.accountId, source: e.platform },
+          );
+        }
+      },
+      // Consent must never stand between a person and signing in: a failure here is logged
+      // and the client simply learns nothing about consents from this answer.
+      legalAtSignIn: async (input) => {
+        try {
+          if (!(await legal.isEnabled())) return null;
+          await legal.accept({
+            account: input.account,
+            versionIds: input.acceptedVersionIds,
+            strict: false,
+            evidence: {
+              context: 'sign_in',
+              locale: input.account.locale,
+              platform: input.platform,
+              sessionId: input.sessionId,
+              ip: input.ip,
+              userAgent: input.userAgent,
+            },
+          });
+          const status = await legal.status({
+            account: input.account,
+            membershipKinds: consentMembershipKinds(input),
+          });
+          return { consentRequired: status.consentRequired };
+        } catch (err) {
+          app.log.warn({ err }, 'legal consent hook failed at sign-in');
+          return null;
+        }
+      },
+      idGen,
+      clock,
+    });
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identityService });
+    registerLegalRoutes(app, {
+      service: legal,
+      authenticate: (token) => identityService.authenticate(token),
+      clock,
     });
   }
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
