@@ -7,7 +7,8 @@ import type {
 } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { adminApi } from '../api-client.js';
+import { AdminApiError, adminApi } from '../api-client.js';
+import { textToMilli } from './SaleRulesEditor.js';
 import {
   describeApiError,
   formatDateTime,
@@ -115,6 +116,83 @@ const CourierField: React.FC<{
           <span className="w-full text-xs text-slate-500">{t('admin.courier.linkHint')}</span>
         </div>
       )}
+    </div>
+  );
+};
+
+const isMeasured = (unit: string) => unit !== 'dona' && unit !== 'qadoq';
+
+/** Stage 6: staff weigh the goods sold by measure; the order total follows the scale. */
+const WeighField: React.FC<{
+  readonly order: ShopOrderDto;
+  readonly onSaved: (o: ShopOrderDto) => void;
+  readonly onError: (message: string) => void;
+}> = ({ order, onSaved, onError }) => {
+  const measured = order.lines.filter((l) => l.id && isMeasured(l.unit));
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [askCustomer, setAskCustomer] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  if (measured.length === 0) return null;
+  const save = async () => {
+    const lines = [];
+    for (const l of measured) {
+      const raw = values[l.id ?? ''];
+      if (raw === undefined || raw.trim() === '') continue;
+      const qty = textToMilli(raw);
+      if (!qty) {
+        onError(t('admin.weigh.bad'));
+        return;
+      }
+      lines.push({ lineId: l.id ?? '', qty });
+    }
+    if (lines.length === 0) return;
+    try {
+      const res = await adminApi.weighShopOrder(order.id, lines, agreed);
+      setAskCustomer(false);
+      setAgreed(false);
+      setValues({});
+      onSaved(res.order);
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 409) {
+        setAskCustomer(true);
+        return;
+      }
+      onError(describeApiError(err));
+    }
+  };
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-lg bg-slate-50 p-3 text-sm"
+      data-testid="weigh-field"
+    >
+      <span className="font-semibold">{t('admin.weigh.title')}</span>
+      {measured.map((l) => (
+        <label key={l.id} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-32">{l.name}</span>
+          <input
+            className="w-28 rounded-lg border border-slate-200 px-2 py-1 text-base"
+            inputMode="decimal"
+            placeholder={formatQty(l.qty)}
+            value={values[l.id ?? ''] ?? ''}
+            onChange={(e) => setValues((v) => ({ ...v, [l.id ?? '']: e.target.value }))}
+          />
+          <span className="text-slate-500">
+            {unitLabel(l.unit)}
+            {l.weighed && l.orderedQty
+              ? ` · ${t('admin.weigh.ordered', { qty: formatQty(l.orderedQty) })}`
+              : ''}
+          </span>
+        </label>
+      ))}
+      {askCustomer && (
+        <label className="flex items-center gap-2 rounded-lg bg-amber-50 px-2 py-1 text-amber-900">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          {t('admin.weigh.over')}
+        </label>
+      )}
+      <button type="button" className="btn btn-soft w-fit" onClick={() => void save()}>
+        {t('admin.weigh.save')}
+      </button>
     </div>
   );
 };
@@ -451,6 +529,15 @@ export const OnlineShopView: React.FC = () => {
                     </li>
                   ))}
                 </ul>
+                {NEXT[o.status].length > 0 && (
+                  <WeighField
+                    order={o}
+                    onSaved={(next) =>
+                      setOrders((prev) => prev.map((x) => (x.id === next.id ? next : x)))
+                    }
+                    onError={setError}
+                  />
+                )}
                 {o.fulfilment === 'delivery' && <CourierProgress order={o} />}
                 {o.fulfilment === 'delivery' && NEXT[o.status].length > 0 && (
                   <CourierField

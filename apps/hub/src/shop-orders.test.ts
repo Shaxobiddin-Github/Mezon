@@ -52,6 +52,9 @@ function fakeCloud() {
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body as string) as { status?: string; courier?: unknown };
       state.posts.push(`${u.pathname} ${JSON.stringify(body)}`);
+      if (u.pathname.endsWith('/weights')) {
+        return json(200, { order: order(state.status) });
+      }
       if (u.pathname.endsWith('/status')) {
         if (!(next[state.status] ?? []).includes(body.status ?? '')) {
           return json(409, { code: 'ORDER_INVALID_TRANSITION' });
@@ -152,6 +155,39 @@ describe('HubShopOrdersService (stage 4: shop orders at the kassa, offline queue
     });
     svc.clearDropped();
     expect((await svc.getView()).dropped).toEqual([]);
+  });
+
+  it('weighed quantities wait offline and show at once on the kassa', async () => {
+    const cloud = fakeCloud();
+    const svc = make(cloud.fetchFn);
+    await svc.refresh();
+    cloud.state.up = false;
+    const lineId = '01890000-0000-7000-8000-0000000000c1';
+    const base = order('new');
+    // The cached order has a line id (as the cloud sends it).
+    fs.writeFileSync(
+      path.join(dir, 'shop-orders.json'),
+      JSON.stringify({
+        ...JSON.parse(fs.readFileSync(path.join(dir, 'shop-orders.json'), 'utf8')),
+        orders: [{ ...base, lines: [{ ...base.lines[0], id: lineId, unit: 'kg' }] }],
+      }),
+    );
+    const view = await svc.enqueue({
+      orderId: ORDER,
+      kind: 'weights',
+      weights: [{ lineId, qty: '2300' }],
+      allowOver: true,
+    });
+    expect(view.orders[0]?.lines[0]).toMatchObject({
+      qty: '2300',
+      orderedQty: '2000',
+      weighed: true,
+    });
+    cloud.state.up = true;
+    await svc.refresh();
+    expect(cloud.state.posts).toEqual([
+      `/api/v1/devices/shop-orders/${ORDER}/weights {"lines":[{"lineId":"${lineId}","qty":"2300"}],"allowOver":true}`,
+    ]);
   });
 
   it('an unknown order is refused; an unpaired hub shows nothing', async () => {

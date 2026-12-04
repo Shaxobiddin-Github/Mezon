@@ -90,6 +90,8 @@ export interface ShopOrderLineOption {
 }
 
 export interface ShopOrderLineRow {
+  /** Line id (empty until saved). */
+  readonly id: string;
   readonly productId: string;
   readonly name: string;
   readonly unit: string;
@@ -98,6 +100,9 @@ export interface ShopOrderLineRow {
   readonly priceTiyin: bigint;
   readonly totalTiyin: bigint;
   readonly options: readonly ShopOrderLineOption[];
+  /** Quantity the shopper ordered, set once staff entered the weighed quantity. */
+  readonly orderedQtyMilli: bigint | null;
+  readonly weighedAtMs: bigint | null;
 }
 
 /** A modifier group as stored (the contracts schema validated it; prices are tiyin strings). */
@@ -566,6 +571,9 @@ export class CloudShopStore {
         const lineTotal = (price * qtyMilli + 500n) / 1000n;
         total += lineTotal;
         lines.push({
+          id: '',
+          orderedQtyMilli: null,
+          weighedAtMs: null,
           productId,
           name: p.name,
           unit: p.unit,
@@ -936,6 +944,82 @@ export class CloudShopStore {
     });
   }
 
+  /**
+   * Stage 6: staff enter what the goods really weighed. Each line's quantity and total follow
+   * the scale (the ordered quantity is kept); the order total is the new goods total plus the
+   * delivery fee. Only goods sold by measure, only while the order is open. A weight above the
+   * merchant's allowed overweight needs `allowOver` (staff asked the customer).
+   */
+  async weighOrderLines(params: {
+    readonly organizationId: UuidV7;
+    readonly orderId: UuidV7;
+    readonly weights: readonly { readonly lineId: string; readonly qtyMilli: bigint }[];
+    /** Largest overweight in percent without the customer's yes; null = no limit. */
+    readonly maxOverPercent: number | null;
+    readonly allowOver: boolean;
+    /** Only orders of this branch (kassa). */
+    readonly storeId?: string;
+    readonly nowMs: UnixMs;
+  }): Promise<ShopOrderRow> {
+    return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      const org = params.organizationId;
+      const cur = await readOrder(client, org, params.orderId);
+      if (!cur || (params.storeId !== undefined && !(await sameStore(client, params)))) {
+        throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+      }
+      if (cur.status !== 'new' && cur.status !== 'accepted' && cur.status !== 'ready') {
+        throw new DomainError('ORDER_INVALID_TRANSITION', 'The order is already closed');
+      }
+      const over: string[] = [];
+      for (const w of params.weights) {
+        const line = cur.lines.find((l) => l.id === w.lineId);
+        if (line === undefined) throw new DomainError('VALIDATION_ERROR', 'Unknown order line');
+        if (line.unit === 'dona' || line.unit === 'qadoq') {
+          throw new DomainError('INVALID_UNIT_QUANTITY', 'Only goods sold by measure are weighed');
+        }
+        if (w.qtyMilli <= 0n || w.qtyMilli > 1_000_000_000n) {
+          throw new DomainError('VALIDATION_ERROR', 'Weight out of range');
+        }
+        const ordered = line.orderedQtyMilli ?? line.qtyMilli;
+        if (
+          params.maxOverPercent !== null &&
+          !params.allowOver &&
+          w.qtyMilli * 100n > ordered * BigInt(100 + params.maxOverPercent)
+        ) {
+          over.push(line.id);
+        }
+      }
+      if (over.length > 0) {
+        throw new DomainError('WEIGHT_OVER_LIMIT', 'Weighed more than allowed; ask the customer', {
+          details: { lineIds: over, maxOverPercent: params.maxOverPercent },
+        });
+      }
+      for (const w of params.weights) {
+        await client.query(
+          `UPDATE cloud_shop_order_lines
+              SET ordered_qty_milli = COALESCE(ordered_qty_milli, qty_milli),
+                  qty_milli = $4,
+                  total_tiyin = (price_tiyin * $4 + 500) / 1000,
+                  weighed_at_ms = $5, updated_at_ms = $5
+            WHERE organization_id = $1 AND order_id = $2 AND id = $3`,
+          [org, params.orderId, w.lineId, w.qtyMilli, params.nowMs],
+        );
+      }
+      await client.query(
+        `UPDATE cloud_shop_orders o
+            SET total_tiyin = o.delivery_fee_tiyin + COALESCE(
+                  (SELECT SUM(l.total_tiyin) FROM cloud_shop_order_lines l
+                    WHERE l.organization_id = o.organization_id AND l.order_id = o.id::text), 0),
+                updated_at_ms = $3
+          WHERE o.organization_id = $1 AND o.id = $2`,
+        [org, params.orderId, params.nowMs],
+      );
+      const next = await readOrder(client, org, params.orderId);
+      if (!next) throw new Error('order vanished');
+      return next;
+    });
+  }
+
   async setOrderStatus(params: {
     readonly organizationId: UuidV7;
     readonly orderId: UuidV7;
@@ -1142,8 +1226,12 @@ async function readOrder(
           productId: string | null;
         }[]
       | null;
+    id: string;
+    ordered_qty_milli: string | null;
+    weighed_at_ms: string | null;
   }>(
-    `SELECT product_id, name, unit, qty_milli, price_tiyin, total_tiyin, options FROM cloud_shop_order_lines
+    `SELECT id, product_id, name, unit, qty_milli, price_tiyin, total_tiyin, options,
+            ordered_qty_milli, weighed_at_ms FROM cloud_shop_order_lines
       WHERE organization_id = $1 AND order_id = $2 ORDER BY created_at_ms, id`,
     [organizationId, orderId],
   );
@@ -1177,6 +1265,9 @@ async function readOrder(
       priceTiyin: BigInt(l.price_tiyin),
       totalTiyin: BigInt(l.total_tiyin),
       options: (l.options ?? []).map((o) => ({ ...o, priceTiyin: BigInt(o.priceTiyin) })),
+      id: l.id,
+      orderedQtyMilli: l.ordered_qty_milli === null ? null : BigInt(l.ordered_qty_milli),
+      weighedAtMs: l.weighed_at_ms === null ? null : BigInt(l.weighed_at_ms),
     })),
   };
 }

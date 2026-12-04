@@ -1024,6 +1024,8 @@ export {
   ShopProductMenuSchema,
   type ShopProductMenuDto,
   ShopMenusResponseSchema,
+  WeighShopOrderRequestSchema,
+  type WeighShopOrderRequestDto,
   type HubShopOrdersViewDto,
   type HubShopOrderDto,
 } from './shop.js';

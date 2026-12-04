@@ -1330,4 +1330,89 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     ) as { menus: { productId: string; modifierGroups: unknown[] }[] };
     expect(menus.menus.find((m) => m.productId === productA)?.modifierGroups).toEqual([]);
   });
+
+  it('goods by weight: staff enter the scale, totals follow, overweight needs the customer', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const apple = idGen.nextId();
+    const writer = new CloudEventWriter(appConn.pool, new CloudSyncPushStore(appConn.pool), idGen);
+    const res = await writer.write({
+      organizationId: orgA,
+      nowMs,
+      commands: [
+        {
+          entity: 'products',
+          entityId: apple,
+          type: 'product.created',
+          payload: { ...productPayload(orgA, apple, 'Olma'), unit: 'kg', unlimited: true },
+        },
+      ],
+    });
+    expect(res.results[0]?.status).toBe('accepted');
+    const pub = await call(
+      'PUT',
+      '/api/v1/admin/shop/products',
+      { productIds: [apple], isPublished: true },
+      h,
+    );
+    expect(pub.statusCode, pub.payload).toBe(200);
+
+    const placed = await server.inject({
+      method: 'POST',
+      url: '/api/v1/public/shops/non-uyi/orders',
+      payload: order([
+        { productId: apple, qty: '1500' },
+        { productId: productA, qty: '1000' },
+      ]),
+      remoteAddress: '10.20.32.1',
+    });
+    expect(placed.statusCode, placed.payload).toBe(201);
+    const o = (
+      JSON.parse(placed.payload) as {
+        order: { id: string; total: string; lines: { id: string; productId: string }[] };
+      }
+    ).order;
+    expect(o.total).toBe('2500000');
+    const appleLine = o.lines.find((l) => l.productId === apple)!.id;
+    const breadLine = o.lines.find((l) => l.productId === productA)!.id;
+    const weigh = (lines: { lineId: string; qty: string }[], allowOver?: boolean) =>
+      call(
+        'POST',
+        `/api/v1/admin/shop/orders/${o.id}/weights`,
+        { lines, ...(allowOver ? { allowOver } : {}) },
+        h,
+      );
+
+    const over = await weigh([{ lineId: appleLine, qty: '1700' }]);
+    expect(over.statusCode).toBe(409);
+    expect(JSON.parse(over.payload)).toMatchObject({ code: 'WEIGHT_OVER_LIMIT' });
+    expect((await weigh([{ lineId: breadLine, qty: '1000' }])).statusCode).toBe(400);
+
+    const ok = await weigh([{ lineId: appleLine, qty: '1600' }]);
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect(JSON.parse(ok.payload)).toMatchObject({
+      order: {
+        total: '2600000',
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        lines: expect.arrayContaining([
+          expect.objectContaining({
+            id: appleLine,
+            qty: '1600',
+            orderedQty: '1500',
+            weighed: true,
+            total: '1600000',
+          }),
+        ]),
+      },
+    });
+    // Weighed again with the customer's yes: the ordered quantity stays the first one.
+    const yes = await weigh([{ lineId: appleLine, qty: '1800' }], true);
+    expect(JSON.parse(yes.payload)).toMatchObject({ order: { total: '2800000' } });
+    const line = (
+      JSON.parse(yes.payload) as { order: { lines: { id: string; orderedQty?: string }[] } }
+    ).order.lines.find((l) => l.id === appleLine);
+    expect(line?.orderedQty).toBe('1500');
+
+    await call('POST', `/api/v1/admin/shop/orders/${o.id}/status`, { status: 'cancelled' }, h);
+    expect((await weigh([{ lineId: appleLine, qty: '1500' }])).statusCode).toBe(409);
+  });
 });

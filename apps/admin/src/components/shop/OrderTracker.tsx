@@ -43,6 +43,14 @@ export const OrderTracker: React.FC<{
         </span>
       </div>
       <div className="px-4 py-4 sm:px-5">
+        {order.lines.some((l) => l.weighed) && order.status !== 'cancelled' && (
+          <p
+            className="mb-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800"
+            data-testid="shop-order-weighed"
+          >
+            {t('shop.public.weighed', { total: formatSom(order.total) })}
+          </p>
+        )}
         {order.status === 'cancelled' ? (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
             {t('shop.public.status.cancelled')}

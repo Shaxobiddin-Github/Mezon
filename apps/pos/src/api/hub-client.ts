@@ -848,6 +848,20 @@ export class HubApiClient {
     });
   }
 
+  /** Stage 6: weighed quantities (milli-units) of an order's goods sold by measure. */
+  async weighShopOrder(
+    orderId: string,
+    lines: readonly { readonly lineId: string; readonly qty: string }[],
+    allowOver: boolean,
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/weights`,
+      body: { lines, ...(allowOver ? { allowOver: true } : {}) },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
   async clearDroppedShopOrderSteps(): Promise<void> {
     await this.request({
       method: 'POST',
