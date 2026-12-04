@@ -1374,9 +1374,14 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
       'shift.force_end',
       'shift.start',
     ]);
-    await call('POST', '/api/v1/platform/staff/shift.viewer/disable', token, {
-      reason: 'sinov tugadi',
-    });
+    // Disabling needs a fresh code; it also closes the account's sessions.
+    const cleanup = await call(
+      'POST',
+      '/api/v1/platform/staff/shift.viewer/disable',
+      await platformToken(),
+      { reason: 'sinov tugadi' },
+    );
+    expect(cleanup.statusCode, cleanup.payload).toBe(200);
   });
 
   it('roles: a viewer only reads, the support desk does support work, the rest is superadmin-only', async () => {
@@ -1508,7 +1513,9 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
 
     const journal = await q<{ action: string; admin_login: string }>(
       `SELECT action, admin_login FROM platform_audit_log
-        WHERE action IN ('auth.role_denied', 'platform_admin.role') ORDER BY created_at_ms, id`,
+        WHERE action IN ('auth.role_denied', 'platform_admin.role')
+          AND admin_login <> 'shift.viewer'
+        ORDER BY created_at_ms, id`,
     );
     expect(journal.filter((j) => j.action === 'auth.role_denied').length).toBe(9);
     expect(journal.at(-1)).toMatchObject({ action: 'platform_admin.role', admin_login: 'root' });
