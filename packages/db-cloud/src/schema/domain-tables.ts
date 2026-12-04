@@ -201,6 +201,40 @@ export const productPriceTiers = cloudSchemaRegistry.defineTable(
   ],
 );
 
+/** Cloud twin of the hub's `store_product_overrides`: a branch's own price and availability. */
+export const storeProductOverrides = cloudSchemaRegistry.defineTable(
+  {
+    name: 'store_product_overrides',
+    tableClass: 'ATTR',
+    tenantScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    targetStoreId: pgUuidV7('target_store_id').notNull(),
+    productId: pgUuidV7('product_id')
+      .notNull()
+      .references(() => products.id),
+    variantId: pgUuidV7('variant_id').references(() => productVariants.id),
+    salePrice: pgMoney('sale_price'),
+    isAvailable: pgBoolean('is_available').notNull().default(true),
+  }),
+  (self) => [
+    uniqueIndex('uidx_store_product_overrides_product')
+      .on(self.organizationId, self.targetStoreId, self.productId)
+      .where(sql`${self.variantId} IS NULL AND ${self.deletedAtMs} IS NULL`),
+    uniqueIndex('uidx_store_product_overrides_variant')
+      .on(self.organizationId, self.targetStoreId, self.variantId)
+      .where(sql`${self.variantId} IS NOT NULL AND ${self.deletedAtMs} IS NULL`),
+    index('idx_store_product_overrides_store')
+      .on(self.organizationId, self.targetStoreId)
+      .where(sql`${self.deletedAtMs} IS NULL`),
+    check(
+      'chk_store_product_overrides_price_nonneg',
+      sql`${self.salePrice} IS NULL OR ${self.salePrice} >= 0`,
+    ),
+  ],
+);
+
 export const productBarcodes = cloudSchemaRegistry.defineTable(
   {
     name: 'product_barcodes',

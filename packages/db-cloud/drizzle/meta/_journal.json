@@ -148,6 +148,13 @@
       "when": 1796382302294,
       "tag": "0020_merchant_settings_store_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796382618009,
+      "tag": "0021_store_product_overrides",
+      "breakpoints": true
     }
   ]
 }

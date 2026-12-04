@@ -582,6 +582,45 @@ export const productPriceTiers = localSchemaRegistry.defineTable(
 );
 
 /**
+ * A branch's own price and availability for a product or one of its variants (`ATTR`,
+ * organization stream so both the cabinet and the branch's kassa may write it). `sale_price`
+ * NULL = the organization price applies; `is_available` false = not sold online at that branch
+ * (stop list). One live row per (branch, product) and per (branch, variant).
+ */
+export const storeProductOverrides = localSchemaRegistry.defineTable(
+  {
+    name: 'store_product_overrides',
+    tableClass: 'ATTR',
+    tenantScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    targetStoreId: sqliteUuidV7('target_store_id').notNull(),
+    productId: sqliteUuidV7('product_id')
+      .notNull()
+      .references(() => products.id),
+    variantId: sqliteUuidV7('variant_id').references(() => productVariants.id),
+    salePrice: sqliteMoney('sale_price'),
+    isAvailable: sqliteBoolean('is_available').notNull().default(true),
+  }),
+  (self) => [
+    uniqueIndex('uidx_store_product_overrides_product')
+      .on(self.organizationId, self.targetStoreId, self.productId)
+      .where(sql`${self.variantId} IS NULL AND ${self.deletedAtMs} IS NULL`),
+    uniqueIndex('uidx_store_product_overrides_variant')
+      .on(self.organizationId, self.targetStoreId, self.variantId)
+      .where(sql`${self.variantId} IS NOT NULL AND ${self.deletedAtMs} IS NULL`),
+    index('idx_store_product_overrides_store')
+      .on(self.organizationId, self.targetStoreId)
+      .where(sql`${self.deletedAtMs} IS NULL`),
+    check(
+      'chk_store_product_overrides_price_nonneg',
+      sql`${self.salePrice} IS NULL OR ${self.salePrice} >= 0`,
+    ),
+  ],
+);
+
+/**
  * C21 product photo (`ATTR`, one live row per product): a small JPEG/WebP (the till resizes it to
  * ~480 px before upload) kept as base64 so it syncs like any other row and reaches the cloud shop.
  */

@@ -320,6 +320,24 @@ export const ProductPriceTiersPayloadSchema = z
   })
   .strict();
 
+/** A branch's own price and availability (ATTR). */
+export const StoreProductOverridesPayloadSchema = z
+  .object({
+    id: UuidV7Schema,
+    organizationId: UuidV7Schema,
+    deviceId: UuidV7Schema,
+    hlc: z.string().length(58),
+    createdAtMs: UnixMsPayloadSchema,
+    updatedAtMs: UnixMsPayloadSchema,
+    deletedAtMs: UnixMsPayloadSchema.nullable().optional(),
+    targetStoreId: UuidV7Schema,
+    productId: UuidV7Schema,
+    variantId: UuidV7Schema.nullable().optional(),
+    salePrice: MoneyPayloadSchema.nullable().optional(),
+    isAvailable: z.boolean(),
+  })
+  .strict();
+
 export const PriceChangesPayloadSchema = z
   .object({
     id: UuidV7Schema,
@@ -1165,6 +1183,7 @@ export const SYNC_PAYLOAD_SCHEMAS: Readonly<Record<string, z.ZodType<Record<stri
   product_variants: ProductVariantsPayloadSchema,
   product_barcodes: ProductBarcodesPayloadSchema,
   product_price_tiers: ProductPriceTiersPayloadSchema,
+  store_product_overrides: StoreProductOverridesPayloadSchema,
   product_images: ProductImagesPayloadSchema,
   loyalty_ledger: LoyaltyLedgerPayloadSchema,
   price_changes: PriceChangesPayloadSchema,
@@ -1554,6 +1573,10 @@ export const SYNC_FOREIGN_REFERENCES: Readonly<Record<string, readonly ForeignKe
     { payloadKey: 'variantId', targetEntity: 'product_variants' },
   ],
   product_price_tiers: [{ payloadKey: 'productId', targetEntity: 'products' }],
+  store_product_overrides: [
+    { payloadKey: 'productId', targetEntity: 'products' },
+    { payloadKey: 'variantId', targetEntity: 'product_variants' },
+  ],
   product_images: [{ payloadKey: 'productId', targetEntity: 'products' }],
   loyalty_ledger: [
     { payloadKey: 'customerId', targetEntity: 'customers' },

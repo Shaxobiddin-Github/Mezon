@@ -123,6 +123,7 @@ export {
   productVariants,
   productBarcodes,
   productPriceTiers,
+  storeProductOverrides,
   loyaltyLedger,
   productImages,
   localProductFavorites,
@@ -252,6 +253,7 @@ export {
   type StoredProductBarcodeRecord,
   type StoredPriceChangeRecord,
   type StoredPriceTierRecord,
+  type StoredStoreOverrideRecord,
   type StoredProductImageRecord,
   MAX_PRODUCT_IMAGE_BYTES,
   decodeProductImage,
@@ -650,3 +652,10 @@ export {
   SqliteLoyaltyStore,
   createSqliteLoyaltyStore,
 } from './loyalty-repo.js';
+export {
+  NO_STORE_OVERRIDES,
+  type StoreOverrides,
+  effectiveStorePrice,
+  isAvailableAtStore,
+  readStoreOverridesSync,
+} from './store-price.js';

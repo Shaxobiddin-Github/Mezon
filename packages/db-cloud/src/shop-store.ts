@@ -27,6 +27,8 @@ export interface ShopProductRow {
   readonly isPublished: boolean;
   /** C21: `updated_at_ms` of the live product photo (cache key), null when there is none. */
   readonly imageStamp: string | null;
+  /** False when the shop's branch took the product off sale (stop list). */
+  readonly branchAvailable: boolean;
 }
 
 export interface ShopOrderLineRow {
@@ -185,11 +187,13 @@ export class CloudShopStore {
         sale_price: string;
         unlimited: boolean;
         category_name: string | null;
+        branch_available: boolean;
         stock: string;
         is_published: boolean | null;
         image_stamp: string | null;
       }>(
-        `SELECT p.id, p.name, p.unit, p.sale_price, p.unlimited, c.name AS category_name,
+        `SELECT p.id, p.name, p.unit, COALESCE(spo.sale_price, p.sale_price) AS sale_price,
+                p.unlimited, c.name AS category_name, COALESCE(spo.is_available, TRUE) AS branch_available,
                 COALESCE((SELECT SUM(sm.qty_delta) FROM stock_moves sm
                            WHERE sm.organization_id = p.organization_id AND sm.product_id = p.id
                              AND sm.store_id = $2::uuid), 0) AS stock,
@@ -202,8 +206,17 @@ export class CloudShopStore {
            LEFT JOIN categories c ON c.id = p.category_id AND c.organization_id = p.organization_id
            LEFT JOIN cloud_shop_products sp
                   ON sp.organization_id = p.organization_id AND sp.product_id = p.id::text
+           LEFT JOIN store_product_overrides spo
+                  ON spo.organization_id = p.organization_id AND spo.product_id = p.id
+                 AND spo.target_store_id = $2::uuid AND spo.variant_id IS NULL
+                 AND spo.deleted_at_ms IS NULL
           WHERE p.organization_id = $1 AND p.deleted_at_ms IS NULL AND NOT p.has_variants
-            ${onlyPublished ? 'AND sp.is_published IS TRUE AND p.sale_price > 0' : ''}
+            ${
+              onlyPublished
+                ? `AND sp.is_published IS TRUE AND COALESCE(spo.sale_price, p.sale_price) > 0
+                   AND COALESCE(spo.is_available, TRUE)`
+                : ''
+            }
           ORDER BY c.name NULLS LAST, p.name
           LIMIT 2000`,
         [organizationId, storeId],
@@ -217,6 +230,7 @@ export class CloudShopStore {
         stockMilli: r.unlimited ? null : BigInt(r.stock),
         isPublished: r.is_published === true,
         imageStamp: r.image_stamp,
+        branchAvailable: r.branch_available,
       }));
     });
   }
@@ -311,15 +325,21 @@ export class CloudShopStore {
         unlimited: boolean;
         stock: string;
       }>(
-        `SELECT p.id, p.name, p.unit, p.sale_price, p.unlimited,
+        `SELECT p.id, p.name, p.unit, COALESCE(spo.sale_price, p.sale_price) AS sale_price,
+                p.unlimited,
                 COALESCE((SELECT SUM(sm.qty_delta) FROM stock_moves sm
                            WHERE sm.organization_id = p.organization_id AND sm.product_id = p.id
                              AND sm.store_id = $3::uuid), 0) AS stock
            FROM products p
            JOIN cloud_shop_products sp
              ON sp.organization_id = p.organization_id AND sp.product_id = p.id::text
+           LEFT JOIN store_product_overrides spo
+                  ON spo.organization_id = p.organization_id AND spo.product_id = p.id
+                 AND spo.target_store_id = $3::uuid AND spo.variant_id IS NULL
+                 AND spo.deleted_at_ms IS NULL
           WHERE p.organization_id = $1 AND p.id = ANY($2::uuid[]) AND p.deleted_at_ms IS NULL
-            AND sp.is_published AND p.sale_price > 0 AND NOT p.has_variants`,
+            AND sp.is_published AND COALESCE(spo.sale_price, p.sale_price) > 0
+            AND COALESCE(spo.is_available, TRUE) AND NOT p.has_variants`,
         [orgId, ids, params.shop.storeId],
       );
       const byId = new Map(res.rows.map((r) => [r.id, r]));
