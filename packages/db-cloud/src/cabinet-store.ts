@@ -35,6 +35,33 @@ export function syncPayloadKeys(tableName: string): readonly string[] {
   return [...columnMap(tableName).values()];
 }
 
+/** Stock of one product (or variant) at a branch, summed from its stock moves. */
+export interface BranchStockRow {
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly unit: string;
+  readonly trackBatches: boolean;
+  readonly qtyMilli: bigint;
+  readonly costTiyin: bigint;
+}
+
+export interface BranchStockMoveRow {
+  readonly id: string;
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly unit: string;
+  readonly qtyMilli: bigint;
+  readonly costTiyin: bigint;
+  readonly reason: string;
+  readonly sourceType: string;
+  readonly sourceId: string;
+  readonly note: string | null;
+  readonly createdAtMs: bigint;
+}
+
 export interface CabinetActor {
   readonly cloudUserId: UuidV7;
   readonly role: 'owner' | 'manager';
@@ -97,6 +124,138 @@ export class CloudCabinetStore {
         [organizationId, productId],
       );
       return res.rows[0] ? toPayload(map, res.rows[0]) : null;
+    });
+  }
+
+  /** Whether a kassa (hub device) is paired to the branch; then only that kassa writes its stock. */
+  async hasActiveKassa(organizationId: UuidV7, storeId: UuidV7): Promise<boolean> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query(
+        `SELECT 1 FROM cloud_devices
+          WHERE organization_id = $1 AND store_id = $2 AND status = 'active' AND platform <> 'cloud'
+          LIMIT 1`,
+        [organizationId, storeId],
+      );
+      return (res.rowCount ?? 0) > 0;
+    });
+  }
+
+  /** Every stock-kept product (and variant) with its quantity and cost value at the branch. */
+  async listBranchStock(organizationId: UuidV7, storeId: UuidV7): Promise<BranchStockRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{
+        product_id: string;
+        variant_id: string | null;
+        name: string;
+        variant_name: string | null;
+        unit: string;
+        track_batches: boolean;
+        qty: string;
+        cost: string;
+      }>(
+        `SELECT p.id AS product_id, v.id AS variant_id, p.name, v.name AS variant_name, p.unit,
+                p.track_batches,
+                COALESCE(SUM(sm.qty_delta), 0)::text AS qty,
+                COALESCE(SUM(sm.cost_value_delta), 0)::text AS cost
+           FROM products p
+           LEFT JOIN product_variants v
+                  ON p.has_variants AND v.organization_id = p.organization_id
+                 AND v.product_id = p.id AND v.deleted_at_ms IS NULL
+           LEFT JOIN stock_moves sm
+                  ON sm.organization_id = p.organization_id AND sm.store_id = $2::uuid
+                 AND sm.product_id = p.id
+                 AND sm.variant_id IS NOT DISTINCT FROM v.id
+          WHERE p.organization_id = $1 AND p.deleted_at_ms IS NULL AND NOT p.unlimited
+            AND (NOT p.has_variants OR v.id IS NOT NULL)
+          GROUP BY p.id, v.id, p.name, v.name, p.unit, p.track_batches
+          ORDER BY p.name, v.name NULLS FIRST
+          LIMIT 5000`,
+        [organizationId, storeId],
+      );
+      return res.rows.map((r) => ({
+        productId: r.product_id,
+        variantId: r.variant_id,
+        name: r.name,
+        variantName: r.variant_name,
+        unit: r.unit,
+        trackBatches: r.track_batches,
+        qtyMilli: BigInt(r.qty),
+        costTiyin: BigInt(r.cost),
+      }));
+    });
+  }
+
+  /** Quantity and cost value of one product (or variant) at the branch. */
+  async branchStockOf(
+    organizationId: UuidV7,
+    storeId: UuidV7,
+    productId: UuidV7,
+    variantId: UuidV7 | null,
+  ): Promise<{ readonly qtyMilli: bigint; readonly costTiyin: bigint }> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{ qty: string; cost: string }>(
+        `SELECT COALESCE(SUM(qty_delta), 0)::text AS qty,
+                COALESCE(SUM(cost_value_delta), 0)::text AS cost
+           FROM stock_moves
+          WHERE organization_id = $1 AND store_id = $2 AND product_id = $3
+            AND variant_id IS NOT DISTINCT FROM $4::uuid`,
+        [organizationId, storeId, productId, variantId],
+      );
+      const r = res.rows[0];
+      return { qtyMilli: BigInt(r?.qty ?? '0'), costTiyin: BigInt(r?.cost ?? '0') };
+    });
+  }
+
+  /** The branch's latest stock moves (newest first), optionally only those of one source. */
+  async listBranchStockMoves(
+    organizationId: UuidV7,
+    storeId: UuidV7,
+    opts: { readonly limit?: number; readonly sourceId?: UuidV7 } = {},
+  ): Promise<BranchStockMoveRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{
+        id: string;
+        product_id: string;
+        variant_id: string | null;
+        name: string;
+        unit: string;
+        qty_delta: string;
+        cost_value_delta: string;
+        reason: string;
+        source_type: string;
+        source_id: string;
+        note: string | null;
+        created_at_ms: string;
+      }>(
+        `SELECT sm.id, sm.product_id, sm.variant_id,
+                p.name || COALESCE(' · ' || v.name, '') AS name, p.unit,
+                sm.qty_delta::text AS qty_delta, sm.cost_value_delta::text AS cost_value_delta,
+                sm.reason, sm.source_type, sm.source_id, sm.note,
+                sm.created_at_ms::text AS created_at_ms
+           FROM stock_moves sm
+           JOIN products p ON p.organization_id = sm.organization_id AND p.id = sm.product_id
+           LEFT JOIN product_variants v
+                  ON v.organization_id = sm.organization_id AND v.id = sm.variant_id
+          WHERE sm.organization_id = $1 AND sm.store_id = $2
+            AND ($3::uuid IS NULL OR sm.source_id = $3::uuid)
+          ORDER BY sm.hlc DESC, sm.id DESC
+          LIMIT $4`,
+        [organizationId, storeId, opts.sourceId ?? null, opts.limit ?? 100],
+      );
+      return res.rows.map((r) => ({
+        id: r.id,
+        productId: r.product_id,
+        variantId: r.variant_id,
+        name: r.name,
+        unit: r.unit,
+        qtyMilli: BigInt(r.qty_delta),
+        costTiyin: BigInt(r.cost_value_delta),
+        reason: r.reason,
+        sourceType: r.source_type,
+        sourceId: r.source_id,
+        note: r.note,
+        createdAtMs: BigInt(r.created_at_ms),
+      }));
     });
   }
 

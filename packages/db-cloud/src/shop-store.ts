@@ -99,6 +99,7 @@ export interface ShopOrderRow {
   readonly note: string | null;
   readonly status: ShopOrderStatus;
   readonly totalTiyin: bigint;
+  readonly channel: 'online' | 'cabinet';
   readonly createdAtMs: bigint;
   readonly updatedAtMs: bigint;
   readonly lines: readonly ShopOrderLineRow[];
@@ -369,6 +370,8 @@ export class CloudShopStore {
     readonly requireAgeConfirmation?: boolean;
     /** Merchant setting: prescription goods may be ordered online (default false). */
     readonly allowPrescription?: boolean;
+    /** Staff entered it in the cabinet (phone order); default the public shop. */
+    readonly channel?: 'online' | 'cabinet';
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -476,8 +479,8 @@ export class CloudShopStore {
       await client.query(
         `INSERT INTO cloud_shop_orders (id, organization_id, created_at_ms, updated_at_ms, shop_id,
                 store_id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
-                total_tiyin, access_token_hash)
-         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13)`,
+                total_tiyin, access_token_hash, channel)
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14)`,
         [
           orderId,
           orgId,
@@ -492,6 +495,7 @@ export class CloudShopStore {
           params.note,
           total,
           params.accessTokenHash,
+          params.channel ?? 'online',
         ],
       );
       for (const l of lines) {
@@ -638,11 +642,12 @@ async function readOrder(
     note: string | null;
     status: ShopOrderStatus;
     total_tiyin: string;
+    channel: 'online' | 'cabinet';
     created_at_ms: string;
     updated_at_ms: string;
   }>(
     `SELECT id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
-            total_tiyin, created_at_ms, updated_at_ms
+            total_tiyin, channel, created_at_ms, updated_at_ms
        FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2`,
     [organizationId, orderId],
   );
@@ -670,6 +675,7 @@ async function readOrder(
     note: o.note,
     status: o.status,
     totalTiyin: BigInt(o.total_tiyin),
+    channel: o.channel,
     createdAtMs: BigInt(o.created_at_ms),
     updatedAtMs: BigInt(o.updated_at_ms),
     lines: lines.rows.map((l) => ({

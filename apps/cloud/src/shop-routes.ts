@@ -5,6 +5,7 @@ import {
   type PublicShopResponseDto,
   SaveAdminShopRequestSchema,
   SetShopOrderStatusRequestSchema,
+  CreateCabinetShopOrderRequestSchema,
   SetShopProductsRequestSchema,
   ShopOrderStatusSchema,
   type ShopOrderDto,
@@ -48,6 +49,7 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     note: o.note,
     status: o.status,
     total: o.totalTiyin.toString(),
+    channel: o.channel,
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
@@ -119,6 +121,15 @@ export function registerShopRoutes(
     /** Merchant rules (fulfilment modes, minimum order); defaults apply without it. */
     readonly settings?: SettingsService;
     readonly business?: CloudBusinessStore;
+    /** A branch without a kassa: take an order's goods out of stock (or put them back). */
+    readonly orderStock?: (p: {
+      readonly organizationId: UuidV7;
+      readonly cloudUserId: UuidV7;
+      readonly storeId: UuidV7;
+      readonly orderId: UuidV7;
+      readonly taken: boolean;
+      readonly lines: readonly { readonly productId: UuidV7; readonly qtyMilli: bigint }[];
+    }) => Promise<number>;
   },
 ): void {
   /** The shop's rules in force: the branch's own value, else the organization's, else default. */
@@ -335,6 +346,52 @@ export function registerShopRoutes(
   // ---- cabinet ----
   const pre = { preHandler: [o.requireAdminAuth] };
 
+  /** Moves the order's goods out of (or back into) a kassa-less branch's stock per the setting. */
+  const syncOrderStock = async (req: FastifyRequest, order: ShopOrderRow) => {
+    if (o.orderStock === undefined) return;
+    const org = req.user!.org;
+    const shop = await o.store.getShop(org);
+    if (shop === null) return;
+    let storeId: UuidV7;
+    try {
+      storeId = parseUuidV7(shop.storeId);
+    } catch {
+      return;
+    }
+    const deductOn =
+      o.settings === undefined
+        ? SHOP_SETTINGS.stockDeductOn.defaultValue
+        : await o.settings.get(SHOP_SETTINGS.stockDeductOn, {
+            organizationId: org,
+            storeId,
+            regionId: null,
+          });
+    const taken =
+      order.status === 'cancelled' ? false : deductOn !== 'never' && order.status === deductOn;
+    if (order.status !== 'cancelled' && !taken) return;
+    try {
+      const moved = await o.orderStock({
+        organizationId: org,
+        cloudUserId: req.user!.sub,
+        storeId,
+        orderId: parseUuidV7(order.id),
+        taken,
+        lines: order.lines.map((l) => ({
+          productId: parseUuidV7(l.productId),
+          qtyMilli: l.qtyMilli,
+        })),
+      });
+      if (moved > 0) {
+        req.log.info(
+          { event: 'shop.order_stock', orderId: order.id, taken, moves: moved },
+          'Order stock moved',
+        );
+      }
+    } catch (err) {
+      req.log.error({ err, event: 'shop.order_stock_failed', orderId: order.id }, 'Order stock');
+    }
+  };
+
   app.get('/api/v1/admin/shop', pre, async (req) => {
     return { shop: settingsDto(await o.store.getShop(req.user!.org)) };
   });
@@ -408,6 +465,53 @@ export function registerShopRoutes(
     },
   );
 
+  // Staff enter an order taken by phone or at the counter (useful for a branch without a kassa):
+  // priced like a shop order, no minimum, the staff check age and prescription themselves.
+  app.post('/api/v1/admin/shop/orders', pre, async (req, reply) => {
+    const body = CreateCabinetShopOrderRequestSchema.safeParse(req.body);
+    if (!body.success) return bad(reply);
+    const d = body.data;
+    if (d.fulfilment === 'delivery' && (d.address ?? '').length < 5) {
+      return bad(reply, 'Address is required for delivery');
+    }
+    const org = req.user!.org;
+    const settings = await o.store.getShop(org);
+    if (settings === null) {
+      return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
+    }
+    const lines: { productId: UuidV7; qtyMilli: bigint }[] = [];
+    for (const l of d.lines) {
+      const id = uuid(l.productId);
+      const qty = BigInt(l.qty);
+      if (id === null || qty <= 0n || qty > 1_000_000_000n) return bad(reply);
+      lines.push({ productId: id, qtyMilli: qty });
+    }
+    try {
+      const order = await o.store.placeOrder({
+        shop: { organizationId: org, storeId: settings.storeId, shopId: settings.id },
+        customerName: d.customerName,
+        customerPhone: d.customerPhone,
+        fulfilment: d.fulfilment,
+        address: d.fulfilment === 'delivery' ? (d.address ?? null) : null,
+        note: d.note && d.note.length > 0 ? d.note : null,
+        lines,
+        accessTokenHash: sha256(randomBytes(18).toString('base64url')),
+        nowMs: o.clock.nowMs(),
+        ageConfirmed: true,
+        requireAgeConfirmation: false,
+        allowPrescription: true,
+        channel: 'cabinet',
+      });
+      req.log.info(
+        { event: 'shop.cabinet_order', orderId: order.id, userId: req.user!.sub },
+        'Cabinet order entered',
+      );
+      return await reply.code(201).send({ order: toShopOrderDto(order) });
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/shop/orders/:id/status',
     pre,
@@ -422,6 +526,7 @@ export function registerShopRoutes(
           status: body.data.status,
           nowMs: o.clock.nowMs(),
         });
+        await syncOrderStock(req, order);
         return { order: toShopOrderDto(order) };
       } catch (err) {
         return fail(reply, err);

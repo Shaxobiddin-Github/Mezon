@@ -53,6 +53,32 @@ export const SHOP_SETTINGS = {
     scopes: ['region', 'organization', 'store'],
     merchantEditable: true,
   }),
+  stockDeductOn: defineSetting<'accepted' | 'ready' | 'done' | 'never'>({
+    key: 'shop.orders.stock_deduct_on',
+    group: GROUP,
+    title: 'Kassasiz filialda buyurtma tovari qoldiqdan qachon chiqsin',
+    hint: "Filialda kassa bo'lmasa, qoldiqni kabinet yuritadi. Buyurtma bekor qilinsa, chiqqan tovar qaytadi.",
+    schema: z.enum(['accepted', 'ready', 'done', 'never']),
+    defaultValue: 'done',
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    options: {
+      accepted: 'Qabul qilinganda',
+      ready: 'Tayyor boʻlganda',
+      done: 'Topshirilganda',
+      never: 'Chiqarilmasin',
+    },
+  }),
+  allowNegativeStock: defineSetting({
+    key: 'stock.cabinet.allow_negative',
+    group: 'Ombor',
+    title: "Kabinetda qoldiqdan ko'p hisobdan chiqarishga ruxsat",
+    hint: "O'chiq bo'lsa, kassasiz filialda bor qoldiqdan ko'p tovarni hisobdan chiqarib bo'lmaydi.",
+    schema: z.boolean(),
+    defaultValue: false,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
 } as const;
 
 export const shopSettingDefinitions = Object.values(SHOP_SETTINGS);

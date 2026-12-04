@@ -275,6 +275,41 @@ export class AdminApiClient {
     });
   }
 
+  /** Staff enter an order taken by phone or at the counter. */
+  async createShopOrder(body: {
+    customerName: string;
+    customerPhone: string;
+    fulfilment: 'pickup' | 'delivery';
+    address?: string;
+    note?: string;
+    lines: { productId: string; qty: string }[];
+  }): Promise<{ order: ShopOrderDto }> {
+    return this.request('/api/v1/admin/shop/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** A branch's stock (kept in the cabinet when the branch has no kassa). */
+  async getBranchStock(storeId: string): Promise<BranchStock> {
+    return this.request(`/api/v1/admin/stock?storeId=${encodeURIComponent(storeId)}`);
+  }
+
+  async recordBranchStock(body: {
+    storeId: string;
+    kind: 'receive' | 'writeoff';
+    reason: string;
+    note: string | null;
+    lines: { productId: string; variantId: string | null; qty: string; unitCost?: string }[];
+  }): Promise<{ entryId: string; moves: number }> {
+    return this.request('/api/v1/admin/stock/moves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   async getProducts(params?: {
     search?: string;
     cursor?: string;
@@ -512,6 +547,36 @@ export interface SaleRules {
   readonly approxWeight: boolean;
   readonly markingRequired: boolean;
   readonly licenceKind: string | null;
+}
+
+export interface BranchStockItem {
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly unit: string;
+  readonly trackBatches: boolean;
+  /** Milli-units. */
+  readonly qty: string;
+  /** Average cost of one unit, tiyin. */
+  readonly avgCost: string | null;
+}
+
+export interface BranchStock {
+  readonly storeId: string;
+  readonly hasKassa: boolean;
+  readonly items: readonly BranchStockItem[];
+  readonly moves: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly unit: string;
+    readonly qty: string;
+    readonly cost: string;
+    readonly reason: string;
+    readonly sourceType: string;
+    readonly note: string | null;
+    readonly createdAtMs: string;
+  }[];
 }
 
 export interface BranchPrices {

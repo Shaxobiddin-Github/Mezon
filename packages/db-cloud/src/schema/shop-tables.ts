@@ -64,6 +64,8 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     totalTiyin: pgBigint('total_tiyin').notNull(),
     /** SHA-256 of the random token the customer keeps to see the order status. */
     accessTokenHash: text('access_token_hash').notNull(),
+    /** Where the order came from: the public shop or staff in the cabinet (phone order). */
+    channel: text('channel').notNull().default('online'),
   }),
   (self) => [
     uniqueIndex('uidx_cloud_shop_orders_no').on(self.organizationId, self.shopId, self.orderNo),
@@ -74,6 +76,7 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
       sql`${self.status} IN ('new', 'accepted', 'ready', 'done', 'cancelled')`,
     ),
     check('chk_cloud_shop_orders_total', sql`${self.totalTiyin} >= 0`),
+    check('chk_cloud_shop_orders_channel', sql`${self.channel} IN ('online', 'cabinet')`),
     check('chk_cloud_shop_orders_phone', sql`${self.customerPhone} ~ '^\\+?[0-9]{9,15}$'`),
   ],
 );

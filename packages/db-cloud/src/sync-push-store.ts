@@ -497,7 +497,9 @@ export class CloudSyncPushStore {
             );
         } else {
           await tx.insert(cloudStoreSyncPositions).values({
-            id: params.context.deviceId,
+            // One row per stream: keyed by the stream itself, since one device (the cloud's
+            // virtual device) may open several streams (organization + kassa-less branches).
+            id: params.context.storeId,
             organizationId: params.context.organizationId,
             storeId: params.context.storeId,
             lastPosition: currentPosition,

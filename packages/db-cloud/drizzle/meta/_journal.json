@@ -162,6 +162,13 @@
       "when": 1796383867298,
       "tag": "0022_product_sale_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796385244949,
+      "tag": "0023_shop_order_channel",
+      "breakpoints": true
     }
   ]
 }

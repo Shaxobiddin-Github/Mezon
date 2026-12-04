@@ -15,6 +15,7 @@ import {
   unitLabel,
 } from '../utils/format.js';
 import { Icon } from './Icon.js';
+import { PhoneOrderForm } from './PhoneOrderForm.js';
 import { QrSvg } from './QrSvg.js';
 
 const NEXT: Record<ShopOrderStatusDto, readonly ShopOrderStatusDto[]> = {
@@ -52,6 +53,7 @@ export const OnlineShopView: React.FC = () => {
   const [products, setProducts] = useState<AdminShopProductDto[]>([]);
   const [orders, setOrders] = useState<ShopOrderDto[]>([]);
   const [showAll, setShowAll] = useState(false);
+  const [phoneOrder, setPhoneOrder] = useState(false);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -262,6 +264,16 @@ export const OnlineShopView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <h3 className="text-base font-semibold text-slate-900">{t('admin.shop.orders')}</h3>
           <div className="flex items-center gap-2">
+            {shop && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="phone-order-open"
+                onClick={() => setPhoneOrder(!phoneOrder)}
+              >
+                {t('admin.phoneOrder.open')}
+              </button>
+            )}
             <button type="button" className="btn btn-outline" onClick={() => setShowAll(!showAll)}>
               {showAll ? t('admin.shop.ordersOpen') : t('admin.shop.ordersAll')}
             </button>
@@ -271,6 +283,16 @@ export const OnlineShopView: React.FC = () => {
             </button>
           </div>
         </div>
+        {phoneOrder && (
+          <PhoneOrderForm
+            products={products}
+            onClose={() => setPhoneOrder(false)}
+            onCreated={(o) => {
+              setOrders((prev) => [o, ...prev]);
+              setPhoneOrder(false);
+            }}
+          />
+        )}
         {orders.length === 0 ? (
           <p className="px-6 py-8 text-center text-sm text-slate-500">{t('admin.shop.noOrders')}</p>
         ) : (
@@ -292,6 +314,11 @@ export const OnlineShopView: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-sm text-slate-700">
+                  {o.channel === 'cabinet' && (
+                    <span className="mr-1 rounded bg-slate-100 px-1.5 text-xs font-semibold text-slate-600">
+                      {t('admin.phoneOrder.tag')}
+                    </span>
+                  )}
                   <strong>{o.customerName}</strong> ·{' '}
                   <a className="text-indigo-700" href={`tel:${o.customerPhone}`}>
                     {o.customerPhone}

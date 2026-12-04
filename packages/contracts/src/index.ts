@@ -997,6 +997,8 @@ export {
   SetShopProductsRequestSchema,
   AdminShopOrdersResponseSchema,
   SetShopOrderStatusRequestSchema,
+  CreateCabinetShopOrderRequestSchema,
+  type CreateCabinetShopOrderRequestDto,
 } from './shop.js';
 
 // Phase 0 platform foundation (unified account, business core). Additive.
