@@ -223,6 +223,11 @@ export {
   type DeliveryTransitionRow,
 } from './delivery-store.js';
 export {
+  CloudAntifraudStore,
+  type AntifraudFlagRow,
+  type AntifraudPhoneHistory,
+} from './antifraud-store.js';
+export {
   CloudDispatchStore,
   type AcceptOfferResult,
   type CourierCandidateRow,
