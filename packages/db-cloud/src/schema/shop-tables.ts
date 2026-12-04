@@ -77,6 +77,15 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     /** The merchant's own courier for this order (name and phone), set in the cabinet. */
     courierName: text('courier_name'),
     courierPhone: text('courier_phone'),
+    /** SHA-256 of the courier's link token (the courier page needs no login). */
+    courierTokenHash: text('courier_token_hash'),
+    /** The cabinet user who gave the order to the courier (credited for courier-made changes). */
+    courierAssignedBy: text('courier_assigned_by'),
+    /** When the courier took the goods and handed them over, by the courier's phone clock. */
+    pickedUpAtMs: pgBigint('picked_up_at_ms'),
+    deliveredAtMs: pgBigint('delivered_at_ms'),
+    /** Cash the courier says was collected from the customer. */
+    cashCollectedTiyin: pgBigint('cash_collected_tiyin'),
   }),
   (self) => [
     uniqueIndex('uidx_cloud_shop_orders_no').on(self.organizationId, self.shopId, self.orderNo),
@@ -92,6 +101,10 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     check(
       'chk_cloud_shop_orders_payment_method',
       sql`${self.paymentMethod} IN ('cash', 'card', 'transfer')`,
+    ),
+    check(
+      'chk_cloud_shop_orders_cash_collected',
+      sql`${self.cashCollectedTiyin} IS NULL OR ${self.cashCollectedTiyin} >= 0`,
     ),
     check('chk_cloud_shop_orders_phone', sql`${self.customerPhone} ~ '^\\+?[0-9]{9,15}$'`),
   ],
@@ -115,6 +128,34 @@ export const cloudShopOrderLines = cloudSchemaRegistry.defineTable(
     check(
       'chk_cloud_shop_order_lines_money',
       sql`${self.priceTiyin} >= 0 AND ${self.totalTiyin} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * What the merchant's courier did with an order, as sent from the courier page. The id is made on
+ * the courier's phone, so a step queued offline and sent twice is stored once.
+ */
+export const cloudShopCourierEvents = cloudSchemaRegistry.defineTable(
+  { name: 'cloud_shop_courier_events', tableClass: 'LOCAL', tenantScope: 'organization' },
+  (common) => ({
+    ...common,
+    orderId: text('order_id').notNull(),
+    kind: text('kind').notNull(),
+    /** When it happened on the courier's phone (may be well before it reached the server). */
+    happenedAtMs: pgBigint('happened_at_ms').notNull(),
+    amountTiyin: pgBigint('amount_tiyin'),
+    note: text('note'),
+  }),
+  (self) => [
+    index('idx_cloud_shop_courier_events_order').on(self.organizationId, self.orderId),
+    check(
+      'chk_cloud_shop_courier_events_kind',
+      sql`${self.kind} IN ('picked_up', 'delivered', 'failed', 'cash_collected')`,
+    ),
+    check(
+      'chk_cloud_shop_courier_events_amount',
+      sql`${self.amountTiyin} IS NULL OR ${self.amountTiyin} >= 0`,
     ),
   ],
 );

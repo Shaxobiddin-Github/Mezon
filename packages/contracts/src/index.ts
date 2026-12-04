@@ -1004,6 +1004,21 @@ export {
   PublicDeliveryZoneSchema,
   type PublicDeliveryZoneDto,
   type CreateCabinetShopOrderRequestDto,
+  SetShopOrderCourierResponseSchema,
+  type SetShopOrderCourierResponseDto,
+  ShopCourierEventKindSchema,
+  type ShopCourierEventKindDto,
+  ShopCourierEventSchema,
+  type ShopCourierEventDto,
+  PostShopCourierEventsRequestSchema,
+  type PostShopCourierEventsRequestDto,
+  ShopCourierOrderResponseSchema,
+  type ShopCourierOrderResponseDto,
+  DeviceShopOrdersResponseSchema,
+  type DeviceShopOrdersResponseDto,
+  HubShopOrdersViewSchema,
+  type HubShopOrdersViewDto,
+  type HubShopOrderDto,
 } from './shop.js';
 
 // Phase 0 platform foundation (unified account, business core). Additive.

@@ -23,6 +23,7 @@ import { Icon } from './components/Icon.js';
 import { nextUiSize, readUiSize, type UiSize, writeUiSize } from './utils/ui-size.js';
 import { DashboardPage } from './components/DashboardPage.js';
 import { ReceiptsPage } from './components/ReceiptsPage.js';
+import { ShopOrdersPage } from './components/ShopOrdersPage.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { TerminalModeSection, TerminalPairForm } from './components/ConnectionsPanels.js';
 import type { TerminalInfo } from './bridge.js';
@@ -45,7 +46,7 @@ import { describeHubError } from './utils/error-text.js';
 import { findTouchedLine, type ScanResult } from './utils/live-scan.js';
 import { LinkBarcodeModal } from './components/LinkBarcodeModal.js';
 import { GuzarMark } from './components/GuzarMark.js';
-import type { CartDetailDto } from '@mezon/contracts';
+import type { CartDetailDto, HubShopOrderDto } from '@mezon/contracts';
 
 function resolveBrowserFallbackBaseUrl(): string | null {
   if (typeof window.__MEZON_HUB_URL__ === 'string' && window.__MEZON_HUB_URL__.trim().length > 0) {
@@ -207,6 +208,30 @@ export function App() {
       handleError(err);
     }
   }, [api, setCategories, setSearchResults, setParkedCarts, setActiveCart, handleError]);
+
+  /** Stage 4: an online order's goods into the current sale (kassa prices, usual receipt). */
+  const loadShopOrderToCart = useCallback(
+    async (order: HubShopOrderDto) => {
+      let cart = usePosStore.getState().activeCart;
+      if (cart === null) {
+        await ensureActiveCartAndCatalog();
+        cart = usePosStore.getState().activeCart;
+      }
+      if (cart === null) return;
+      for (const line of order.lines) {
+        const res = await api.addCartLine(cart.id, {
+          kind: 'catalog',
+          productId: line.productId,
+          variantId: null,
+          qty: line.qty,
+        });
+        cart = res.cart;
+        setActiveCart(res.cart);
+      }
+      setSection('sale');
+    },
+    [api, ensureActiveCartAndCatalog, setActiveCart, setSection],
+  );
 
   const checkHubHealth = useCallback(
     async (rawUrl?: string | null) => {
@@ -1014,6 +1039,9 @@ export function App() {
                 onGo={(s) => setSection(s)}
                 onError={handleError}
               />
+            )}
+            {section === 'shopOrders' && (
+              <ShopOrdersPage api={api} onLoadToCart={loadShopOrderToCart} onError={handleError} />
             )}
             {section === 'receipts' && (
               <ReceiptsPage api={api} role={user?.role ?? null} onError={handleError} />

@@ -52,6 +52,7 @@ const CourierField: React.FC<{
   const [name, setName] = useState(order.courierName ?? '');
   const [phone, setPhone] = useState(order.courierPhone ?? '');
   const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
   const save = async () => {
     setBusy(true);
     try {
@@ -59,6 +60,7 @@ const CourierField: React.FC<{
         order.id,
         name.trim() ? { name: name.trim(), phone: phone.trim() || null } : null,
       );
+      setLink(res.courierPath ? `${window.location.origin}${res.courierPath}` : null);
       onSaved(res.order);
     } catch (err) {
       onError(describeApiError(err));
@@ -82,9 +84,54 @@ const CourierField: React.FC<{
         onChange={(e) => setPhone(e.target.value)}
       />
       <button type="button" className="btn btn-soft" disabled={busy} onClick={() => void save()}>
-        {t('admin.courier.save')}
+        {order.courierName ? t('admin.courier.newLink') : t('admin.courier.save')}
       </button>
+      {link && (
+        <div className="flex w-full flex-wrap items-center gap-2" data-testid="courier-link">
+          <input
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1 text-xs"
+            readOnly
+            value={link}
+            aria-label={t('admin.courier.link')}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <button
+            type="button"
+            className="btn btn-soft"
+            onClick={() => void navigator.clipboard?.writeText(link).catch(() => undefined)}
+          >
+            {t('admin.courier.copy')}
+          </button>
+          <a
+            className="btn btn-soft"
+            href={`https://t.me/share/url?url=${encodeURIComponent(link)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('admin.courier.telegram')}
+          </a>
+          <span className="w-full text-xs text-slate-500">{t('admin.courier.linkHint')}</span>
+        </div>
+      )}
     </div>
+  );
+};
+
+/** What the courier reported from the phone: took the goods, handed over, cash. */
+const CourierProgress: React.FC<{ readonly order: ShopOrderDto }> = ({ order }) => {
+  if (!order.pickedUpAtMs && !order.deliveredAtMs && !order.cashCollected) return null;
+  return (
+    <p className="text-xs text-slate-600" data-testid="courier-progress">
+      {order.pickedUpAtMs
+        ? t('admin.courier.pickedAt', { time: formatDateTime(order.pickedUpAtMs) })
+        : ''}
+      {order.deliveredAtMs
+        ? ` · ${t('admin.courier.deliveredAt', { time: formatDateTime(order.deliveredAtMs) })}`
+        : ''}
+      {order.cashCollected
+        ? ` · ${t('admin.courier.cashCollected', { sum: formatSom(order.cashCollected) })}`
+        : ''}
+    </p>
   );
 };
 
@@ -390,6 +437,7 @@ export const OnlineShopView: React.FC = () => {
                     </li>
                   ))}
                 </ul>
+                {o.fulfilment === 'delivery' && <CourierProgress order={o} />}
                 {o.fulfilment === 'delivery' && NEXT[o.status].length > 0 && (
                   <CourierField
                     order={o}

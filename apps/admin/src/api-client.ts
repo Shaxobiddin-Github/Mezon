@@ -268,7 +268,7 @@ export class AdminApiClient {
   async setShopOrderCourier(
     id: string,
     courier: { name: string; phone: string | null } | null,
-  ): Promise<{ order: ShopOrderDto }> {
+  ): Promise<{ order: ShopOrderDto; courierPath?: string | null }> {
     return this.request(`/api/v1/admin/shop/orders/${encodeURIComponent(id)}/courier`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

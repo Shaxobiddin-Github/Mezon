@@ -6,6 +6,7 @@ import {
   SaveAdminShopRequestSchema,
   SetShopOrderStatusRequestSchema,
   SetShopOrderCourierRequestSchema,
+  PostShopCourierEventsRequestSchema,
   CreateCabinetShopOrderRequestSchema,
   SetShopProductsRequestSchema,
   ShopOrderStatusSchema,
@@ -56,6 +57,9 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     paymentMethod: o.paymentMethod,
     courierName: o.courierName,
     courierPhone: o.courierPhone,
+    pickedUpAtMs: o.pickedUpAtMs === null ? null : o.pickedUpAtMs.toString(),
+    deliveredAtMs: o.deliveredAtMs === null ? null : o.deliveredAtMs.toString(),
+    cashCollected: o.cashCollectedTiyin === null ? null : o.cashCollectedTiyin.toString(),
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
@@ -143,6 +147,11 @@ export function registerShopRoutes(
       readonly taken: boolean;
       readonly lines: readonly { readonly productId: UuidV7; readonly qtyMilli: bigint }[];
     }) => Promise<number>;
+    /** The hub's device token check (kassa routes); answers 401/403 itself and returns null. */
+    readonly requireDevice?: (
+      req: FastifyRequest,
+      reply: FastifyReply,
+    ) => Promise<{ readonly organizationId: UuidV7; readonly storeId: UuidV7 } | null>;
   },
 ): void {
   /** The shop's rules in force: the branch's own value, else the organization's, else default. */
@@ -202,6 +211,19 @@ export function registerShopRoutes(
   };
 
   type ShopRules = Awaited<ReturnType<typeof shopRules>>;
+
+  /** One shop setting in force for a branch (branch, else organization, else default). */
+  const branchSetting = async <T>(
+    def: { readonly defaultValue: T } & Parameters<SettingsService['get']>[0],
+    shop: { organizationId: UuidV7; storeId: string },
+  ): Promise<T> => {
+    if (o.settings === undefined) return def.defaultValue;
+    return (await o.settings.get(def, {
+      organizationId: shop.organizationId,
+      storeId: shop.storeId,
+      regionId: null,
+    })) as T;
+  };
 
   /**
    * Delivery terms of an order: the zone's fee, free-from and minimum (or the shop-wide fee
@@ -456,10 +478,22 @@ export function registerShopRoutes(
   // ---- cabinet ----
   const pre = { preHandler: [o.requireAdminAuth] };
 
+  /** A new courier link token; only its hash is stored. */
+  const newCourierLink = (slug: string, orderId: string) => {
+    const token = randomBytes(18).toString('base64url');
+    return { hash: sha256(token), path: `/kuryer/${slug}/${orderId}?t=${token}` };
+  };
+
   /** Moves the order's goods out of (or back into) a kassa-less branch's stock per the setting. */
-  const syncOrderStock = async (req: FastifyRequest, order: ShopOrderRow) => {
+  const syncOrderStock = async (req: FastifyRequest, order: ShopOrderRow) =>
+    syncOrderStockAs(req, req.user!.org, req.user!.sub, order);
+  const syncOrderStockAs = async (
+    req: FastifyRequest,
+    org: UuidV7,
+    cloudUserId: UuidV7,
+    order: ShopOrderRow,
+  ) => {
     if (o.orderStock === undefined) return;
-    const org = req.user!.org;
     const shop = await o.store.getShop(org);
     if (shop === null) return;
     let storeId: UuidV7;
@@ -482,7 +516,7 @@ export function registerShopRoutes(
     try {
       const moved = await o.orderStock({
         organizationId: org,
-        cloudUserId: req.user!.sub,
+        cloudUserId,
         storeId,
         orderId: parseUuidV7(order.id),
         taken,
@@ -637,14 +671,21 @@ export function registerShopRoutes(
       const body = SetShopOrderCourierRequestSchema.safeParse(req.body);
       if (id === null || !body.success) return bad(reply);
       const c = body.data.courier;
+      const shop = await o.store.getShop(req.user!.org);
+      if (shop === null) {
+        return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
+      }
+      const link = c === null ? null : newCourierLink(shop.slug, id);
       try {
         const order = await o.store.setOrderCourier({
           organizationId: req.user!.org,
           orderId: id,
           courier: c === null ? null : { name: c.name, phone: c.phone ?? null },
+          tokenHash: link?.hash ?? null,
+          assignedBy: req.user!.sub,
           nowMs: o.clock.nowMs(),
         });
-        return { order: toShopOrderDto(order) };
+        return { order: toShopOrderDto(order), courierPath: link?.path ?? null };
       } catch (err) {
         return fail(reply, err);
       }
@@ -672,4 +713,189 @@ export function registerShopRoutes(
       }
     },
   );
+
+  // ---- courier page (merchant's own courier, link with a token, no login) ----
+
+  const courierOrder = async (slug: string, rawId: string, token: string | undefined) => {
+    const shop = await o.store.lookupSlug(slug.toLowerCase());
+    const id = uuid(rawId);
+    if (shop === null || id === null || (token ?? '').length < 16) return null;
+    const order = await o.store.getOrderForCourier(shop, id, sha256(token ?? ''));
+    return order === null ? null : { shop, id, order };
+  };
+
+  const courierView = async (shop: { organizationId: UuidV7 }, id: UuidV7, order: ShopOrderRow) => {
+    const settings = await o.store.getShop(shop.organizationId);
+    const events = await o.store.listCourierEvents(shop.organizationId, id);
+    return {
+      order: toShopOrderDto(order),
+      shopTitle: settings?.title ?? '',
+      shopPhone: settings?.phone ?? null,
+      events: events.map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        happenedAtMs: e.happenedAtMs.toString(),
+        amount: e.amountTiyin === null ? null : e.amountTiyin.toString(),
+        note: e.note,
+      })),
+    };
+  };
+
+  app.get<{ Params: { slug: string; id: string }; Querystring: { t?: string } }>(
+    '/api/v1/public/shops/:slug/courier/:id',
+    { config: publicLimit },
+    async (req, reply) => {
+      const found = await courierOrder(req.params.slug, req.params.id, req.query.t);
+      if (found === null) {
+        return reply.code(404).send({ error: 'NOT_FOUND', code: 'ORDER_NOT_FOUND' });
+      }
+      return courierView(found.shop, found.id, found.order);
+    },
+  );
+
+  // Steps the courier queued on the phone (possibly offline for hours): each stored once by its id.
+  app.post<{ Params: { slug: string; id: string }; Querystring: { t?: string } }>(
+    '/api/v1/public/shops/:slug/courier/:id/events',
+    { config: publicLimit },
+    async (req, reply) => {
+      const found = await courierOrder(req.params.slug, req.params.id, req.query.t);
+      if (found === null) {
+        return reply.code(404).send({ error: 'NOT_FOUND', code: 'ORDER_NOT_FOUND' });
+      }
+      const body = PostShopCourierEventsRequestSchema.safeParse(req.body);
+      if (!body.success) return bad(reply);
+      const nowMs = o.clock.nowMs();
+      const events = [];
+      for (const e of body.data.events) {
+        const id = uuid(e.id);
+        const at = BigInt(e.happenedAtMs);
+        const amount = e.amount === undefined ? null : BigInt(e.amount);
+        if (id === null || (amount !== null && amount > 100_000_000_000n)) return bad(reply);
+        // A phone clock far in the future is clamped to the server's time.
+        events.push({
+          id,
+          kind: e.kind,
+          happenedAtMs: at > BigInt(nowMs) ? BigInt(nowMs) : at,
+          amountTiyin: e.kind === 'cash_collected' ? amount : null,
+          note: e.note && e.note.length > 0 ? e.note : null,
+        });
+      }
+      const shop = found.shop;
+      const [pickupMarksReady, deliveredClosesOrder] = await Promise.all([
+        branchSetting(SHOP_SETTINGS.courierPickupMarksReady, shop),
+        branchSetting(SHOP_SETTINGS.courierDeliveredClosesOrder, shop),
+      ]);
+      try {
+        const before = found.order.status;
+        const res = await o.store.recordCourierEvents({
+          organizationId: shop.organizationId,
+          orderId: found.id,
+          events,
+          effects: { pickupMarksReady, deliveredClosesOrder },
+          nowMs,
+        });
+        // The cabinet user who gave the order to the courier is credited for its stock move.
+        const by = res.order.courierAssignedBy === null ? null : uuid(res.order.courierAssignedBy);
+        if (res.order.status !== before && by !== null) {
+          await syncOrderStockAs(req, shop.organizationId, by, res.order);
+        }
+        req.log.info(
+          { event: 'shop.courier_events', orderId: found.id, accepted: res.accepted },
+          'Courier steps received',
+        );
+        return { ...(await courierView(shop, found.id, res.order)), accepted: res.accepted };
+      } catch (err) {
+        return fail(reply, err);
+      }
+    },
+  );
+
+  // ---- kassa (hub device token): the branch's own orders, even after an internet gap ----
+
+  if (o.requireDevice !== undefined) {
+    const requireDevice = o.requireDevice;
+
+    app.get('/api/v1/devices/shop-orders', async (req, reply) => {
+      const device = await requireDevice(req, reply);
+      if (device === null) return reply;
+      const branch = { organizationId: device.organizationId, storeId: device.storeId };
+      const [enabled, pollSeconds, closedHours] = await Promise.all([
+        branchSetting(SHOP_SETTINGS.kassaOrdersEnabled, branch),
+        branchSetting(SHOP_SETTINGS.kassaPollSeconds, branch),
+        branchSetting(SHOP_SETTINGS.kassaClosedVisibleHours, branch),
+      ]);
+      const nowMs = BigInt(o.clock.nowMs());
+      const orders = enabled
+        ? await o.store.listStoreOrders(
+            device.organizationId,
+            device.storeId,
+            nowMs - BigInt(closedHours) * 3_600_000n,
+          )
+        : [];
+      return {
+        enabled,
+        pollSeconds,
+        orders: orders.map(toShopOrderDto),
+        serverNowMs: nowMs.toString(),
+      };
+    });
+
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/devices/shop-orders/:id/status',
+      async (req, reply) => {
+        const device = await requireDevice(req, reply);
+        if (device === null) return reply;
+        const id = uuid(req.params.id);
+        const body = SetShopOrderStatusRequestSchema.safeParse(req.body);
+        if (id === null || !body.success) return bad(reply);
+        try {
+          const order = await o.store.setOrderStatus({
+            organizationId: device.organizationId,
+            orderId: id,
+            status: body.data.status,
+            storeId: device.storeId,
+            nowMs: o.clock.nowMs(),
+          });
+          req.log.info(
+            { event: 'shop.kassa_status', orderId: id, status: order.status },
+            'Kassa moved a shop order',
+          );
+          return { order: toShopOrderDto(order) };
+        } catch (err) {
+          return fail(reply, err);
+        }
+      },
+    );
+
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/devices/shop-orders/:id/courier',
+      async (req, reply) => {
+        const device = await requireDevice(req, reply);
+        if (device === null) return reply;
+        const id = uuid(req.params.id);
+        const body = SetShopOrderCourierRequestSchema.safeParse(req.body);
+        if (id === null || !body.success) return bad(reply);
+        const settings = await o.store.getShop(device.organizationId);
+        if (settings === null) {
+          return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
+        }
+        const c = body.data.courier;
+        const link = c === null ? null : newCourierLink(settings.slug, id);
+        try {
+          const order = await o.store.setOrderCourier({
+            organizationId: device.organizationId,
+            orderId: id,
+            courier: c === null ? null : { name: c.name, phone: c.phone ?? null },
+            tokenHash: link?.hash ?? null,
+            assignedBy: null,
+            storeId: device.storeId,
+            nowMs: o.clock.nowMs(),
+          });
+          return { order: toShopOrderDto(order), courierPath: link?.path ?? null };
+        } catch (err) {
+          return fail(reply, err);
+        }
+      },
+    );
+  }
 }
