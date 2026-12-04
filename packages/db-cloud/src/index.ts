@@ -252,6 +252,14 @@ export {
   type PaymentTx,
 } from './payment-store.js';
 export {
+  CloudFiscalQueueStore,
+  type FiscalEnvironmentKey,
+  type FiscalQueueCounts,
+  type FiscalQueueRow,
+  type FiscalQueueState,
+  type FiscalReceiptKind,
+} from './fiscal-queue-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
