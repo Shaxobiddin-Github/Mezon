@@ -108,6 +108,7 @@ import { AccountTokenService } from './identity/tokens.js';
 import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
 import { DispatchService } from './delivery/dispatch-service.js';
 import { LedgerService } from './delivery/ledger.js';
+import { NoCourierService } from './delivery/no-courier.js';
 import { createOrderFlow } from './delivery/order-flow.js';
 import { registerDeliveryOrderRoutes } from './delivery/order-routes.js';
 import { DeliveryOrderService } from './delivery/order-service.js';
@@ -1144,8 +1145,10 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // search and write the cash journal. Everything refuses until the delivery module is on.
   const businessStore = new CloudBusinessStore(conn.pool, () => idGen.nextId());
   const deliveryStore = new CloudDeliveryStore(conn.pool, () => idGen.nextId());
+  const dispatchStore = new CloudDispatchStore(conn.pool, () => idGen.nextId());
+  const ledgerStore = new CloudLedgerStore(conn.pool, () => idGen.nextId());
   const dispatch = new DispatchService({
-    store: new CloudDispatchStore(conn.pool, () => idGen.nextId()),
+    store: dispatchStore,
     orders: deliveryStore,
     settings,
     clock,
@@ -1158,17 +1161,20 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     onMoved: createOrderFlow({
       dispatch,
       settings,
-      ledger: new LedgerService({
-        store: new CloudLedgerStore(conn.pool, () => idGen.nextId()),
-        settings,
-        clock,
-      }),
+      ledger: new LedgerService({ store: ledgerStore, settings, clock }),
       onError: (err, step, order) =>
         app.log.error(
           { err, step, orderId: order.id, status: order.status },
           'a step after a delivery order move failed',
         ),
     }),
+  });
+  const noCourier = new NoCourierService({
+    dispatches: dispatchStore,
+    orders: deliveryOrders,
+    ledger: ledgerStore,
+    settings,
+    clock,
   });
   registerDeliveryOrderRoutes(app, {
     requireAdminAuth: createRequireAdminAuth(jwtService),
@@ -1187,7 +1193,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (ticking) return;
       ticking = true;
       // An order nobody accepted in time is cancelled by the same clock.
-      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted()])
+      // So is an order nobody took within the limit.
+      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted(), noCourier.cancelUnserved()])
         .catch((err: unknown) => app.log.error({ err }, 'delivery clock tick failed'))
         .finally(() => {
           ticking = false;

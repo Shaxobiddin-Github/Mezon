@@ -246,6 +246,28 @@ export class CloudDispatchStore {
     return res.rows.map((r) => r.order_id);
   }
 
+  /** Searches that still have no courier and started at or before the given moment, oldest first. */
+  async listUnserved(
+    startedAtOrBeforeMs: UnixMs,
+    limit: number,
+  ): Promise<{ orderId: string; orderOrganizationId: string; startedAtMs: bigint }[]> {
+    const res = await this.pool.query<{
+      order_id: string;
+      order_organization_id: string;
+      started_at_ms: string;
+    }>(
+      `SELECT order_id, order_organization_id, started_at_ms FROM delivery_dispatches
+        WHERE state IN ('searching', 'exhausted') AND started_at_ms <= $1
+        ORDER BY started_at_ms LIMIT $2`,
+      [startedAtOrBeforeMs, limit],
+    );
+    return res.rows.map((r) => ({
+      orderId: r.order_id,
+      orderOrganizationId: r.order_organization_id,
+      startedAtMs: BigInt(r.started_at_ms),
+    }));
+  }
+
   async listOffers(orderId: string): Promise<OfferRow[]> {
     const res = await this.pool.query<OfferSqlRow>(
       'SELECT * FROM delivery_offers WHERE order_id = $1::uuid ORDER BY sent_at_ms, id',

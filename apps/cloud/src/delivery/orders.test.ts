@@ -85,7 +85,7 @@ describe('@mezon/cloud - delivery order status machine', () => {
     expect(checkMove(req({ actorKind: 'courier', actorId: 'c1' }), rules)).toBe(
       'ACTOR_NOT_ALLOWED',
     );
-    // A ready order is cancelled only by a dispatcher, and only with a written reason.
+    // A ready order is cancelled by hand only by a dispatcher, and only with a written reason.
     const cancelReady = { from: 'ready', to: 'cancelled', cancelReason: 'no_courier' } as const;
     expect(checkMove(req(cancelReady), rules)).toBe('ACTOR_NOT_ALLOWED');
     expect(checkMove(req({ ...cancelReady, actorKind: 'dispatcher' }), rules)).toBe(
