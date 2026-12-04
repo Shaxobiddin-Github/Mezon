@@ -262,7 +262,7 @@ describePg('@mezon/cloud - complaints and requests (specification 11.4)', () => 
   });
 
   it('runs the operator flow: queue, reply, internal note, status, assignment, journal', async () => {
-    const owner = await signIn('901100005');
+    let owner = await signIn('901100005');
     const ticket = await open(owner);
     const ops = '/api/v1/platform/tickets';
     expect((await call(desk, 'GET', ops)).status).toBe(401);
@@ -323,6 +323,8 @@ describePg('@mezon/cloud - complaints and requests (specification 11.4)', () => 
     // Waiting for the requester does not eat into the resolve deadline.
     const dueBefore = (replied.sla as Json).resolveDueMs as number;
     advance(120 * MIN);
+    // The access token is short-lived: after a long wait the app signs in again.
+    owner = await signIn('901100005');
     const answer = await call(
       server,
       'POST',
@@ -426,7 +428,7 @@ describePg('@mezon/cloud - complaints and requests (specification 11.4)', () => 
   });
 
   it('reopens a closed ticket on a reply only inside the reopen window, and caps open tickets', async () => {
-    const owner = await signIn('901100007');
+    let owner = await signIn('901100007');
     const ticket = await open(owner);
     const ops = '/api/v1/platform/tickets';
     await call(
@@ -437,6 +439,8 @@ describePg('@mezon/cloud - complaints and requests (specification 11.4)', () => 
       asOperator('op-1'),
     );
     advance(60 * MIN);
+    // The access token is short-lived: after a long wait the app signs in again.
+    owner = await signIn('901100007');
     const reopened = await call(
       server,
       'POST',
@@ -455,6 +459,7 @@ describePg('@mezon/cloud - complaints and requests (specification 11.4)', () => 
       asOperator('op-1'),
     );
     advance(73 * 60 * MIN);
+    owner = await signIn('901100007');
     const late = await call(
       server,
       'POST',
