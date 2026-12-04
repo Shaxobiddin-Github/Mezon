@@ -1392,6 +1392,7 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     expect(JSON.parse(ok.payload)).toMatchObject({
       order: {
         total: '2600000',
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         lines: expect.arrayContaining([
           expect.objectContaining({
             id: appleLine,
