@@ -21,11 +21,16 @@ export function isCodeRequired(err: unknown): boolean {
   return err instanceof PlatformApiError && err.code === 'TOTP_REQUIRED';
 }
 
+export type PlatformRole = 'superadmin' | 'support' | 'viewer';
+
 export interface PlatformAdmin {
   readonly id: string;
   readonly login: string;
   readonly name: string;
+  readonly role: PlatformRole;
 }
+
+const ROLE_RANK: Readonly<Record<string, number>> = { viewer: 0, support: 1, superadmin: 2 };
 
 export interface PlatformTotals {
   readonly organizations: number;
@@ -33,6 +38,118 @@ export interface PlatformTotals {
   readonly stores: number;
   readonly users: number;
   readonly activeDevices: number;
+}
+
+/** What needs an operator's eye right now (see the cloud's `PlatformAttention`). */
+export interface PlatformAttention {
+  readonly silentDevicesCount: number;
+  readonly silentDevices: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly storeName: string;
+    readonly deviceName: string;
+    readonly lastSeenAtMs: number;
+  }>;
+  readonly expiringLicencesCount: number;
+  readonly expiringLicences: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly plan: string;
+    readonly validUntilMs: number;
+  }>;
+  readonly lockedUsers: number;
+  readonly newOrganizations: number;
+  readonly failedStaffLogins: number;
+}
+
+export interface PlatformStaffMember {
+  readonly id: string;
+  readonly login: string;
+  readonly name: string;
+  readonly status: string;
+  readonly role: PlatformRole;
+  readonly lastLoginAtMs: number | null;
+  readonly self: boolean;
+}
+
+/** Sent back exactly once, when a staff account is created or reset. */
+export interface PlatformStaffCredentials {
+  readonly login: string;
+  readonly password: string;
+  readonly totpSecret: string;
+  readonly totpUri: string;
+}
+
+/** How the service itself is doing; `warnings` are codes the server decided on. */
+export interface PlatformHealth {
+  readonly api: { readonly uptimeSec: number; readonly memoryMb: number; readonly node: string };
+  readonly database: {
+    readonly ok: boolean;
+    readonly latencyMs?: number;
+    readonly sizeBytes?: number | null;
+    readonly connections?: number | null;
+    readonly maxConnections?: number | null;
+    readonly version?: string | null;
+  };
+  readonly warnings: readonly string[];
+}
+
+/** Where a setting's value applies: the whole platform, one region or one organization. */
+export interface PlatformSettingScope {
+  readonly kind: 'platform' | 'region' | 'organization';
+  readonly id: string | null;
+}
+
+export interface PlatformRegion {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly kind: string;
+  readonly code: string;
+  readonly names: Readonly<Record<string, string>>;
+  readonly status: string;
+}
+
+/** One saved change of a setting at one scope. A `null` value removed the override. */
+export interface PlatformSettingChange {
+  readonly id: string;
+  readonly value: unknown;
+  readonly effectiveFromMs: number;
+  readonly createdAtMs: number;
+  readonly changedByName: string;
+  readonly note: string | null;
+  readonly cancelledAtMs: number | null;
+}
+
+/** One changeable value of the platform, with what is in force now (see the cloud's `SettingView`). */
+export interface PlatformSettingView {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  /** The scopes, besides the platform, this value can be set for. */
+  readonly scopes: readonly string[];
+  readonly minNoticeDays: number | null;
+  readonly defaultValue: unknown;
+  readonly value: unknown;
+  readonly source: string;
+  readonly pending: ReadonlyArray<{
+    readonly id: string;
+    readonly scope: PlatformSettingScope;
+    readonly value: unknown;
+    readonly effectiveFromMs: number;
+    readonly changedByName: string;
+  }>;
+}
+
+/** A provider credential: only whether it is set, never its value. */
+export interface PlatformSecretView {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly scope: { readonly kind: string; readonly id: string | null };
+  readonly scopes: readonly string[];
+  readonly isSet: boolean;
+  readonly updatedAtMs: number | null;
+  readonly changedByName: string | null;
 }
 
 export interface PlatformOrganization {
@@ -102,6 +219,62 @@ export interface PlatformOrganizationDetail {
   }>;
 }
 
+export interface PlatformShift {
+  readonly id: string;
+  readonly login: string;
+  readonly name: string;
+  readonly startedAtMs: number;
+  readonly endedAtMs: number | null;
+  readonly endedBy: 'self' | 'superadmin' | null;
+  readonly onBreak: boolean;
+  readonly workedMs: number;
+  readonly breakMs: number;
+  readonly breakCount: number;
+  readonly idleMarks: number;
+  readonly idleMs: number;
+  readonly long: boolean;
+}
+
+export interface PlatformOwnShift {
+  readonly shift: PlatformShift | null;
+  readonly idleMinutes: number;
+}
+
+export interface PlatformStaffWorkRow {
+  readonly login: string;
+  readonly name: string;
+  readonly role: PlatformRole;
+  readonly status: string;
+  readonly onShift: boolean;
+  readonly onBreak: boolean;
+  readonly shifts: number;
+  readonly workedMs: number;
+  readonly breakMs: number;
+  readonly idleMarks: number;
+  readonly idleMs: number;
+  readonly actions: number;
+  readonly supportNotes: number;
+  readonly userHelp: number;
+  readonly actionsPerHour: number | null;
+  readonly overloaded: boolean;
+}
+
+export interface PlatformStaffWork {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly targets: {
+    readonly idleMinutes: number;
+    readonly longShiftHours: number;
+    readonly firstResponseMinutes: number;
+    readonly resolveHoursNormal: number;
+    readonly resolveHoursUrgent: number;
+    readonly reopenDays: number;
+    readonly actionsPerHourLimit: number;
+  };
+  readonly staff: PlatformStaffWorkRow[];
+  readonly shifts: PlatformShift[];
+}
+
 export interface PlatformAuditEntry {
   readonly id: string;
   readonly createdAtMs: number;
@@ -132,6 +305,15 @@ export class PlatformApiClient {
   private accessToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
   private refreshing: Promise<PlatformAdmin> | null = null;
+  private role: PlatformRole = 'viewer';
+
+  /**
+   * Whether the signed-in staff member's role reaches `need`. Only decides what the panel shows:
+   * the server checks every request by itself.
+   */
+  can(need: PlatformRole): boolean {
+    return (ROLE_RANK[this.role] ?? 0) >= (ROLE_RANK[need] ?? 2);
+  }
   private codePrompt: ((wrong: boolean) => string | null) | null = null;
 
   setOnUnauthorized(callback: () => void): void {
@@ -216,6 +398,7 @@ export class PlatformApiClient {
       false,
     );
     this.accessToken = res.accessToken;
+    this.role = res.admin.role;
     return res.admin;
   }
 
@@ -239,6 +422,7 @@ export class PlatformApiClient {
     if (!res.ok) throw new PlatformApiError(res.status, null, 'Refresh failed');
     const data = (await res.json()) as { accessToken: string; admin: PlatformAdmin };
     this.accessToken = data.accessToken;
+    this.role = data.admin.role;
     return data.admin;
   }
 
@@ -254,7 +438,11 @@ export class PlatformApiClient {
     }
   }
 
-  getOverview(): Promise<{ totals: PlatformTotals }> {
+  getHealth(): Promise<PlatformHealth> {
+    return this.request('/api/v1/platform/health');
+  }
+
+  getOverview(): Promise<{ totals: PlatformTotals; attention: PlatformAttention }> {
     return this.request('/api/v1/platform/overview');
   }
 
@@ -302,6 +490,109 @@ export class PlatformApiClient {
     return this.post(`/api/v1/platform/organizations/${id}/invoices/${period}/paid`, {});
   }
 
+  getOwnShift(): Promise<PlatformOwnShift> {
+    return this.request('/api/v1/platform/shift');
+  }
+
+  startShift(): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/start', {});
+  }
+
+  setShiftBreak(on: boolean): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/break', { on });
+  }
+
+  endShift(): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/end', {});
+  }
+
+  endStaffShift(login: string, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/staff/${encodeURIComponent(login)}/shift/end`, {
+      reason,
+    });
+  }
+
+  getStaffWork(fromMs: number, toMs: number): Promise<PlatformStaffWork> {
+    return this.request(`/api/v1/platform/staff/work?fromMs=${fromMs}&toMs=${toMs}`);
+  }
+
+  listStaff(): Promise<{ staff: PlatformStaffMember[] }> {
+    return this.request('/api/v1/platform/staff');
+  }
+
+  createStaff(body: {
+    login: string;
+    name: string;
+    role: PlatformRole;
+    reason: string;
+  }): Promise<PlatformStaffCredentials> {
+    return this.post('/api/v1/platform/staff', body);
+  }
+
+  resetStaff(login: string, reason: string): Promise<PlatformStaffCredentials> {
+    return this.post(`/api/v1/platform/staff/${encodeURIComponent(login)}/reset`, { reason });
+  }
+
+  setStaffRole(login: string, role: PlatformRole, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/staff/${encodeURIComponent(login)}/role`, {
+      role,
+      reason,
+    });
+  }
+
+  setStaffDisabled(login: string, disabled: boolean, reason: string) {
+    return this.post<unknown>(
+      `/api/v1/platform/staff/${encodeURIComponent(login)}/${disabled ? 'disable' : 'enable'}`,
+      { reason },
+    );
+  }
+
+  getSettings(
+    scope: PlatformSettingScope,
+  ): Promise<{ settings: PlatformSettingView[]; secrets: PlatformSecretView[] }> {
+    const qs =
+      scope.kind === 'platform' || scope.id === null
+        ? ''
+        : `?${scope.kind === 'region' ? 'regionId' : 'organizationId'}=${scope.id}`;
+    return this.request(`/api/v1/platform/settings${qs}`);
+  }
+
+  getSettingRegions(): Promise<{ regions: PlatformRegion[] }> {
+    return this.request('/api/v1/platform/settings/regions');
+  }
+
+  getSettingHistory(
+    key: string,
+    scope: PlatformSettingScope,
+  ): Promise<{ history: PlatformSettingChange[] }> {
+    const qs = new URLSearchParams({ key, scopeKind: scope.kind });
+    if (scope.id !== null) qs.set('scopeId', scope.id);
+    return this.request(`/api/v1/platform/settings/history?${qs.toString()}`);
+  }
+
+  setSetting(body: {
+    key: string;
+    scope: PlatformSettingScope;
+    value: unknown;
+    reason: string;
+    urgent: boolean;
+  }) {
+    return this.post<unknown>('/api/v1/platform/settings', body);
+  }
+
+  cancelPendingSetting(id: string, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/settings/pending/${id}/cancel`, { reason });
+  }
+
+  setSecret(body: {
+    key: string;
+    scope: PlatformSettingScope;
+    value: string | null;
+    reason: string;
+  }) {
+    return this.post<unknown>('/api/v1/platform/settings/secret', body);
+  }
+
   listUsers(search: string): Promise<{ users: PlatformUser[] }> {
     const qs = search ? `?search=${encodeURIComponent(search)}` : '';
     return this.request(`/api/v1/platform/users${qs}`);
@@ -331,12 +622,19 @@ export class PlatformApiClient {
     );
   }
 
+  addSupportNote(organizationId: string, body: { text: string; contact?: string }) {
+    return this.post<unknown>(`/api/v1/platform/organizations/${organizationId}/notes`, body);
+  }
+
   listAudit(params: {
     organizationId?: string;
+    action?: string;
     beforeMs?: number;
+    limit?: number;
   }): Promise<{ entries: PlatformAuditEntry[] }> {
-    const q = new URLSearchParams({ limit: '100' });
+    const q = new URLSearchParams({ limit: String(params.limit ?? 100) });
     if (params.organizationId) q.set('organizationId', params.organizationId);
+    if (params.action) q.set('action', params.action);
     if (params.beforeMs !== undefined) q.set('beforeMs', String(params.beforeMs));
     return this.request(`/api/v1/platform/audit?${q.toString()}`);
   }
