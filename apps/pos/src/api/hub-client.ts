@@ -215,6 +215,18 @@ import {
   SupplierMutationResponseSchema,
 } from '@mezon/contracts';
 import {
+  type FinalizeInventoryCountResponseDto,
+  FinalizeInventoryCountResponseSchema,
+  type InventoryCountDetailResponseDto,
+  InventoryCountDetailResponseSchema,
+  type ListCashierStockBalancesResponseDto,
+  ListCashierStockBalancesResponseSchema,
+  type ListStockValuationResponseDto,
+  ListStockValuationResponseSchema,
+  RecordInventoryCountLinesRequestSchema,
+  StartInventoryCountRequestSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -545,6 +557,72 @@ export class HubApiClient {
       body: { clientRequestId },
       responseSchema: PostReceivingResponseSchema,
     });
+  }
+
+  // --- C34: stock on hand and inventory counts ---
+
+  async listStockBalances(): Promise<ListCashierStockBalancesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/balances',
+      responseSchema: ListCashierStockBalancesResponseSchema,
+    });
+  }
+
+  async listStockValuation(): Promise<ListStockValuationResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/valuation',
+      responseSchema: ListStockValuationResponseSchema,
+    });
+  }
+
+  async startInventoryCount(
+    input: z.input<typeof StartInventoryCountRequestSchema>,
+  ): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/stock/inventory-counts',
+      body: StartInventoryCountRequestSchema.parse(input),
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async getInventoryCount(countId: string): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}`,
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async recordInventoryCountLines(
+    countId: string,
+    input: z.input<typeof RecordInventoryCountLinesRequestSchema>,
+  ): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/lines`,
+      body: RecordInventoryCountLinesRequestSchema.parse(input),
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async finalizeInventoryCount(countId: string): Promise<FinalizeInventoryCountResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/finalize`,
+      responseSchema: FinalizeInventoryCountResponseSchema,
+    });
+  }
+
+  async cancelInventoryCount(countId: string): Promise<{ readonly cancelled: true }> {
+    await this.request({
+      method: 'POST',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/cancel`,
+      responseSchema: z.object({ count: z.object({ id: z.string() }).passthrough() }),
+    });
+    return { cancelled: true };
   }
 
   // --- Shifts & Cash Moves ---

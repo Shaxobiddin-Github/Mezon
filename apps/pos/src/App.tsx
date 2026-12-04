@@ -26,6 +26,7 @@ import { ReceiptsPage } from './components/ReceiptsPage.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { ReceivingsPage } from './components/ReceivingsPage.js';
 import { StaffPage } from './components/StaffPage.js';
+import { StockPage } from './components/StockPage.js';
 import { TerminalModeSection, TerminalPairForm } from './components/ConnectionsPanels.js';
 import type { TerminalInfo } from './bridge.js';
 import {
@@ -1032,6 +1033,9 @@ export function App() {
             )}
             {section === 'receivings' && (user?.role === 'owner' || user?.role === 'manager') && (
               <ReceivingsPage api={api} onError={handleError} />
+            )}
+            {section === 'stock' && (user?.role === 'owner' || user?.role === 'manager') && (
+              <StockPage api={api} onError={handleError} />
             )}
             {section === 'staff' &&
               user !== null &&

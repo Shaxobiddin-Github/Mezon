@@ -1401,6 +1401,39 @@ export const UZ_LATN_MESSAGES = {
     'Bu tovar “cheksiz” deb belgilangan, unga kirim qilinmaydi.',
   'error.RECEIVING_EMPTY': 'Kirimda tovar yoʻq.',
   'error.SUPPLIER_NOT_FOUND': 'Taʼminotchi topilmadi.',
+  // C34: stock on hand and inventory count
+  'nav.stock': 'Ombor',
+  'ombor.title': 'Ombor',
+  'ombor.subtitle': 'Qaysi tovardan qancha qolgani, kam qolganlar va inventarizatsiya',
+  'ombor.tab.balances': 'Qoldiq',
+  'ombor.tab.count': 'Inventarizatsiya',
+  'ombor.search': 'Tovar nomi',
+  'ombor.lowOnly': 'Faqat kam qolganlar ({n})',
+  'ombor.totalValue': 'Ombor qiymati (tannarxda)',
+  'ombor.empty': 'Tovar yoʻq',
+  'ombor.low': 'Kam qoldi',
+  'ombor.col.product': 'Tovar',
+  'ombor.col.qty': 'Qoldiq',
+  'ombor.col.min': 'Eng kam',
+  'ombor.col.value': 'Qiymati',
+  'ombor.col.expected': 'Kassada',
+  'ombor.col.counted': 'Sanaldi',
+  'ombor.col.diff': 'Farq',
+  'ombor.countIntro':
+    'Javondagi tovarni sanab, sonini kiriting. Kamomad hisobdan chiqariladi, ortiqchasi qoʻshiladi. Sanalmagan tovar oʻzgarmaydi.',
+  'ombor.countStart': 'Inventarizatsiyani boshlash',
+  'ombor.countFinish': 'Yakunlash va qoldiqni tuzatish',
+  'ombor.countCancel': 'Bekor qilish',
+  'ombor.progress': 'Sanaldi: {done} / {all}',
+  'ombor.finishConfirm':
+    '{n} ta tovar sanaldi: {minus} tasida kamomad, {plus} tasida ortiqcha. Qoldiq shunga moslab tuzatilsinmi?',
+  'ombor.cancelConfirm': 'Inventarizatsiya bekor qilinsinmi? Kiritilgan sonlar saqlanmaydi.',
+  'ombor.finished':
+    'Inventarizatsiya yakunlandi: {n} ta tovar sanaldi, {moves} ta tuzatish yozildi.',
+  'ombor.err.qty': '“{name}” soni notoʻgʻri (dona tovar uchun butun son).',
+  'ombor.err.nothing': 'Hech qaysi tovar sanalmadi.',
+  'error.INVENTORY_COUNT_NOT_FOUND': 'Inventarizatsiya topilmadi. Qaytadan boshlang.',
+  'error.INVENTORY_COUNT_NOT_OPEN': 'Bu inventarizatsiya allaqachon yopilgan.',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

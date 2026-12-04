@@ -49,7 +49,7 @@ export interface PaidQrPayment {
 }
 
 export type PosSection =
-  'dashboard' | 'sale' | 'receipts' | 'products' | 'receivings' | 'staff' | 'settings';
+  'dashboard' | 'sale' | 'receipts' | 'products' | 'receivings' | 'stock' | 'staff' | 'settings';
 
 export type PosModal =
   | 'none'
