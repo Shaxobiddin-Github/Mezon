@@ -141,6 +141,20 @@
       "when": 1796305644054,
       "tag": "0019_platform_events",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796327078319,
+      "tag": "0020_cabinet_password_change",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796329345310,
+      "tag": "0021_platform_admin_roles",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   type CloudLicenceStore,
   type CloudTenantStore,
+  type PlatformAdminRole,
   type PlatformAuditOutcome,
   type PlatformStore,
 } from '@mezon/db-cloud';
@@ -19,12 +20,19 @@ import { z } from 'zod';
 import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
-import { decryptTotpSecret, verifyTotpCode } from './totp.js';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateTotpSecret,
+  totpProvisioningUri,
+  verifyTotpCode,
+} from './totp.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
-    platformAdmin?: PlatformJwtPayload;
+    platformAdmin?: PlatformJwtPayload & { readonly role: PlatformAdminRole };
     /** Until when this session counts as freshly confirmed by an authenticator code. */
     platformConfirmedUntilMs?: bigint | null;
   }
@@ -46,6 +54,8 @@ export interface PlatformRoutesOptions {
   readonly cabinetJwt: CloudJwtService;
   readonly idGen: { nextId(): UuidV7 };
   readonly clock: { nowMs(): UnixMs };
+  /** The settings mechanism; without it the panel has no settings screen. */
+  readonly settings?: SettingsService;
   /** Called after an organization's status changed, so the API stops trusting a cached status. */
   readonly onOrganizationStatusChanged?: (organizationId: UuidV7) => void;
 }
@@ -61,6 +71,11 @@ const SESSION_IDLE_MS = 30 * 60 * 1000;
  * code typed within the last 5 minutes; signing in counts as the first confirmation.
  */
 const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
+/** Home screen windows: a register is "silent" after a day, a licence "ends soon" in two weeks. */
+const ATTENTION_SILENT_MS = 24 * 60 * 60 * 1000;
+const ATTENTION_LICENCE_MS = 14 * 24 * 60 * 60 * 1000;
+const ATTENTION_NEW_MS = 7 * 24 * 60 * 60 * 1000;
+const ATTENTION_FAILED_MS = 24 * 60 * 60 * 1000;
 const LOCK_AFTER_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 /** Lifetime of the cabinet token a superadmin enters an organization with (not refreshable). */
@@ -97,6 +112,64 @@ const CreateOrganizationBody = z.strictObject({
 });
 
 const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+/** A support contact written down by an operator: who asked, and what was said or done. */
+const SupportNoteBody = z.strictObject({
+  text: z.string().trim().min(3).max(1000),
+  contact: z.string().trim().max(100).optional(),
+});
+const SETTING_KEY = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,5}$/);
+const SettingBody = z.strictObject({
+  key: SETTING_KEY,
+  /** `null` removes the platform-wide override: the default is in force again. */
+  value: z.unknown(),
+  reason: z.string().trim().min(3).max(300),
+  /** Skips the key's notice period; the reason is the note that says why. */
+  urgent: z.boolean().optional(),
+});
+const SecretBody = z.strictObject({
+  key: SETTING_KEY,
+  value: z.string().min(1).max(8192).nullable(),
+  reason: z.string().trim().min(3).max(300),
+});
+const DAY_MS = 86_400_000;
+const StaffRole = z.enum(['superadmin', 'support', 'viewer']);
+const RoleBody = z.strictObject({ role: StaffRole, reason: z.string().trim().min(3).max(300) });
+
+/**
+ * What each role may call. Reading is open to every signed-in staff member; a change needs the
+ * support desk's role when it is everyday support work, and the superadmin's for everything else.
+ * A route that is not listed here is superadmin-only, so a new route is closed by default.
+ */
+const ROLE_RANK: Readonly<Record<PlatformAdminRole, number>> = {
+  viewer: 0,
+  support: 1,
+  superadmin: 2,
+};
+const SUPPORT_ROUTES: ReadonlySet<string> = new Set([
+  '/api/v1/platform/auth/confirm',
+  '/api/v1/platform/organizations/:id/notes',
+  '/api/v1/platform/organizations/:id/users/:userId/block',
+  '/api/v1/platform/organizations/:id/users/:userId/unblock',
+  '/api/v1/platform/organizations/:id/users/:userId/reset-password',
+  '/api/v1/platform/organizations/:id/devices/:deviceId/block',
+  '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
+]);
+export function requiredPlatformRole(method: string, routeUrl: string): PlatformAdminRole {
+  if (method === 'GET' || method === 'HEAD') return 'viewer';
+  return SUPPORT_ROUTES.has(routeUrl) ? 'support' : 'superadmin';
+}
+
+const STAFF_LOGIN = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
+const CreateStaffBody = z.strictObject({
+  login: z
+    .string()
+    .trim()
+    .transform((v) => v.toLowerCase())
+    .pipe(z.string().regex(STAFF_LOGIN)),
+  name: z.string().trim().min(1).max(100),
+  role: StaffRole.default('viewer'),
+  reason: z.string().trim().min(3).max(300),
+});
 const InvoiceBody = z.strictObject({ period: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/) });
 const LicenceBody = z.strictObject({ envelope: z.unknown() });
 
@@ -253,8 +326,25 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     ) {
       return reply.code(401).send({ error: 'Unauthorized', message: 'Session is not active' });
     }
-    req.platformAdmin = { ...payload, login: admin.login, name: admin.displayName };
+    req.platformAdmin = {
+      ...payload,
+      login: admin.login,
+      name: admin.displayName,
+      role: admin.role,
+    };
     req.platformConfirmedUntilMs = session.confirmedUntilMs;
+    const need = requiredPlatformRole(req.method, req.routeOptions.url ?? '');
+    if (ROLE_RANK[admin.role] < ROLE_RANK[need]) {
+      await audit(
+        req,
+        { id: admin.id, login: admin.login },
+        'auth.role_denied',
+        'denied',
+        {},
+        { route: `${req.method} ${req.routeOptions.url ?? ''}`, role: admin.role },
+      );
+      return reply.code(403).send({ error: 'Forbidden', code: 'ROLE_FORBIDDEN' });
+    }
   };
 
   /** After `requirePlatformAuth`: refuses unless a code was typed within the last few minutes. */
@@ -396,7 +486,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       await audit(req, actor, 'auth.login', 'ok', {}, { sessionId });
       return reply.code(200).send({
         accessToken,
-        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+        admin: { id: admin.id, login: admin.login, name: admin.displayName, role: admin.role },
       });
     },
   );
@@ -448,7 +538,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       setRefreshCookie(reply, `${session.id}.${nextSecret}`, leftSeconds);
       return reply.code(200).send({
         accessToken,
-        admin: { id: admin.id, login: admin.login, name: admin.displayName },
+        admin: { id: admin.id, login: admin.login, name: admin.displayName, role: admin.role },
       });
     },
   );
@@ -520,13 +610,42 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
 
   app.get('/api/v1/platform/me', guarded, async (req, reply) => {
     const a = req.platformAdmin!;
-    return reply.code(200).send({ admin: { id: a.sub, login: a.login, name: a.name } });
+    return reply
+      .code(200)
+      .send({ admin: { id: a.sub, login: a.login, name: a.name, role: a.role } });
   });
 
   // ------------------------------------------------------------------ overview and lists
 
   app.get('/api/v1/platform/overview', guarded, async (_req, reply) => {
-    return reply.code(200).send({ totals: await store.getTotals() });
+    const [totals, attention] = await Promise.all([
+      store.getTotals(),
+      store.getAttention({
+        nowMs: o.clock.nowMs(),
+        silentMs: ATTENTION_SILENT_MS,
+        licenceMs: ATTENTION_LICENCE_MS,
+        newMs: ATTENTION_NEW_MS,
+        failedMs: ATTENTION_FAILED_MS,
+      }),
+    ]);
+    return reply.code(200).send({
+      totals,
+      attention: {
+        silentDevicesCount: attention.silentDevicesCount,
+        silentDevices: attention.silentDevices.map((d) => ({
+          ...d,
+          lastSeenAtMs: Number(d.lastSeenAtMs),
+        })),
+        expiringLicencesCount: attention.expiringLicencesCount,
+        expiringLicences: attention.expiringLicences.map((l) => ({
+          ...l,
+          validUntilMs: Number(l.validUntilMs),
+        })),
+        lockedUsers: attention.lockedUsers,
+        newOrganizations: attention.newOrganizations,
+        failedStaffLogins: attention.failedStaffLogins,
+      },
+    });
   });
 
   app.get('/api/v1/platform/organizations', guarded, async (req, reply) => {
@@ -977,6 +1096,292 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     guarded,
     setDeviceStatus('active', 'device.unblock'),
   );
+
+  // ------------------------------------------------------------------ support desk
+
+  /**
+   * A support note about an organization (a call, a message, what was done). It is a journal
+   * entry, so it carries its author and time and can never be edited or removed.
+   */
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/platform/organizations/:id/notes',
+    guarded,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const body = SupportNoteBody.safeParse(req.body);
+      if (orgId === null || !body.success) return badRequest(reply);
+      if (!(await store.getOrganization(orgId))) return notFound(reply);
+      await audit(
+        req,
+        actorOf(req),
+        'support.note',
+        'ok',
+        { orgId, type: 'organization', id: orgId },
+        { text: body.data.text, contact: body.data.contact || null },
+      );
+      return reply.code(201).send({ organizationId: orgId });
+    },
+  );
+
+  // ------------------------------------------------------------------ platform staff
+
+  app.get('/api/v1/platform/staff', guarded, async (req, reply) => {
+    const rows = await store.listAdmins();
+    return reply.code(200).send({
+      staff: rows.map((r) => ({
+        id: r.id,
+        login: r.login,
+        name: r.displayName,
+        status: r.status,
+        role: r.role,
+        lastLoginAtMs: ms(r.lastLoginAtMs),
+        self: r.id === req.platformAdmin!.sub,
+      })),
+    });
+  });
+
+  /**
+   * New credentials for a staff member: a generated password and a new authenticator secret, sent
+   * back exactly once (the panel shows the secret as a QR code). Nothing readable is stored.
+   */
+  const issueStaffCredentials = async (
+    login: string,
+    displayName: string,
+    role?: PlatformAdminRole,
+  ) => {
+    const password = randomBytes(18).toString('base64url');
+    const secret = generateTotpSecret();
+    await store.upsertAdmin({
+      login,
+      displayName,
+      passwordHash: await argon2.hash(password),
+      totpSecretEnc: encryptTotpSecret(secret, o.platformSecret),
+      ...(role ? { role } : {}),
+      nowMs: clock.nowMs(),
+    });
+    return {
+      login,
+      password,
+      totpSecret: secret,
+      totpUri: totpProvisioningUri({ secretBase32: secret, login, issuer: 'Guzar Platform' }),
+    };
+  };
+
+  app.post('/api/v1/platform/staff', confirmed, async (req, reply) => {
+    const body = CreateStaffBody.safeParse(req.body);
+    if (!body.success) return badRequest(reply);
+    const { login, name, role, reason } = body.data;
+    if (await store.findAdminByLogin(login)) {
+      return reply.code(409).send({ error: 'Conflict', code: 'LOGIN_TAKEN' });
+    }
+    const credentials = await issueStaffCredentials(login, name, role);
+    await audit(
+      req,
+      actorOf(req),
+      'platform_admin.create',
+      'ok',
+      { type: 'platform_admin', id: login },
+      { reason, role },
+    );
+    return reply.code(201).send(credentials);
+  });
+
+  /** A staff member never changes their own account here: that would end the session mid-action. */
+  const staffTarget = async (req: FastifyRequest<{ Params: { login: string } }>) => {
+    const login = req.params.login.trim().toLowerCase();
+    if (!STAFF_LOGIN.test(login)) return null;
+    return store.findAdminByLogin(login);
+  };
+  const selfRefused = (reply: FastifyReply) =>
+    reply.code(409).send({ error: 'Conflict', code: 'STAFF_SELF' });
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/reset',
+    confirmed,
+    async (req, reply) => {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      const credentials = await issueStaffCredentials(target.login, target.displayName);
+      await audit(
+        req,
+        actorOf(req),
+        'platform_admin.reset',
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason },
+      );
+      return reply.code(200).send(credentials);
+    },
+  );
+
+  const setStaffStatus = (status: 'active' | 'disabled', action: string) =>
+    async function handler(
+      req: FastifyRequest<{ Params: { login: string } }>,
+      reply: FastifyReply,
+    ): Promise<FastifyReply> {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      await store.setAdminStatus(target.login, status, clock.nowMs());
+      await audit(
+        req,
+        actorOf(req),
+        action,
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason, previous: target.status },
+      );
+      return reply.code(200).send({ login: target.login, status });
+    };
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/role',
+    confirmed,
+    async (req, reply) => {
+      const body = RoleBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      if (target.id === req.platformAdmin!.sub) return selfRefused(reply);
+      const previous = await store.setAdminRole(target.login, body.data.role, clock.nowMs());
+      await audit(
+        req,
+        actorOf(req),
+        'platform_admin.role',
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason, previous, role: body.data.role },
+      );
+      return reply.code(200).send({ login: target.login, role: body.data.role });
+    },
+  );
+
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/disable',
+    confirmed,
+    setStaffStatus('disabled', 'platform_admin.disable'),
+  );
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/enable',
+    confirmed,
+    setStaffStatus('active', 'platform_admin.enable'),
+  );
+
+  // ------------------------------------------------------------------ platform settings
+
+  const settings = o.settings;
+  if (settings) {
+    const settingsActor = (req: FastifyRequest) => {
+      const a = req.platformAdmin!;
+      return { id: `platform_admin:${a.sub}`, name: a.name };
+    };
+    const settingsRefused = (reply: FastifyReply, err: unknown) => {
+      if (err instanceof SettingsError) {
+        return reply.code(400).send({ error: 'Bad Request', code: `SETTING_${err.code}` });
+      }
+      throw err;
+    };
+
+    /** Everything that can be changed, platform-wide; credentials only as "set / not set". */
+    app.get('/api/v1/platform/settings', guarded, async (_req, reply) => {
+      const [list, secrets] = await Promise.all([settings.describe(), settings.describeSecrets()]);
+      return reply.code(200).send({ settings: list, secrets });
+    });
+
+    app.post('/api/v1/platform/settings', confirmed, async (req, reply) => {
+      const body = SettingBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const { key, reason } = body.data;
+      const value = body.data.value ?? null;
+      const definition = settings.registry.setting(key);
+      const noticeDays = definition?.minNoticeDays ?? 0;
+      const urgent = body.data.urgent === true;
+      try {
+        const row = await settings.set({
+          key,
+          scope: { kind: 'platform', id: null },
+          value,
+          actor: settingsActor(req),
+          note: reason,
+          ...(urgent ? { urgent: true } : {}),
+          // A key with a notice period takes effect after it, unless the change is urgent.
+          ...(noticeDays !== 0 && !urgent
+            ? {
+                effectiveFromMs: unixMsFromBigInt(
+                  BigInt(clock.nowMs()) + BigInt(noticeDays * DAY_MS),
+                ),
+              }
+            : {}),
+        });
+        await audit(
+          req,
+          actorOf(req),
+          value === null ? 'setting.reset' : 'setting.change',
+          'ok',
+          { type: 'setting', id: key },
+          { reason, urgent, value: JSON.stringify(value).slice(0, 200) },
+        );
+        return reply.code(200).send({ key, effectiveFromMs: Number(row.effectiveFromMs) });
+      } catch (err) {
+        return settingsRefused(reply, err);
+      }
+    });
+
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/platform/settings/pending/:id/cancel',
+      confirmed,
+      async (req, reply) => {
+        const id = uuid(req.params.id);
+        const body = ReasonBody.safeParse(req.body);
+        if (id === null || !body.success) return badRequest(reply);
+        try {
+          await settings.cancelPending(id, settingsActor(req));
+        } catch (err) {
+          return settingsRefused(reply, err);
+        }
+        await audit(
+          req,
+          actorOf(req),
+          'setting.cancel',
+          'ok',
+          { type: 'setting_change', id },
+          { reason: body.data.reason },
+        );
+        return reply.code(200).send({ id });
+      },
+    );
+
+    /** A provider credential: stored encrypted, never sent back, never written to the journal. */
+    app.post('/api/v1/platform/settings/secret', confirmed, async (req, reply) => {
+      const body = SecretBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const { key, value, reason } = body.data;
+      try {
+        await settings.setSecret({
+          key,
+          scope: { kind: 'platform', id: null },
+          value,
+          actor: settingsActor(req),
+        });
+      } catch (err) {
+        return settingsRefused(reply, err);
+      }
+      await audit(
+        req,
+        actorOf(req),
+        value === null ? 'secret.remove' : 'secret.set',
+        'ok',
+        { type: 'secret', id: key },
+        { reason },
+      );
+      return reply.code(200).send({ key, isSet: value !== null });
+    });
+  }
 
   // ------------------------------------------------------------------ audit journal
 
