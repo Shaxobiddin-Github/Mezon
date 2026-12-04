@@ -16,7 +16,7 @@ import { buildCloudServer } from '../server.js';
 
 const describePg = shouldRunPgTests() ? describe : describe.skip;
 
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-call */
 type Json = Record<string, any>;
 
 class RecordingSender implements LoginCodeSender {

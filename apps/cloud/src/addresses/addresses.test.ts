@@ -1,9 +1,4 @@
-import type {
-  AddressStore,
-  CustomerAddressRow,
-  LandmarkRow,
-  LandmarkStatus,
-} from '@mezon/db-cloud';
+import type { AddressStore, CustomerAddressRow, LandmarkRow } from '@mezon/db-cloud';
 import { type UnixMs, type UuidV7, unixMsFromBigInt } from '@mezon/domain';
 import { DeterministicUuidV7Generator } from '@mezon/test-utils';
 import Fastify from 'fastify';
@@ -17,7 +12,7 @@ import { ADDRESS_SETTINGS } from './address-settings.js';
 import { type FetchLike, type Geocoder, NoGeocoder, NominatimGeocoder } from './geocoder.js';
 import { buildSearchText, foldForSearch, matchRank, searchTokens } from './search-fold.js';
 
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return */
 
 const idGen = new DeterministicUuidV7Generator();
 const REGION = idGen.nextId();
@@ -572,7 +567,7 @@ describe('landmarks and address search', () => {
 });
 
 describe('address HTTP routes', () => {
-  const build = async () => {
+  const build = () => {
     const ctx = setup();
     const accountId = idGen.nextId();
     const staffId = idGen.nextId();
@@ -609,7 +604,7 @@ describe('address HTTP routes', () => {
   };
 
   it('needs a signed-in account and answers 404 while switched off', async () => {
-    const { call } = await build();
+    const { call } = build();
     expect((await call('GET', '/saved', null)).status).toBe(401);
     const off = await call('GET', '/saved', 'customer');
     expect(off.status).toBe(404);
@@ -619,7 +614,7 @@ describe('address HTTP routes', () => {
   });
 
   it('saves, edits, searches and deletes through the API', async () => {
-    const { call, settings } = await build();
+    const { call, settings } = build();
     settings.set(ADDRESS_SETTINGS.savedEnabled, true).set(ADDRESS_SETTINGS.landmarksEnabled, true);
 
     const bad = await call('POST', '/saved', 'customer', { addressText: '   ' });
