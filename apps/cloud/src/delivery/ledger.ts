@@ -19,6 +19,9 @@ const fee = z.number().int().min(0).max(1_000_000_000);
  * Platform fees (specification 5.2) and the calendar of the money journal. The sums are the
  * proposal to be checked in the pilot, so each one is a setting.
  */
+export const ONLINE_COURIER_FEE_SOURCES = ['merchant_cash', 'payout'] as const;
+export type OnlineCourierFeeSource = (typeof ONLINE_COURIER_FEE_SOURCES)[number];
+
 export const LEDGER_SETTINGS = {
   courierFeeTiyin: defineSetting({
     key: 'delivery.fees.courier_tiyin',
@@ -82,6 +85,22 @@ export const LEDGER_SETTINGS = {
     defaultValue: 2000,
     scopes: ['region'],
   }),
+  /**
+   * How a platform driver gets the delivery fee of an order the customer paid online.
+   * `merchant_cash`: the merchant, who received the customer's payment, pays the driver in cash
+   * when handing the goods over. `payout`: nothing changes hands at the counter; on delivery the
+   * fee is credited to the driver's balance and charged to the merchant's account with the
+   * platform, to be settled from the online payment.
+   */
+  onlineCourierFeeSource: defineSetting<OnlineCourierFeeSource>({
+    key: 'delivery.ledger.online_courier_fee_source',
+    group: GROUP,
+    title:
+      "Onlayn to'langan buyurtmada haydovchi yetkazish haqini qayerdan oladi (merchant_cash: sotuvchidan naqd, payout: onlayn to'lov ichidan balansiga)",
+    schema: z.enum(ONLINE_COURIER_FEE_SOURCES),
+    defaultValue: 'merchant_cash',
+    scopes: ['region', 'organization'],
+  }),
   dayOffsetMin: defineSetting({
     key: 'delivery.ledger.day_offset_min',
     group: GROUP,
@@ -104,6 +123,7 @@ export interface LedgerRules {
   readonly merchantLargeFromTiyin: number;
   readonly merchantOwnCourierFeeTiyin: number;
   readonly riskFundShareBp: number;
+  readonly onlineCourierFeeSource: OnlineCourierFeeSource;
   readonly dayOffsetMin: number;
 }
 
@@ -120,6 +140,7 @@ export async function loadLedgerRules(
     merchantLargeFromTiyin,
     merchantOwnCourierFeeTiyin,
     riskFundShareBp,
+    onlineCourierFeeSource,
     dayOffsetMin,
   ] = await Promise.all([
     settings.get(s.courierFeeTiyin, context),
@@ -129,6 +150,7 @@ export async function loadLedgerRules(
     settings.get(s.merchantLargeFromTiyin, context),
     settings.get(s.merchantOwnCourierFeeTiyin, context),
     settings.get(s.riskFundShareBp, context),
+    settings.get(s.onlineCourierFeeSource, context),
     settings.get(s.dayOffsetMin, context),
   ]);
   return {
@@ -139,6 +161,7 @@ export async function loadLedgerRules(
     merchantLargeFromTiyin,
     merchantOwnCourierFeeTiyin,
     riskFundShareBp,
+    onlineCourierFeeSource,
     dayOffsetMin,
   };
 }
@@ -208,7 +231,8 @@ function deliveredFeeLines(order: OrderMoney, rules: LedgerRules): LedgerLine[] 
  * An order the customer paid in advance to the merchant's own Click or Payme (specification
  * 5.3): the courier carries no money of the customer.
  * - on the way, platform driver: the merchant already holds the delivery fee the customer paid,
- *   so it pays the driver the whole delivery fee at the counter;
+ *   so it pays the driver the whole delivery fee at the counter, unless the setting says the
+ *   fee is paid out from the online payment: then it is credited to the driver on delivery;
  * - delivered: the customer's payment is recorded on the merchant's bank side and the platform
  *   fees fall due;
  * - closed: nothing, no cash travelled.
@@ -216,7 +240,9 @@ function deliveredFeeLines(order: OrderMoney, rules: LedgerRules): LedgerLine[] 
 function onlineLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLine[] {
   const courier = order.courierAccountId;
   const merchant = order.organizationId;
-  if (order.status === 'on_the_way' && order.courierKind === 'platform') {
+  const platformDriver = order.courierKind === 'platform';
+  const payout = rules.onlineCourierFeeSource === 'payout';
+  if (order.status === 'on_the_way' && platformDriver && !payout) {
     return [
       {
         account: 'courier_cash',
@@ -232,6 +258,22 @@ function onlineLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLine[] {
     return [
       { account: 'customer', ownerId: null, amountTiyin: -paid },
       { account: 'bank', ownerId: merchant, amountTiyin: paid, memo: 'paid_online' },
+      ...(platformDriver && payout
+        ? ([
+            {
+              account: 'courier_balance',
+              ownerId: courier,
+              amountTiyin: order.deliveryFeeTiyin,
+              memo: 'delivery_fee_payout',
+            },
+            {
+              account: 'merchant_account',
+              ownerId: merchant,
+              amountTiyin: -order.deliveryFeeTiyin,
+              memo: 'delivery_fee_payout',
+            },
+          ] satisfies LedgerLine[])
+        : []),
       ...deliveredFeeLines(order, rules),
     ];
   }
