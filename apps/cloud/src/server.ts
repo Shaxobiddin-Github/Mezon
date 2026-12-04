@@ -1187,6 +1187,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         idGen,
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+        settings,
       });
     }
   }
