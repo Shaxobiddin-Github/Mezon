@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_QTY_MILLI,
   bumpQty,
+  cartMinAge,
+  pickupOnlyLines,
   cartLines,
   cartTotal,
   categoryCounts,
@@ -109,5 +111,29 @@ describe('C33 shop logic', () => {
     expect(isValidPhone('+998 90 123 45 67')).toBe(true);
     expect(isValidPhone('+998 90 123 45')).toBe(false);
     expect(isValidPhone('+7 912 345 67 89')).toBe(false);
+  });
+
+  it('sale rules: the step and minimum drive "+" and "−"; age and pickup-only are found', () => {
+    const wine = {
+      ...LIST[0],
+      id: 'w',
+      qtyStep: '2000',
+      minQty: '4000',
+      minAge: 18,
+      deliveryAllowed: false,
+    };
+    let cart = bumpQty({}, wine, 1);
+    expect(cart.w).toBe(4000);
+    cart = bumpQty(cart, wine, 1);
+    expect(cart.w).toBe(6000);
+    cart = bumpQty(cart, wine, -1);
+    cart = bumpQty(cart, wine, -1);
+    expect(cart.w).toBeUndefined();
+    const lines = [
+      { product: wine, qty: 4000, total: 0n },
+      { product: LIST[1], qty: 1000, total: 0n },
+    ];
+    expect(cartMinAge(lines)).toBe(18);
+    expect(pickupOnlyLines(lines).map((l) => l.product.id)).toEqual(['w']);
   });
 });

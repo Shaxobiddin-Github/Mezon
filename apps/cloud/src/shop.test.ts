@@ -626,4 +626,97 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     expect(JSON.parse(clear.payload)).toEqual({ override: null });
     expect(await price()).toBe('1000000');
   });
+
+  it('sale rules: age, quantity step, pickup only, kassa-only and prescription goods', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const url = `/api/v1/admin/products/${productA}/sale-rules`;
+    const none = {
+      minAge: null,
+      prescriptionRequired: false,
+      onlineSaleAllowed: true,
+      deliveryAllowed: true,
+      qtyStep: null,
+      minQty: null,
+      approxWeight: false,
+      markingRequired: false,
+      licenceKind: null,
+    };
+    const initial = await call('GET', url, undefined, h);
+    expect(initial.statusCode, initial.payload).toBe(200);
+    expect(JSON.parse(initial.payload)).toEqual({ rules: { productId: productA, ...none } });
+    expect((await call('PUT', url, { ...none, minAge: 150 }, h)).statusCode).toBe(400);
+
+    const rules = { ...none, minAge: 18, deliveryAllowed: false, qtyStep: '2000', minQty: '2000' };
+    const set = await call('PUT', url, rules, h);
+    expect(set.statusCode, set.payload).toBe(200);
+    expect(JSON.parse(set.payload)).toEqual({ rules: { productId: productA, ...rules } });
+
+    const shop = async () =>
+      JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+        shop: { ageConfirmationRequired?: boolean };
+        products: { id: string; minAge?: number | null; qtyStep?: string | null }[];
+      };
+    const listed = await shop();
+    expect(listed.shop.ageConfirmationRequired).toBe(true);
+    expect(listed.products.find((p) => p.id === productA)).toMatchObject({
+      minAge: 18,
+      qtyStep: '2000',
+      minQty: '2000',
+      deliveryAllowed: false,
+    });
+
+    const placeFrom = (payload: unknown) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: payload as Record<string, unknown>,
+        remoteAddress: '10.20.30.41',
+      });
+    const codeOf = async (payload: unknown) => {
+      const r = await placeFrom(payload);
+      return [r.statusCode, (JSON.parse(r.payload) as { code?: string }).code];
+    };
+    const two = [{ productId: productA, qty: '2000' }];
+    expect(await codeOf(order(two))).toEqual([400, 'AGE_CONFIRMATION_REQUIRED']);
+    expect(
+      await codeOf(order([{ productId: productA, qty: '3000' }], { ageConfirmed: true })),
+    ).toEqual([400, 'QTY_RULE_VIOLATION']);
+    expect(
+      await codeOf(
+        order(two, { ageConfirmed: true, fulfilment: 'delivery', address: 'Chilonzor 5-uy' }),
+      ),
+    ).toEqual([400, 'DELIVERY_NOT_ALLOWED']);
+    const ok = await placeFrom(order(two, { ageConfirmed: true }));
+    expect(ok.statusCode, ok.payload).toBe(201);
+
+    // Prescription goods stay off the window until the merchant allows them online.
+    expect((await call('PUT', url, { ...none, prescriptionRequired: true }, h)).statusCode).toBe(
+      200,
+    );
+    expect((await shop()).products.some((p) => p.id === productA)).toBe(false);
+    const allow = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.prescription.online_allowed',
+      { value: true },
+      h,
+    );
+    expect(allow.statusCode, allow.payload).toBe(200);
+    expect((await shop()).products.some((p) => p.id === productA)).toBe(true);
+    await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.prescription.online_allowed',
+      { value: null },
+      h,
+    );
+
+    // Kassa only: hidden online and refused by the order.
+    expect((await call('PUT', url, { ...none, onlineSaleAllowed: false }, h)).statusCode).toBe(200);
+    expect((await shop()).products.some((p) => p.id === productA)).toBe(false);
+    expect((await placeFrom(order([{ productId: productA, qty: '1000' }]))).statusCode).toBe(409);
+
+    // "No restriction" removes the rules.
+    const cleared = await call('PUT', url, none, h);
+    expect(JSON.parse(cleared.payload)).toEqual({ rules: { productId: productA, ...none } });
+    expect((await shop()).products.some((p) => p.id === productA)).toBe(true);
+  });
 });

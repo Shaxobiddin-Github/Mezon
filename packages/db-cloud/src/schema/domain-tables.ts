@@ -235,6 +235,52 @@ export const storeProductOverrides = cloudSchemaRegistry.defineTable(
   ],
 );
 
+/**
+ * Product sale rules (`ATTR`, organization stream, one live row per product). No row = no
+ * restriction. `min_age` (e.g. 18) asks for an age check; `prescription_required` keeps the product
+ * out of the online shop unless the merchant setting allows it; `online_sale_allowed` false = kassa
+ * only; `delivery_allowed` false = pickup only; `qty_step`/`min_qty` (milli-units) bound the
+ * quantity; `approx_weight` = the weighed amount (and price) is settled at hand-over;
+ * `marking_required` = a marking code is scanned at sale; `licence_kind` names the licence the
+ * goods need (alcohol, tobacco, medicine, ...).
+ */
+export const productSaleRules = cloudSchemaRegistry.defineTable(
+  {
+    name: 'product_sale_rules',
+    tableClass: 'ATTR',
+    tenantScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    productId: pgUuidV7('product_id')
+      .notNull()
+      .references(() => products.id),
+    minAge: pgInt('min_age'),
+    prescriptionRequired: pgBoolean('prescription_required').notNull().default(false),
+    onlineSaleAllowed: pgBoolean('online_sale_allowed').notNull().default(true),
+    deliveryAllowed: pgBoolean('delivery_allowed').notNull().default(true),
+    qtyStep: pgQuantity('qty_step'),
+    minQty: pgQuantity('min_qty'),
+    approxWeight: pgBoolean('approx_weight').notNull().default(false),
+    markingRequired: pgBoolean('marking_required').notNull().default(false),
+    licenceKind: text('licence_kind'),
+  }),
+  (self) => [
+    uniqueIndex('uidx_product_sale_rules_product')
+      .on(self.organizationId, self.productId)
+      .where(sql`${self.deletedAtMs} IS NULL`),
+    check(
+      'chk_product_sale_rules_min_age',
+      sql`${self.minAge} IS NULL OR ${self.minAge} BETWEEN 1 AND 99`,
+    ),
+    check(
+      'chk_product_sale_rules_qty_step_pos',
+      sql`${self.qtyStep} IS NULL OR ${self.qtyStep} > 0`,
+    ),
+    check('chk_product_sale_rules_min_qty_pos', sql`${self.minQty} IS NULL OR ${self.minQty} > 0`),
+  ],
+);
+
 export const productBarcodes = cloudSchemaRegistry.defineTable(
   {
     name: 'product_barcodes',

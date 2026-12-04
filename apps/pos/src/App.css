@@ -4017,3 +4017,24 @@ html.pos-camera-live .pos-live * {
     aspect-ratio: 16 / 9;
   }
 }
+
+/* Sale rules: age-limited goods (18+ etc.) on tiles and cart lines, and the cart's reminder. */
+.pos-age-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-danger) 14%, transparent);
+  color: var(--text-danger);
+  font-size: 0.75em;
+  font-weight: 700;
+}
+
+.pos-age-warning {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-warning) 18%, transparent);
+  color: var(--text-danger);
+  font-weight: 600;
+}

@@ -184,6 +184,7 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           ...(form.fulfilment === 'delivery' ? { address: form.address.trim() } : {}),
           ...(form.note.trim() ? { note: form.note.trim() } : {}),
           lines: lines.map((l) => ({ productId: l.product.id, qty: String(l.qty) })),
+          ...(form.ageConfirmed ? { ageConfirmed: true } : {}),
         }),
       });
       if (r.status === 409) {
@@ -194,6 +195,15 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
         const err = (await r.json().catch(() => ({}))) as { code?: string };
         if (err.code === 'ORDER_BELOW_MINIMUM') {
           setError(t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) }));
+          return;
+        }
+        const ruleMessage: Record<string, string> = {
+          AGE_CONFIRMATION_REQUIRED: t('shop.public.ageRequired'),
+          DELIVERY_NOT_ALLOWED: t('shop.public.pickupOnly'),
+          QTY_RULE_VIOLATION: t('shop.public.qtyRule'),
+        };
+        if (err.code !== undefined && ruleMessage[err.code] !== undefined) {
+          setError(ruleMessage[err.code]);
           return;
         }
       }
@@ -613,6 +623,7 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           initialForm={initialForm}
           fulfilmentModes={fulfilmentModes}
           minOrderTotal={minOrderTotal}
+          ageConfirmationRequired={data?.shop.ageConfirmationRequired ?? true}
           sending={sending}
           error={error}
           onClose={closeCart}

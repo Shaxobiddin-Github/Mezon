@@ -112,13 +112,34 @@ export function cartTotal(lines: readonly CartLine[]): bigint {
   return lines.reduce((sum, l) => sum + l.total, 0n);
 }
 
-/** One "+" or "−" press on a product; reaching zero removes the line. */
+/**
+ * One "+" or "−" press on a product; reaching zero removes the line. The merchant's step and
+ * minimum (sale rules) win over the unit's own step: the first "+" jumps to the minimum, a "−"
+ * below it removes the line.
+ */
 export function bumpQty(cart: Cart, product: PublicShopProductDto, dir: 1 | -1): Cart {
-  const next = Math.min(
-    MAX_QTY_MILLI,
-    Math.max(0, (cart[product.id] ?? 0) + dir * stepOf(product.unit)),
-  );
-  return setQty(cart, product.id, next);
+  const step = product.qtyStep ? Number(product.qtyStep) : stepOf(product.unit);
+  const min = product.minQty ? Number(product.minQty) : 0;
+  const cur = cart[product.id] ?? 0;
+  let next = cur + dir * step;
+  if (dir === 1 && next < min) next = min;
+  if (dir === -1 && next < Math.max(min, 1)) next = 0;
+  return setQty(cart, product.id, Math.min(MAX_QTY_MILLI, Math.max(0, next)));
+}
+
+/** Cart lines that may not be delivered (pickup only). */
+export function pickupOnlyLines(lines: readonly CartLine[]): CartLine[] {
+  return lines.filter((l) => l.product.deliveryAllowed === false);
+}
+
+/** The highest age limit among the cart's goods, null when none has one. */
+export function cartMinAge(lines: readonly CartLine[]): number | null {
+  let max: number | null = null;
+  for (const l of lines) {
+    const a = l.product.minAge ?? null;
+    if (a !== null && (max === null || a > max)) max = a;
+  }
+  return max;
 }
 
 export function setQty(cart: Cart, productId: string, qtyMilli: number): Cart {

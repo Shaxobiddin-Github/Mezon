@@ -153,6 +153,7 @@ describe('@mezon/db-local - Schema foundation, registry, pragmas, and bigint saf
       ['product_barcodes', 'ATTR'],
       ['product_price_tiers', 'ATTR'],
       ['store_product_overrides', 'ATTR'],
+      ['product_sale_rules', 'ATTR'],
       ['product_images', 'ATTR'],
       ['local_product_favorites', 'LOCAL'],
       ['price_changes', 'FACT'],
@@ -454,7 +455,7 @@ describe('@mezon/db-local - Schema foundation, registry, pragmas, and bigint saf
       const migCountRow = conn.sqlite
         .prepare('SELECT COUNT(*) as cnt FROM __drizzle_migrations')
         .get() as { cnt: bigint };
-      expect(migCountRow.cnt).toBe(31n);
+      expect(migCountRow.cnt).toBe(32n);
     } finally {
       conn.close();
     }

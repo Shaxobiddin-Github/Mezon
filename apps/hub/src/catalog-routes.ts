@@ -13,6 +13,7 @@ import {
   ScanBarcodeQuerySchema,
   SetFavoriteRequestSchema,
   SetStoreOverrideRequestSchema,
+  SaleRulesValuesSchema,
   SetProductImageRequestSchema,
   UpdateCategoryRequestSchema,
   UpdateProductRequestSchema,
@@ -174,6 +175,21 @@ export function registerCatalogRoutes(
     const params = ProductIdParamsSchema.parse(request.params);
     const body = SetStoreOverrideRequestSchema.parse(request.body);
     return catalogService.setStoreOverride(params.id, body);
+  });
+
+  // Product sale rules (18+, prescription, online/delivery, quantity step, marking): read by
+  // every till, changed by owner/manager.
+  app.get('/catalog/sale-rules', async (request) => {
+    await authorize(authService, request, 'catalog:read');
+    const query = ListPriceTiersQuerySchema.parse(request.query);
+    return catalogService.listSaleRules(query.productIds);
+  });
+
+  app.put('/products/:id/sale-rules', async (request) => {
+    await authorize(authService, request, 'catalog:write');
+    const params = ProductIdParamsSchema.parse(request.params);
+    const body = SaleRulesValuesSchema.parse(request.body);
+    return catalogService.setSaleRules(params.id, body);
   });
 
   // C21 product photos: shown on every till, changed by owner/manager.

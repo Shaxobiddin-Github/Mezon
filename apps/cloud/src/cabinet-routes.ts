@@ -1,5 +1,5 @@
 import type { CloudCabinetStore, CloudDeviceStore } from '@mezon/db-cloud';
-
+import { SaleRulesValuesSchema } from '@mezon/contracts';
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -157,6 +157,56 @@ export function registerCabinetRoutes(
           'Cabinet branch price',
         );
         return await reply.code(200).send({ override });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+    },
+  );
+
+  // Product sale rules (18+, prescription, online / delivery, quantity step, marking, licence).
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id/sale-rules',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const productId = idParam(req.params.id);
+      if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
+      try {
+        return await reply.code(200).send({
+          rules: await o.service.getSaleRules({ organizationId: req.user!.org, productId }),
+        });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id/sale-rules',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      const body = SaleRulesValuesSchema.safeParse(req.body);
+      if (productId === null || !body.success) {
+        return reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+      }
+      const d = body.data;
+      try {
+        const rules = await o.service.setSaleRules({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+          values: {
+            ...d,
+            qtyStep: d.qtyStep === null ? null : BigInt(d.qtyStep),
+            minQty: d.minQty === null ? null : BigInt(d.minQty),
+          },
+        });
+        req.log.info(
+          { event: 'cabinet.sale_rules_set', productId, userId: user.sub },
+          'Cabinet sale rules',
+        );
+        return await reply.code(200).send({ rules });
       } catch (err) {
         return sendWriteError(reply, err);
       }
