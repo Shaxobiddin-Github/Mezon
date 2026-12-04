@@ -37,6 +37,7 @@ import {
   CloudEventStore,
   CloudSettingsStore,
   CloudShopStore,
+  AccountDeletionStore,
   IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
@@ -97,6 +98,8 @@ import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
+import { registerAccountDeletionRoutes } from './identity/account-deletion-routes.js';
+import { AccountDeletionJob, AccountDeletionService } from './identity/account-deletion-service.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
@@ -1201,36 +1204,59 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    registerIdentityRoutes(app, {
-      policy: httpPolicy,
-      service: new IdentityService({
-        store: new IdentityStore(conn.pool),
-        tokens: new AccountTokenService(config.jwtSecret),
-        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        // The numbers come from the settings mechanism; what a caller pinned down wins.
-        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
-        loginCodeText: async ({ code, ttlSec, locale }) =>
-          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
-            code,
-            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
-            sender: await settings.get(MESSAGING_SETTINGS.senderName),
-          }),
-        onEvent: (e) => {
-          if (e.name === 'login_code.requested') {
-            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
-          } else {
-            void events.record(
-              e.name === 'account.created'
-                ? PLATFORM_EVENTS.accountCreated
-                : PLATFORM_EVENTS.accountSignedIn,
-              { platform: e.platform },
-              { accountId: e.accountId, source: e.platform },
-            );
-          }
-        },
-        idGen,
-        clock,
-      }),
+    const identityService = new IdentityService({
+      store: new IdentityStore(conn.pool),
+      tokens: new AccountTokenService(config.jwtSecret),
+      sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+      // The numbers come from the settings mechanism; what a caller pinned down wins.
+      policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+      loginCodeText: async ({ code, ttlSec, locale }) =>
+        renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+          code,
+          ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+          sender: await settings.get(MESSAGING_SETTINGS.senderName),
+        }),
+      onEvent: (e) => {
+        if (e.name === 'login_code.requested') {
+          void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+        } else {
+          void events.record(
+            e.name === 'account.created'
+              ? PLATFORM_EVENTS.accountCreated
+              : PLATFORM_EVENTS.accountSignedIn,
+            { platform: e.platform },
+            { accountId: e.accountId, source: e.platform },
+          );
+        }
+      },
+      idGen,
+      clock,
+    });
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identityService });
+    // 12.15: delete my account, give me my data. Modules that keep personal data (addresses,
+    // orders) join by adding an AccountDataParticipant here.
+    const accountDeletion = new AccountDeletionService({
+      store: new AccountDeletionStore(conn.pool),
+      settings,
+      participants: [],
+      idGen,
+      clock,
+      onEvent: (e) =>
+        void events.record(
+          PLATFORM_EVENTS.accountDeletion,
+          { step: e.name },
+          { accountId: e.accountId },
+        ),
+      onError: (err, accountId) =>
+        app.log.error({ err, accountId }, 'account deletion failed; it is retried at the next run'),
+    });
+    registerAccountDeletionRoutes(app, { identity: identityService, service: accountDeletion });
+    const accountDeletionJob = new AccountDeletionJob(accountDeletion, (err) =>
+      app.log.error({ err }, 'account deletion run failed'),
+    );
+    accountDeletionJob.start();
+    app.addHook('onClose', () => {
+      accountDeletionJob.stop();
     });
   }
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.

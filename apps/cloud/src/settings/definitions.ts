@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
+import { ACCOUNT_DELETION_SETTINGS } from '../identity/account-deletion-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
@@ -144,6 +145,7 @@ export function createSettingsRegistry(): SettingsRegistry {
   return new SettingsRegistry()
     .register(
       ...all(IDENTITY_SETTINGS),
+      ...all(ACCOUNT_DELETION_SETTINGS),
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
