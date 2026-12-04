@@ -115,6 +115,20 @@ export const DISPATCH_SETTINGS = {
   }),
 } as const;
 
+/** Courier discipline (specification 6.3). Refusing an offer is never punished. */
+export const DISCIPLINE_SETTINGS = {
+  missedOffersOffline: defineSetting({
+    key: 'delivery.discipline.missed_offers_offline',
+    group: 'Haydovchi intizomi',
+    title:
+      "Ketma-ket shuncha taklif javobsiz qolsa haydovchi avtomatik oflayn bo'ladi (0 = o'chiq)",
+    schema: z.number().int().min(0).max(100),
+    defaultValue: 3,
+    // One clock serves every region, so this is a platform-wide number.
+    scopes: [],
+  }),
+} as const;
+
 const NO_COURIER_GROUP = 'Haydovchi topilmasa';
 const tiyin = z.number().int().min(0).max(1_000_000_000);
 
@@ -247,7 +261,11 @@ export async function loadNoCourierRules(
 }
 
 export function dispatchSettingDefinitions(): SettingDefinition<unknown>[] {
-  return [...Object.values(DISPATCH_SETTINGS), ...Object.values(NO_COURIER_SETTINGS)];
+  return [
+    ...Object.values(DISPATCH_SETTINGS),
+    ...Object.values(NO_COURIER_SETTINGS),
+    ...Object.values(DISCIPLINE_SETTINGS),
+  ];
 }
 
 export interface DispatchRules {
