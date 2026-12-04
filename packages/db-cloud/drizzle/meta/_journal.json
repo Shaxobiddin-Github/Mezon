@@ -141,6 +141,48 @@
       "when": 1796305644054,
       "tag": "0019_platform_events",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796330246124,
+      "tag": "0020_delivery_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796332152776,
+      "tag": "0021_courier_dispatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796332782677,
+      "tag": "0022_delivery_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796333470516,
+      "tag": "0023_payment_transactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796334261062,
+      "tag": "0024_payment_seq_no",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796362083421,
+      "tag": "0025_delivery_deadlines",
+      "breakpoints": true
     }
   ]
 }
