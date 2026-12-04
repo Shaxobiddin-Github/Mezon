@@ -87,3 +87,41 @@ export const platformAuditLog = cloudSchemaRegistry.defineTable(
     check('chk_platform_audit_outcome', sql`${self.outcome} IN ('ok', 'denied', 'error')`),
   ],
 );
+
+/**
+ * A staff member's working shift: pressed "started", pressed "finished", breaks in between. The
+ * timesheet and the work report are read from these rows. Idle time is counted as it happens: a
+ * request that comes after a long silence adds one mark and the length of that silence.
+ */
+export const platformShifts = cloudSchemaRegistry.defineTable(
+  { name: 'platform_shifts', tableClass: 'LOCAL', tenantScope: 'none' },
+  (common) => ({
+    ...common,
+    adminId: text('admin_id').notNull(),
+    startedAtMs: pgBigint('started_at_ms').notNull(),
+    endedAtMs: pgBigint('ended_at_ms'),
+    /** Who closed the shift: the staff member, or a superadmin for someone who forgot to. */
+    endedBy: text('ended_by'),
+    /** Set while a break is running; the break is added to `breakTotalMs` when it ends. */
+    breakStartedAtMs: pgBigint('break_started_at_ms'),
+    breakTotalMs: pgBigint('break_total_ms')
+      .notNull()
+      .default(sql`0`),
+    breakCount: pgInt('break_count').notNull().default(0),
+    lastActivityAtMs: pgBigint('last_activity_at_ms').notNull(),
+    idleMarks: pgInt('idle_marks').notNull().default(0),
+    idleTotalMs: pgBigint('idle_total_ms')
+      .notNull()
+      .default(sql`0`),
+  }),
+  (self) => [
+    index('idx_platform_shifts_started').on(self.startedAtMs),
+    uniqueIndex('uidx_platform_shifts_open')
+      .on(self.adminId)
+      .where(sql`${self.endedAtMs} IS NULL`),
+    check(
+      'chk_platform_shifts_ended_by',
+      sql`${self.endedBy} IS NULL OR ${self.endedBy} IN ('self', 'superadmin')`,
+    ),
+  ],
+);

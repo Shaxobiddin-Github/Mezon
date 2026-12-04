@@ -13,6 +13,7 @@ import * as argon2 from '@node-rs/argon2';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildStaffWork } from './staff-work.js';
 import { provisionAppRole } from '../../../../packages/db-cloud/ops/provision-app-role.mjs';
 import { runCloudMigrations } from '../cli/migrate.js';
 import { runSuperadminCommand } from '../cli/superadmin.js';
@@ -59,6 +60,83 @@ describe('@mezon/cloud - platform TOTP', () => {
     expect(env).not.toContain('GEZDGNBVGY3TQOJQ');
     expect(decryptTotpSecret(env, key)).toBe('GEZDGNBVGY3TQOJQ');
     expect(() => decryptTotpSecret(env, `${key}x`)).toThrow();
+  });
+});
+
+describe('@mezon/cloud - staff work report', () => {
+  const HOUR = 3_600_000;
+  const person = {
+    id: 'a',
+    login: 'operator',
+    name: 'Operator',
+    role: 'support',
+    status: 'active',
+  };
+  const shift = (over: Record<string, unknown>) =>
+    ({
+      id: 's1',
+      adminId: 'a',
+      startedAtMs: 0n,
+      endedAtMs: BigInt(8 * HOUR),
+      endedBy: 'self',
+      breakStartedAtMs: null,
+      breakTotalMs: BigInt(HOUR),
+      breakCount: 1,
+      lastActivityAtMs: BigInt(8 * HOUR),
+      idleMarks: 2,
+      idleTotalMs: BigInt(HOUR / 2),
+      ...over,
+    }) as never;
+
+  it('counts hours without breaks, work without sign-ins, and the pace per hour', () => {
+    const report = buildStaffWork({
+      people: [person, { ...person, id: 'b', login: 'idle' }],
+      shifts: [shift({})],
+      actions: [
+        { adminId: 'a', action: 'support.note', count: 30 },
+        { adminId: 'a', action: 'user.block', count: 4 },
+        { adminId: 'a', action: 'device.unblock', count: 1 },
+        { adminId: 'a', action: 'auth.login', count: 9 },
+        { adminId: 'a', action: 'shift.start', count: 1 },
+      ] as never,
+      nowMs: 9 * HOUR,
+      longShiftMs: 12 * HOUR,
+      actionsPerHourLimit: 4,
+    });
+    const [row, nobody] = report.staff;
+    expect(row).toMatchObject({
+      shifts: 1,
+      workedMs: 7 * HOUR,
+      breakMs: HOUR,
+      idleMarks: 2,
+      actions: 35,
+      supportNotes: 30,
+      userHelp: 5,
+      actionsPerHour: 5,
+      overloaded: true,
+      onShift: false,
+    });
+    expect(nobody).toMatchObject({ shifts: 0, workedMs: 0, actions: 0, actionsPerHour: null });
+  });
+
+  it('an open shift runs up to now, a running break is not work, a forgotten shift is marked', () => {
+    const report = buildStaffWork({
+      people: [person],
+      shifts: [
+        shift({
+          endedAtMs: null,
+          endedBy: null,
+          breakStartedAtMs: BigInt(12 * HOUR),
+          breakTotalMs: 0n,
+        }),
+      ],
+      actions: [],
+      nowMs: 13 * HOUR,
+      longShiftMs: 12 * HOUR,
+      actionsPerHourLimit: 12,
+    });
+    expect(report.shifts[0]).toMatchObject({ workedMs: 12 * HOUR, breakMs: HOUR, long: true });
+    expect(report.staff[0]).toMatchObject({ onShift: true, onBreak: true });
   });
 });
 
@@ -1115,6 +1193,190 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     await expect(
       platformConn.pool.query(`UPDATE platform_audit_log SET details_json = '{}'`),
     ).rejects.toThrow();
+  });
+
+  it('shifts: started, paused and finished by the staff member; silence is marked; the report counts it', async () => {
+    type Own = {
+      shift: {
+        id: string;
+        onBreak: boolean;
+        breakMs: number;
+        idleMarks: number;
+        idleMs: number;
+        endedAtMs: number | null;
+      } | null;
+      idleMinutes: number;
+    };
+    const MINUTE = 60_000;
+    let token = await platformToken();
+    expect(json<Own>(await call('GET', '/api/v1/platform/shift', token))).toEqual({
+      shift: null,
+      idleMinutes: 15,
+    });
+    expect((await call('POST', '/api/v1/platform/shift/end', token)).statusCode).toBe(409);
+    expect(
+      (await call('POST', '/api/v1/platform/shift/break', token, { on: true })).statusCode,
+    ).toBe(409);
+    const started = await call('POST', '/api/v1/platform/shift/start', token);
+    expect(started.statusCode, started.payload).toBe(201);
+    const shiftId = json<Own>(started).shift!.id;
+    const again = await call('POST', '/api/v1/platform/shift/start', token);
+    expect(again.statusCode).toBe(409);
+    expect(json<{ code: string }>(again).code).toBe('SHIFT_ALREADY_OPEN');
+
+    const shiftRow = async () =>
+      (
+        await q<{ idle_marks: number; idle_total_ms: string; break_total_ms: string }>(
+          'SELECT idle_marks, idle_total_ms, break_total_ms FROM platform_shifts WHERE id = $1',
+          [shiftId],
+        )
+      )[0]!;
+    /** Activity is noted beside the request, not inside it: wait until it has landed. */
+    const settled = async (marks: number) => {
+      for (let i = 0; i < 100 && (await shiftRow()).idle_marks !== marks; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return shiftRow();
+    };
+
+    // Ten minutes of silence is not idleness; twenty is one mark with its length.
+    tick(10 * MINUTE);
+    token = await platformToken();
+    await call('GET', '/api/v1/platform/overview', token);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await shiftRow()).idle_marks).toBe(0);
+    tick(20 * MINUTE);
+    token = await platformToken();
+    await call('GET', '/api/v1/platform/overview', token);
+    const idle = await settled(1);
+    expect(idle.idle_marks).toBe(1);
+    expect(Number(idle.idle_total_ms)).toBeGreaterThanOrEqual(20 * MINUTE);
+
+    // A break is not idleness, however long.
+    const paused = await call('POST', '/api/v1/platform/shift/break', token, { on: true });
+    expect(paused.statusCode, paused.payload).toBe(200);
+    expect(json<Own>(paused).shift!.onBreak).toBe(true);
+    expect(
+      (await call('POST', '/api/v1/platform/shift/break', token, { on: true })).statusCode,
+    ).toBe(409);
+    tick(30 * MINUTE);
+    token = await platformToken();
+    const resumed = await call('POST', '/api/v1/platform/shift/break', token, { on: false });
+    expect(resumed.statusCode, resumed.payload).toBe(200);
+    expect(json<Own>(resumed).shift!.breakMs).toBeGreaterThanOrEqual(30 * MINUTE);
+    await call('GET', '/api/v1/platform/overview', token);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await shiftRow()).idle_marks).toBe(1);
+
+    // Any role keeps its own shift; closing someone else's is the superadmin's, with a reason.
+    const hired = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'shift.viewer',
+      name: 'Smena Kuzatuvchi',
+      reason: 'smena sinovi',
+    });
+    expect(hired.statusCode, hired.payload).toBe(201);
+    const creds = json<{ password: string; totpSecret: string }>(hired);
+    tick();
+    const signIn = await platformLogin({
+      login: 'shift.viewer',
+      password: creds.password,
+      code: totpCodeForStep(creds.totpSecret, totpStepAt(nowMs)),
+    });
+    const viewer = json<{ accessToken: string }>(signIn).accessToken;
+    expect((await call('POST', '/api/v1/platform/shift/start', viewer)).statusCode).toBe(201);
+    const refused = await call('POST', '/api/v1/platform/staff/root/shift/end', viewer, {
+      reason: 'ruxsatsiz urinish',
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(
+      (await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {})).statusCode,
+    ).toBe(400);
+    const forced = await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {
+      reason: 'tugatishni unutgan',
+    });
+    expect(forced.statusCode, forced.payload).toBe(200);
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {
+          reason: 'ikkinchi marta',
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      await q('SELECT ended_by FROM platform_shifts WHERE ended_by IS NOT NULL ORDER BY id'),
+    ).toEqual([{ ended_by: 'superadmin' }]);
+
+    tick(5 * MINUTE);
+    const ended = await call('POST', '/api/v1/platform/shift/end', token);
+    expect(ended.statusCode, ended.payload).toBe(200);
+    expect(json<Own>(ended).shift).toBeNull();
+
+    // The report: hours without the break, the idle mark, and work counted from the journal.
+    const report = await call('GET', '/api/v1/platform/staff/work', viewer);
+    expect(report.statusCode, report.payload).toBe(200);
+    const body = json<{
+      targets: Record<string, number>;
+      staff: Array<{
+        login: string;
+        shifts: number;
+        workedMs: number;
+        breakMs: number;
+        idleMarks: number;
+        actions: number;
+        onShift: boolean;
+      }>;
+      shifts: Array<{ login: string; endedBy: string | null }>;
+    }>(report);
+    expect(body.targets).toMatchObject({
+      idleMinutes: 15,
+      longShiftHours: 12,
+      firstResponseMinutes: 5,
+      resolveHoursNormal: 24,
+      resolveHoursUrgent: 1,
+      reopenDays: 3,
+      actionsPerHourLimit: 12,
+    });
+    const root = body.staff.find((s) => s.login === 'root')!;
+    expect(root).toMatchObject({ shifts: 1, idleMarks: 1, onShift: false });
+    expect(root.breakMs).toBeGreaterThanOrEqual(30 * MINUTE);
+    expect(root.workedMs).toBeGreaterThanOrEqual(35 * MINUTE);
+    expect(root.workedMs).toBeLessThan(45 * MINUTE);
+    expect(root.actions).toBeGreaterThanOrEqual(2);
+    expect(body.shifts.map((s) => [s.login, s.endedBy]).sort()).toEqual([
+      ['root', 'self'],
+      ['shift.viewer', 'superadmin'],
+    ]);
+    // A period with nothing in it, and periods that make no sense.
+    const empty = json<typeof body>(
+      await call('GET', '/api/v1/platform/staff/work?fromMs=1000&toMs=2000', token),
+    );
+    expect(empty.shifts).toEqual([]);
+    expect(empty.staff.find((s) => s.login === 'root')).toMatchObject({ shifts: 0, actions: 0 });
+    for (const bad of ['fromMs=2000&toMs=1000', `fromMs=0&toMs=${String(93 * 86_400_000)}`]) {
+      expect((await call('GET', `/api/v1/platform/staff/work?${bad}`, token)).statusCode).toBe(400);
+    }
+
+    // The tenant runtime role has no way into the timesheet, and nobody deletes from it.
+    await expect(appConn.pool.query('SELECT 1 FROM platform_shifts')).rejects.toThrow(/permission/);
+    await expect(platformConn.pool.query('DELETE FROM platform_shifts')).rejects.toThrow(
+      /permission/,
+    );
+    expect(
+      (
+        await q<{ action: string }>(
+          "SELECT DISTINCT action FROM platform_audit_log WHERE action LIKE 'shift.%' ORDER BY 1",
+        )
+      ).map((r) => r.action),
+    ).toEqual([
+      'shift.break_end',
+      'shift.break_start',
+      'shift.end',
+      'shift.force_end',
+      'shift.start',
+    ]);
+    await call('POST', '/api/v1/platform/staff/shift.viewer/disable', token, {
+      reason: 'sinov tugadi',
+    });
   });
 
   it('roles: a viewer only reads, the support desk does support work, the rest is superadmin-only', async () => {

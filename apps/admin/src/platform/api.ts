@@ -219,6 +219,62 @@ export interface PlatformOrganizationDetail {
   }>;
 }
 
+export interface PlatformShift {
+  readonly id: string;
+  readonly login: string;
+  readonly name: string;
+  readonly startedAtMs: number;
+  readonly endedAtMs: number | null;
+  readonly endedBy: 'self' | 'superadmin' | null;
+  readonly onBreak: boolean;
+  readonly workedMs: number;
+  readonly breakMs: number;
+  readonly breakCount: number;
+  readonly idleMarks: number;
+  readonly idleMs: number;
+  readonly long: boolean;
+}
+
+export interface PlatformOwnShift {
+  readonly shift: PlatformShift | null;
+  readonly idleMinutes: number;
+}
+
+export interface PlatformStaffWorkRow {
+  readonly login: string;
+  readonly name: string;
+  readonly role: PlatformRole;
+  readonly status: string;
+  readonly onShift: boolean;
+  readonly onBreak: boolean;
+  readonly shifts: number;
+  readonly workedMs: number;
+  readonly breakMs: number;
+  readonly idleMarks: number;
+  readonly idleMs: number;
+  readonly actions: number;
+  readonly supportNotes: number;
+  readonly userHelp: number;
+  readonly actionsPerHour: number | null;
+  readonly overloaded: boolean;
+}
+
+export interface PlatformStaffWork {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly targets: {
+    readonly idleMinutes: number;
+    readonly longShiftHours: number;
+    readonly firstResponseMinutes: number;
+    readonly resolveHoursNormal: number;
+    readonly resolveHoursUrgent: number;
+    readonly reopenDays: number;
+    readonly actionsPerHourLimit: number;
+  };
+  readonly staff: PlatformStaffWorkRow[];
+  readonly shifts: PlatformShift[];
+}
+
 export interface PlatformAuditEntry {
   readonly id: string;
   readonly createdAtMs: number;
@@ -432,6 +488,32 @@ export class PlatformApiClient {
 
   markInvoicePaid(id: string, period: string): Promise<unknown> {
     return this.post(`/api/v1/platform/organizations/${id}/invoices/${period}/paid`, {});
+  }
+
+  getOwnShift(): Promise<PlatformOwnShift> {
+    return this.request('/api/v1/platform/shift');
+  }
+
+  startShift(): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/start', {});
+  }
+
+  setShiftBreak(on: boolean): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/break', { on });
+  }
+
+  endShift(): Promise<PlatformOwnShift> {
+    return this.post('/api/v1/platform/shift/end', {});
+  }
+
+  endStaffShift(login: string, reason: string) {
+    return this.post<unknown>(`/api/v1/platform/staff/${encodeURIComponent(login)}/shift/end`, {
+      reason,
+    });
+  }
+
+  getStaffWork(fromMs: number, toMs: number): Promise<PlatformStaffWork> {
+    return this.request(`/api/v1/platform/staff/work?fromMs=${fromMs}&toMs=${toMs}`);
   }
 
   listStaff(): Promise<{ staff: PlatformStaffMember[] }> {

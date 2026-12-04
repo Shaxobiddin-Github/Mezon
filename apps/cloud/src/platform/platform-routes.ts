@@ -23,8 +23,11 @@ import { z } from 'zod';
 import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import type { SettingDefinition } from '../settings/registry.js';
 import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
+import { STAFF_WORK_SETTINGS } from './staff-settings.js';
+import { buildStaffWork, shiftView } from './staff-work.js';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -159,6 +162,17 @@ const HEALTH_DB_SLOW_MS = 500;
 const HEALTH_DB_CONNECTIONS_SHARE = 0.8;
 /** A process younger than this was restarted (a deploy, or a crash) a moment ago. */
 const HEALTH_RECENT_RESTART_SEC = 600;
+/** The work report never covers more than a quarter at once. */
+const STAFF_WORK_MAX_RANGE_MS = 92 * DAY_MS;
+const StaffWorkQuery = z.strictObject({
+  fromMs: z.coerce.number().int().min(0).optional(),
+  toMs: z.coerce.number().int().min(0).optional(),
+});
+const BreakBody = z.strictObject({ on: z.boolean() });
+/** A shift in use is touched at most this often, however many requests the screen makes. */
+const SHIFT_TOUCH_GAP_MS = 30_000;
+/** How long the shift rules read from the settings are reused before they are read again. */
+const SHIFT_RULES_TTL_MS = 60_000;
 const StaffRole = z.enum(['superadmin', 'support', 'viewer']);
 const RoleBody = z.strictObject({ role: StaffRole, reason: z.string().trim().min(3).max(300) });
 
@@ -181,8 +195,14 @@ const SUPPORT_ROUTES: ReadonlySet<string> = new Set([
   '/api/v1/platform/organizations/:id/devices/:deviceId/block',
   '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
 ]);
+/** One's own shift: every staff member keeps it, whatever the role. */
+const OWN_ROUTES: ReadonlySet<string> = new Set([
+  '/api/v1/platform/shift/start',
+  '/api/v1/platform/shift/break',
+  '/api/v1/platform/shift/end',
+]);
 export function requiredPlatformRole(method: string, routeUrl: string): PlatformAdminRole {
-  if (method === 'GET' || method === 'HEAD') return 'viewer';
+  if (method === 'GET' || method === 'HEAD' || OWN_ROUTES.has(routeUrl)) return 'viewer';
   return SUPPORT_ROUTES.has(routeUrl) ? 'support' : 'superadmin';
 }
 
@@ -337,6 +357,31 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     });
   };
 
+  /** Shift rules from the settings, reused for a minute; the defaults when there are no settings. */
+  let shiftRulesCache: {
+    readonly atMs: number;
+    readonly idleMs: number;
+    readonly longShiftMs: number;
+  } | null = null;
+  const shiftRules = async () => {
+    const atMs = Number(clock.nowMs());
+    if (shiftRulesCache && atMs - shiftRulesCache.atMs < SHIFT_RULES_TTL_MS) return shiftRulesCache;
+    const read = <T>(definition: { readonly defaultValue: T }, value: T | undefined) =>
+      value ?? definition.defaultValue;
+    const [idleMinutes, longHours] = o.settings
+      ? await Promise.all([
+          o.settings.get(STAFF_WORK_SETTINGS.idleMinutes),
+          o.settings.get(STAFF_WORK_SETTINGS.longShiftHours),
+        ])
+      : [undefined, undefined];
+    shiftRulesCache = {
+      atMs,
+      idleMs: read(STAFF_WORK_SETTINGS.idleMinutes, idleMinutes) * 60_000,
+      longShiftMs: read(STAFF_WORK_SETTINGS.longShiftHours, longHours) * 3_600_000,
+    };
+    return shiftRulesCache;
+  };
+
   /**
    * Bearer platform token + a live session + an active admin, re-checked in the database on every
    * request: signing out, disabling an admin or replacing credentials takes effect immediately.
@@ -389,6 +434,17 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       );
       return reply.code(403).send({ error: 'Forbidden', code: 'ROLE_FORBIDDEN' });
     }
+    // A request is a sign of work: the open shift notes it. Never worth failing the request for.
+    void shiftRules()
+      .then((rules) =>
+        store.touchShift({
+          adminId: admin.id,
+          nowMs,
+          idleMs: rules.idleMs,
+          minGapMs: SHIFT_TOUCH_GAP_MS,
+        }),
+      )
+      .catch((err: unknown) => req.log.warn({ err }, 'platform shift: activity not recorded'));
   };
 
   /** After `requirePlatformAuth`: refuses unless a code was typed within the last few minutes. */
@@ -1351,6 +1407,137 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     confirmed,
     setStaffStatus('active', 'platform_admin.enable'),
   );
+
+  // ------------------------------------------------------------------ shifts and the work report
+
+  const ownShift = async (req: FastifyRequest) => {
+    const me = req.platformAdmin!;
+    const [shift, rules] = await Promise.all([store.getOpenShift(me.sub), shiftRules()]);
+    return {
+      shift: shift
+        ? shiftView(
+            shift,
+            { login: me.login, name: me.name },
+            Number(clock.nowMs()),
+            rules.longShiftMs,
+          )
+        : null,
+      idleMinutes: Math.round(rules.idleMs / 60_000),
+    };
+  };
+  const shiftConflict = (reply: FastifyReply, code: string) =>
+    reply.code(409).send({ error: 'Conflict', code });
+
+  app.get('/api/v1/platform/shift', guarded, async (req, reply) =>
+    reply.code(200).send(await ownShift(req)),
+  );
+
+  app.post('/api/v1/platform/shift/start', guarded, async (req, reply) => {
+    const shift = await store.startShift(req.platformAdmin!.sub, clock.nowMs());
+    if (!shift) return shiftConflict(reply, 'SHIFT_ALREADY_OPEN');
+    await audit(req, actorOf(req), 'shift.start', 'ok', { type: 'shift', id: shift.id });
+    return reply.code(201).send(await ownShift(req));
+  });
+
+  app.post('/api/v1/platform/shift/break', guarded, async (req, reply) => {
+    const body = BreakBody.safeParse(req.body);
+    if (!body.success) return badRequest(reply);
+    const shift = await store.setShiftBreak(req.platformAdmin!.sub, body.data.on, clock.nowMs());
+    if (!shift) return shiftConflict(reply, 'SHIFT_STATE');
+    await audit(req, actorOf(req), body.data.on ? 'shift.break_start' : 'shift.break_end', 'ok', {
+      type: 'shift',
+      id: shift.id,
+    });
+    return reply.code(200).send(await ownShift(req));
+  });
+
+  app.post('/api/v1/platform/shift/end', guarded, async (req, reply) => {
+    const shift = await store.endShift(req.platformAdmin!.sub, 'self', clock.nowMs());
+    if (!shift) return shiftConflict(reply, 'SHIFT_NOT_OPEN');
+    await audit(req, actorOf(req), 'shift.end', 'ok', { type: 'shift', id: shift.id });
+    return reply.code(200).send(await ownShift(req));
+  });
+
+  /** Closes the shift of someone who forgot to; the reason stays in the journal. */
+  app.post<{ Params: { login: string } }>(
+    '/api/v1/platform/staff/:login/shift/end',
+    guarded,
+    async (req, reply) => {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const target = await staffTarget(req);
+      if (!target) return notFound(reply);
+      const shift = await store.endShift(target.id, 'superadmin', clock.nowMs());
+      if (!shift) return shiftConflict(reply, 'SHIFT_NOT_OPEN');
+      await audit(
+        req,
+        actorOf(req),
+        'shift.force_end',
+        'ok',
+        { type: 'platform_admin', id: target.login },
+        { reason: body.data.reason, shiftId: shift.id },
+      );
+      return reply.code(200).send({ login: target.login });
+    },
+  );
+
+  /**
+   * Who worked how much and did what in a period (the last 7 days when none is given). Counted
+   * from the shifts that started in the period and from the audit journal, so nobody fills it in.
+   */
+  app.get('/api/v1/platform/staff/work', guarded, async (req, reply) => {
+    const q = StaffWorkQuery.safeParse(req.query);
+    if (!q.success) return badRequest(reply);
+    const nowMs = Number(clock.nowMs());
+    const toMs = q.data.toMs ?? nowMs;
+    const fromMs = q.data.fromMs ?? toMs - 7 * DAY_MS;
+    if (fromMs >= toMs || toMs - fromMs > STAFF_WORK_MAX_RANGE_MS) return badRequest(reply);
+    const period = { fromMs: BigInt(fromMs), toMs: BigInt(toMs) };
+    const [admins, shifts, actions, rules] = await Promise.all([
+      store.listAdmins(),
+      store.listShifts(period),
+      store.countStaffActions(period),
+      shiftRules(),
+    ]);
+    const setting = async (definition: SettingDefinition<number>) =>
+      o.settings ? o.settings.get(definition) : definition.defaultValue;
+    const [firstResponseMinutes, resolveHoursNormal, resolveHoursUrgent, reopenDays, perHour] =
+      await Promise.all([
+        setting(STAFF_WORK_SETTINGS.firstResponseMinutes),
+        setting(STAFF_WORK_SETTINGS.resolveHoursNormal),
+        setting(STAFF_WORK_SETTINGS.resolveHoursUrgent),
+        setting(STAFF_WORK_SETTINGS.reopenDays),
+        setting(STAFF_WORK_SETTINGS.actionsPerHourLimit),
+      ]);
+    const report = buildStaffWork({
+      people: admins.map((a) => ({
+        id: a.id,
+        login: a.login,
+        name: a.displayName,
+        role: a.role,
+        status: a.status,
+      })),
+      shifts,
+      actions,
+      nowMs,
+      longShiftMs: rules.longShiftMs,
+      actionsPerHourLimit: perHour,
+    });
+    return reply.code(200).send({
+      fromMs,
+      toMs,
+      targets: {
+        idleMinutes: Math.round(rules.idleMs / 60_000),
+        longShiftHours: Math.round(rules.longShiftMs / 3_600_000),
+        firstResponseMinutes,
+        resolveHoursNormal,
+        resolveHoursUrgent,
+        reopenDays,
+        actionsPerHourLimit: perHour,
+      },
+      ...report,
+    });
+  });
 
   // ------------------------------------------------------------------ platform settings
 

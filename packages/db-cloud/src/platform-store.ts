@@ -14,6 +14,27 @@ export interface PlatformDatabaseHealth {
   readonly version: string | null;
 }
 
+export interface PlatformShiftRow {
+  readonly id: UuidV7;
+  readonly adminId: UuidV7;
+  readonly startedAtMs: bigint;
+  readonly endedAtMs: bigint | null;
+  readonly endedBy: 'self' | 'superadmin' | null;
+  readonly breakStartedAtMs: bigint | null;
+  readonly breakTotalMs: bigint;
+  readonly breakCount: number;
+  readonly lastActivityAtMs: bigint;
+  readonly idleMarks: number;
+  readonly idleTotalMs: bigint;
+}
+
+/** What one staff member did in a period, counted from the audit journal. */
+export interface PlatformStaffActionCount {
+  readonly adminId: UuidV7;
+  readonly action: string;
+  readonly count: number;
+}
+
 export type PlatformAdminRole = 'superadmin' | 'support' | 'viewer';
 export type PlatformOrganizationStatus = 'active' | 'blocked';
 export type PlatformAuditOutcome = 'ok' | 'denied' | 'error';
@@ -633,6 +654,173 @@ export class PlatformStore {
       ip: r.ip,
       userAgent: r.user_agent,
       detailsJson: r.details_json,
+    }));
+  }
+
+  // ---------------------------------------------------------------- staff shifts
+
+  private static readonly SHIFT_COLUMNS = `id, admin_id, started_at_ms, ended_at_ms, ended_by,
+    break_started_at_ms, break_total_ms, break_count, last_activity_at_ms, idle_marks, idle_total_ms`;
+
+  private static mapShift(r: {
+    id: string;
+    admin_id: string;
+    started_at_ms: string | bigint;
+    ended_at_ms: string | bigint | null;
+    ended_by: 'self' | 'superadmin' | null;
+    break_started_at_ms: string | bigint | null;
+    break_total_ms: string | bigint;
+    break_count: number;
+    last_activity_at_ms: string | bigint;
+    idle_marks: number;
+    idle_total_ms: string | bigint;
+  }): PlatformShiftRow {
+    return {
+      id: r.id as UuidV7,
+      adminId: r.admin_id as UuidV7,
+      startedAtMs: big(r.started_at_ms),
+      endedAtMs: bigOrNull(r.ended_at_ms),
+      endedBy: r.ended_by,
+      breakStartedAtMs: bigOrNull(r.break_started_at_ms),
+      breakTotalMs: big(r.break_total_ms),
+      breakCount: r.break_count,
+      lastActivityAtMs: big(r.last_activity_at_ms),
+      idleMarks: r.idle_marks,
+      idleTotalMs: big(r.idle_total_ms),
+    };
+  }
+
+  async getOpenShift(adminId: UuidV7): Promise<PlatformShiftRow | null> {
+    const res = await this.pool.query(
+      `SELECT ${PlatformStore.SHIFT_COLUMNS} FROM platform_shifts
+        WHERE admin_id = $1 AND ended_at_ms IS NULL`,
+      [adminId],
+    );
+    const row = res.rows[0];
+    return row ? PlatformStore.mapShift(row) : null;
+  }
+
+  /** Opens a shift. Null when the staff member already has one open (one at a time). */
+  async startShift(adminId: UuidV7, nowMs: UnixMs): Promise<PlatformShiftRow | null> {
+    const res = await this.pool.query(
+      `INSERT INTO platform_shifts (id, created_at_ms, updated_at_ms, admin_id, started_at_ms,
+         last_activity_at_ms)
+       VALUES ($1, $2, $2, $3, $2, $2)
+       ON CONFLICT (admin_id) WHERE ended_at_ms IS NULL DO NOTHING
+       RETURNING ${PlatformStore.SHIFT_COLUMNS}`,
+      [this.idGen.nextId(), String(nowMs), adminId],
+    );
+    const row = res.rows[0];
+    return row ? PlatformStore.mapShift(row) : null;
+  }
+
+  /**
+   * Starts or ends a break in the open shift. Null when there is no open shift or the break is
+   * already in the asked state. Ending a break restarts the idle clock: a break is not idleness.
+   */
+  async setShiftBreak(
+    adminId: UuidV7,
+    onBreak: boolean,
+    nowMs: UnixMs,
+  ): Promise<PlatformShiftRow | null> {
+    const res = onBreak
+      ? await this.pool.query(
+          `UPDATE platform_shifts
+              SET break_started_at_ms = $2, break_count = break_count + 1, updated_at_ms = $2
+            WHERE admin_id = $1 AND ended_at_ms IS NULL AND break_started_at_ms IS NULL
+        RETURNING ${PlatformStore.SHIFT_COLUMNS}`,
+          [adminId, String(nowMs)],
+        )
+      : await this.pool.query(
+          `UPDATE platform_shifts
+              SET break_total_ms = break_total_ms + GREATEST($2::bigint - break_started_at_ms, 0),
+                  break_started_at_ms = NULL, last_activity_at_ms = $2, updated_at_ms = $2
+            WHERE admin_id = $1 AND ended_at_ms IS NULL AND break_started_at_ms IS NOT NULL
+        RETURNING ${PlatformStore.SHIFT_COLUMNS}`,
+          [adminId, String(nowMs)],
+        );
+    const row = res.rows[0];
+    return row ? PlatformStore.mapShift(row) : null;
+  }
+
+  /** Closes the open shift (a running break ends with it). Null when none is open. */
+  async endShift(
+    adminId: UuidV7,
+    endedBy: 'self' | 'superadmin',
+    nowMs: UnixMs,
+  ): Promise<PlatformShiftRow | null> {
+    const res = await this.pool.query(
+      `UPDATE platform_shifts
+          SET ended_at_ms = $2, ended_by = $3, updated_at_ms = $2,
+              break_total_ms = break_total_ms
+                + CASE WHEN break_started_at_ms IS NULL THEN 0
+                       ELSE GREATEST($2::bigint - break_started_at_ms, 0) END,
+              break_started_at_ms = NULL
+        WHERE admin_id = $1 AND ended_at_ms IS NULL
+    RETURNING ${PlatformStore.SHIFT_COLUMNS}`,
+      [adminId, String(nowMs), endedBy],
+    );
+    const row = res.rows[0];
+    return row ? PlatformStore.mapShift(row) : null;
+  }
+
+  /**
+   * Notes that the staff member is at work. A silence longer than `idleMs` since the last request
+   * (breaks excluded) adds one idle mark and its length. Writes at most once per `minGapMs`, so a
+   * busy screen does not turn every request into an update.
+   */
+  async touchShift(params: {
+    readonly adminId: UuidV7;
+    readonly nowMs: UnixMs;
+    readonly idleMs: number;
+    readonly minGapMs: number;
+  }): Promise<void> {
+    await this.pool.query(
+      `UPDATE platform_shifts
+          SET idle_marks = idle_marks
+                + CASE WHEN $2::bigint - last_activity_at_ms > $3::bigint THEN 1 ELSE 0 END,
+              idle_total_ms = idle_total_ms
+                + CASE WHEN $2::bigint - last_activity_at_ms > $3::bigint
+                       THEN $2::bigint - last_activity_at_ms ELSE 0 END,
+              last_activity_at_ms = $2, updated_at_ms = $2
+        WHERE admin_id = $1 AND ended_at_ms IS NULL AND break_started_at_ms IS NULL
+          AND $2::bigint - last_activity_at_ms > $4::bigint`,
+      [params.adminId, String(params.nowMs), String(params.idleMs), String(params.minGapMs)],
+    );
+  }
+
+  /** Shifts that started in the period, newest first; at most 1000. */
+  async listShifts(params: {
+    readonly fromMs: bigint;
+    readonly toMs: bigint;
+  }): Promise<PlatformShiftRow[]> {
+    const res = await this.pool.query(
+      `SELECT ${PlatformStore.SHIFT_COLUMNS} FROM platform_shifts
+        WHERE started_at_ms >= $1 AND started_at_ms < $2
+        ORDER BY started_at_ms DESC, id DESC
+        LIMIT 1000`,
+      [String(params.fromMs), String(params.toMs)],
+    );
+    return res.rows.map((r) => PlatformStore.mapShift(r));
+  }
+
+  /** Completed actions per staff member and action name in the period, from the audit journal. */
+  async countStaffActions(params: {
+    readonly fromMs: bigint;
+    readonly toMs: bigint;
+  }): Promise<PlatformStaffActionCount[]> {
+    const res = await this.pool.query<{ admin_id: string; action: string; n: string }>(
+      `SELECT admin_id, action, count(*)::text AS n
+         FROM platform_audit_log
+        WHERE created_at_ms >= $1 AND created_at_ms < $2
+          AND outcome = 'ok' AND admin_id IS NOT NULL
+        GROUP BY admin_id, action`,
+      [String(params.fromMs), String(params.toMs)],
+    );
+    return res.rows.map((r) => ({
+      adminId: r.admin_id as UuidV7,
+      action: r.action,
+      count: Number(r.n),
     }));
   }
 
