@@ -41,3 +41,5 @@ export {
 export { businessTypes, merchantProfiles, branchProfiles } from './business-tables.js';
 export { platformSettings, platformSecrets } from './settings-tables.js';
 export { platformEvents } from './event-tables.js';
+export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
+export { orderChatMessages, orderChatReads } from './chat-tables.js';
