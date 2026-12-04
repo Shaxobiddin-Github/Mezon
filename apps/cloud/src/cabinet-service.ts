@@ -14,7 +14,8 @@ import {
   parseUuidV7,
 } from '@mezon/domain';
 
-export type CabinetWriteErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'REJECTED';
+export type CabinetWriteErrorCode =
+  'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'REJECTED' | 'CONFLICT';
 
 export class CabinetWriteError extends Error {
   constructor(
@@ -104,6 +105,80 @@ function toSaleRulesView(productId: string, r: SyncRow | null): SaleRulesView {
     markingRequired: v?.markingRequired === true,
     licenceKind: str(v?.licenceKind),
   };
+}
+
+/** Stock of one product (or variant) at a branch without a kassa, as the cabinet shows it. */
+export interface BranchStockItemView {
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly unit: string;
+  readonly trackBatches: boolean;
+  /** Milli-units as a decimal string. */
+  readonly qty: string;
+  /** Average cost of one unit (tiyin), null when nothing is in stock. */
+  readonly avgCost: string | null;
+}
+
+export interface BranchStockMoveView {
+  readonly id: string;
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly unit: string;
+  readonly qty: string;
+  readonly cost: string;
+  readonly reason: string;
+  readonly sourceType: string;
+  readonly note: string | null;
+  readonly createdAtMs: string;
+}
+
+export interface BranchStockView {
+  readonly storeId: string;
+  /** A kassa is paired: stock is kept there, the cabinet only shows it. */
+  readonly hasKassa: boolean;
+  readonly items: readonly BranchStockItemView[];
+  readonly moves: readonly BranchStockMoveView[];
+}
+
+export const STOCK_RECEIVE_REASONS = ['purchase', 'initial', 'return', 'adjustment'] as const;
+export const STOCK_WRITEOFF_REASONS = [
+  'damaged',
+  'broken',
+  'lost',
+  'personal',
+  'supplier_return',
+  'adjustment',
+] as const;
+
+export interface StockMoveLineInput {
+  readonly productId: UuidV7;
+  readonly variantId: UuidV7 | null;
+  /** Milli-units, positive. */
+  readonly qtyMilli: bigint;
+  /** Receive only: cost of one unit in tiyin. */
+  readonly unitCostTiyin?: bigint;
+}
+
+interface StockMoveWrite {
+  readonly productId: UuidV7;
+  readonly variantId: UuidV7 | null;
+  readonly qtyDelta: bigint;
+  readonly costDelta: bigint;
+  readonly reason: string;
+  readonly sourceType: string;
+  readonly sourceId: UuidV7;
+  readonly userId: UuidV7;
+  readonly note: string | null;
+}
+
+/** The cost share of `qty` out of a stock of `stockQty` worth `stockCost` (never below zero). */
+function costShare(stockQty: bigint, stockCost: bigint, qty: bigint): bigint {
+  if (stockQty <= 0n || stockCost <= 0n) return 0n;
+  if (qty >= stockQty) return stockCost;
+  return (stockCost * qty + stockQty / 2n) / stockQty;
 }
 
 function toBranchOverride(r: SyncRow): BranchOverrideView {
@@ -301,6 +376,295 @@ export class CloudCabinetService {
       ],
       nowMs,
     );
+  }
+
+  /** A branch's stock: every stock-kept product with quantity and average cost, plus moves. */
+  async getBranchStock(p: {
+    readonly organizationId: UuidV7;
+    readonly storeId: UuidV7;
+  }): Promise<BranchStockView> {
+    const org = p.organizationId;
+    if (!(await this.o.store.storeBelongs(org, p.storeId))) {
+      throw new CabinetWriteError('NOT_FOUND', 'Branch not found');
+    }
+    const [hasKassa, items, moves] = await Promise.all([
+      this.o.store.hasActiveKassa(org, p.storeId),
+      this.o.store.listBranchStock(org, p.storeId),
+      this.o.store.listBranchStockMoves(org, p.storeId, { limit: 50 }),
+    ]);
+    return {
+      storeId: p.storeId,
+      hasKassa,
+      items: items.map((r) => ({
+        productId: r.productId,
+        variantId: r.variantId,
+        name: r.name,
+        variantName: r.variantName,
+        unit: r.unit,
+        trackBatches: r.trackBatches,
+        qty: r.qtyMilli.toString(),
+        avgCost:
+          r.qtyMilli > 0n && r.costTiyin > 0n
+            ? ((r.costTiyin * 1000n + r.qtyMilli / 2n) / r.qtyMilli).toString()
+            : null,
+      })),
+      moves: moves.map((m) => ({
+        id: m.id,
+        productId: m.productId,
+        variantId: m.variantId,
+        name: m.name,
+        unit: m.unit,
+        qty: m.qtyMilli.toString(),
+        cost: m.costTiyin.toString(),
+        reason: m.reason,
+        sourceType: m.sourceType,
+        note: m.note,
+        createdAtMs: m.createdAtMs.toString(),
+      })),
+    };
+  }
+
+  /**
+   * Receives goods into (or writes them off from) a branch that has no kassa. Each line becomes
+   * one stock move written to the branch's own sync stream, so a kassa paired later starts from
+   * this stock. A branch with a kassa is refused: there the kassa keeps the stock.
+   */
+  async recordBranchStock(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly storeId: UuidV7;
+    readonly kind: 'receive' | 'writeoff';
+    readonly reason: string;
+    readonly note: string | null;
+    readonly lines: readonly StockMoveLineInput[];
+    /** Merchant setting: a write-off may take the stock below zero. */
+    readonly allowNegative?: boolean;
+  }): Promise<{ readonly entryId: string; readonly moves: number }> {
+    const reasons: readonly string[] =
+      p.kind === 'receive' ? STOCK_RECEIVE_REASONS : STOCK_WRITEOFF_REASONS;
+    if (!reasons.includes(p.reason)) {
+      throw new CabinetWriteError('VALIDATION', `Reason must be one of: ${reasons.join(', ')}`);
+    }
+    if (p.lines.length === 0 || p.lines.length > 200) {
+      throw new CabinetWriteError('VALIDATION', 'From 1 to 200 lines');
+    }
+    const org = p.organizationId;
+    const actor = await this.actor(org, p.cloudUserId);
+    await this.requireKassalessBranch(org, p.storeId);
+    const nowMs = this.o.clock.nowMs();
+    const entryId = this.o.idGen.nextId();
+    const plan: {
+      line: StockMoveLineInput;
+      qtyDelta: bigint;
+      costDelta: bigint;
+    }[] = [];
+    for (const line of p.lines) {
+      await this.requireStockProduct(org, line);
+      if (line.qtyMilli <= 0n || line.qtyMilli > 1_000_000_000_000n) {
+        throw new CabinetWriteError('VALIDATION', 'Quantity is out of range');
+      }
+      if (p.kind === 'receive') {
+        const unitCost = line.unitCostTiyin ?? 0n;
+        if (unitCost < 0n || unitCost > MAX_PRICE_TIYIN) {
+          throw new CabinetWriteError('VALIDATION', 'Cost is out of range');
+        }
+        plan.push({
+          line,
+          qtyDelta: line.qtyMilli,
+          costDelta: (unitCost * line.qtyMilli + 500n) / 1000n,
+        });
+      } else {
+        const cur = await this.o.store.branchStockOf(
+          org,
+          p.storeId,
+          line.productId,
+          line.variantId,
+        );
+        const already = plan
+          .filter((x) => x.line.productId === line.productId && x.line.variantId === line.variantId)
+          .reduce((a, x) => ({ q: a.q + x.qtyDelta, c: a.c + x.costDelta }), { q: 0n, c: 0n });
+        const stockQty = cur.qtyMilli + already.q;
+        const stockCost = cur.costTiyin + already.c;
+        if (p.allowNegative !== true && stockQty < line.qtyMilli) {
+          throw new CabinetWriteError('CONFLICT', 'Not enough stock to write off');
+        }
+        plan.push({
+          line,
+          qtyDelta: -line.qtyMilli,
+          costDelta: -costShare(stockQty, stockCost, line.qtyMilli),
+        });
+      }
+    }
+    const who = await this.attribution(org, actor, nowMs);
+    if (who.commands.length > 0) await this.write(org, who.commands, nowMs);
+    await this.writeStockMoves(
+      org,
+      p.storeId,
+      plan.map((x) => ({
+        productId: x.line.productId,
+        variantId: x.line.variantId,
+        qtyDelta: x.qtyDelta,
+        costDelta: x.costDelta,
+        reason: p.reason,
+        sourceType: 'stock_entry',
+        sourceId: entryId,
+        userId: who.userId,
+        note: p.note,
+      })),
+      nowMs,
+    );
+    return { entryId, moves: plan.length };
+  }
+
+  /**
+   * An online order of a branch without a kassa takes its goods out of stock (reason `sale`,
+   * source = the order) and a cancellation after that puts them back (reason `return`). Safe to
+   * call again: it compares with the moves the order already has.
+   */
+  async syncShopOrderStock(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly storeId: UuidV7;
+    readonly orderId: UuidV7;
+    /** True = the order's goods must be out of stock now; false = back in. */
+    readonly taken: boolean;
+    readonly lines: readonly { readonly productId: UuidV7; readonly qtyMilli: bigint }[];
+  }): Promise<number> {
+    const org = p.organizationId;
+    if (await this.o.store.hasActiveKassa(org, p.storeId)) return 0;
+    const existing = await this.o.store.listBranchStockMoves(org, p.storeId, {
+      sourceId: p.orderId,
+      limit: 500,
+    });
+    const net = new Map<string, { q: bigint; c: bigint }>();
+    for (const m of existing) {
+      const cur = net.get(m.productId) ?? { q: 0n, c: 0n };
+      net.set(m.productId, { q: cur.q + m.qtyMilli, c: cur.c + m.costTiyin });
+    }
+    const nowMs = this.o.clock.nowMs();
+    const moves: StockMoveWrite[] = [];
+    let userId: UuidV7 | null = null;
+    const user = async () => {
+      if (userId !== null) return userId;
+      const actor = await this.actor(org, p.cloudUserId);
+      const who = await this.attribution(org, actor, nowMs);
+      if (who.commands.length > 0) await this.write(org, who.commands, nowMs);
+      userId = who.userId;
+      return userId;
+    };
+    for (const line of p.lines) {
+      const product = await this.o.store.loadOrgRow(org, 'products', line.productId);
+      if (product === null || product.unlimited === true || product.trackBatches === true) continue;
+      const done = net.get(line.productId) ?? { q: 0n, c: 0n };
+      if (p.taken && done.q === 0n) {
+        const cur = await this.o.store.branchStockOf(org, p.storeId, line.productId, null);
+        moves.push({
+          productId: line.productId,
+          variantId: null,
+          qtyDelta: -line.qtyMilli,
+          costDelta: -costShare(cur.qtyMilli, cur.costTiyin, line.qtyMilli),
+          reason: 'sale',
+          sourceType: 'sale',
+          sourceId: p.orderId,
+          userId: await user(),
+          note: null,
+        });
+      } else if (!p.taken && done.q < 0n) {
+        moves.push({
+          productId: line.productId,
+          variantId: null,
+          qtyDelta: -done.q,
+          costDelta: -done.c,
+          reason: 'return',
+          sourceType: 'return',
+          sourceId: p.orderId,
+          userId: await user(),
+          note: null,
+        });
+      }
+    }
+    if (moves.length > 0) await this.writeStockMoves(org, p.storeId, moves, nowMs);
+    return moves.length;
+  }
+
+  private async requireKassalessBranch(org: UuidV7, storeId: UuidV7): Promise<void> {
+    if (!(await this.o.store.storeBelongs(org, storeId))) {
+      throw new CabinetWriteError('NOT_FOUND', 'Branch not found');
+    }
+    if (await this.o.store.hasActiveKassa(org, storeId)) {
+      throw new CabinetWriteError(
+        'CONFLICT',
+        'This branch has a kassa: receive and write off goods there',
+      );
+    }
+  }
+
+  private async requireStockProduct(org: UuidV7, line: StockMoveLineInput): Promise<void> {
+    const product = await this.o.store.loadOrgRow(org, 'products', line.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    if (product.unlimited === true) {
+      throw new CabinetWriteError('VALIDATION', 'This product keeps no stock');
+    }
+    if (product.trackBatches === true) {
+      throw new CabinetWriteError('VALIDATION', 'Batch-tracked goods are received at the kassa');
+    }
+    const unit = String(product.unit);
+    if ((unit === 'dona' || unit === 'qadoq') && line.qtyMilli % 1000n !== 0n) {
+      throw new CabinetWriteError('VALIDATION', 'Whole units only for this product');
+    }
+    if (product.hasVariants === true) {
+      if (line.variantId === null) throw new CabinetWriteError('VALIDATION', 'Choose a variant');
+      const variants = await this.o.store.listVariantRows(org, line.productId);
+      if (!variants.some((v) => v.id === line.variantId)) {
+        throw new CabinetWriteError('NOT_FOUND', 'Variant not found');
+      }
+    } else if (line.variantId !== null) {
+      throw new CabinetWriteError('VALIDATION', 'This product has no variants');
+    }
+  }
+
+  private async writeStockMoves(
+    org: UuidV7,
+    storeId: UuidV7,
+    moves: readonly StockMoveWrite[],
+    nowMs: UnixMs,
+  ): Promise<void> {
+    const commands: CloudCommand[] = moves.map((m) => {
+      const id = this.o.idGen.nextId();
+      return {
+        entity: 'stock_moves',
+        entityId: id,
+        type: 'stock_move.created',
+        payload: {
+          id,
+          organizationId: org,
+          storeId,
+          deviceId: id, // replaced by the writer
+          hlc: '', // replaced by the writer
+          createdAtMs: String(nowMs),
+          productId: m.productId,
+          variantId: m.variantId,
+          batchId: null,
+          qtyDelta: m.qtyDelta.toString(),
+          costValueDelta: m.costDelta.toString(),
+          reason: m.reason,
+          sourceType: m.sourceType,
+          sourceId: m.sourceId,
+          createdByUserId: m.userId,
+          note: m.note,
+        },
+      };
+    });
+    const res = await this.o.writer.write({ organizationId: org, storeId, nowMs, commands });
+    const bad = res.results.find((r) => r.status !== 'accepted' && r.status !== 'duplicate');
+    if (bad) {
+      throw new CabinetWriteError(
+        'REJECTED',
+        `Stock change was not accepted (${bad.status}${bad.reason ? `: ${bad.reason}` : ''}${
+          bad.error ? ` ${bad.error}` : ''
+        })`,
+      );
+    }
   }
 
   /** A product's sale rules (defaults when it has none). */

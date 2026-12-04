@@ -719,4 +719,150 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     expect(JSON.parse(cleared.payload)).toEqual({ rules: { productId: productA, ...none } });
     expect((await shop()).products.some((p) => p.id === productA)).toBe(true);
   });
+
+  it('branch without a kassa: stock in and out in the cabinet, phone orders take goods out', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const storeA = await withPgTenantContext(adminConn.pool, orgA, async (_tx, c) => {
+      const r = await c.query<{ id: string }>(
+        'SELECT id FROM cloud_stores WHERE organization_id = $1 ORDER BY created_at_ms LIMIT 1',
+        [orgA],
+      );
+      return r.rows[0].id;
+    });
+    const sugar = idGen.nextId();
+    const writer = new CloudEventWriter(appConn.pool, new CloudSyncPushStore(appConn.pool), idGen);
+    const seeded = await writer.write({
+      organizationId: orgA,
+      nowMs,
+      commands: [
+        {
+          entity: 'products',
+          entityId: sugar,
+          type: 'product.created',
+          payload: productPayload(orgA, sugar, 'Shakar 1 kg'),
+        },
+      ],
+    });
+    expect(seeded.results.every((r) => r.status === 'accepted')).toBe(true);
+    await call('PUT', '/api/v1/admin/shop/products', { productIds: [sugar], isPublished: true }, h);
+
+    const stock = async () => {
+      const r = await call('GET', `/api/v1/admin/stock?storeId=${storeA}`, undefined, h);
+      expect(r.statusCode, r.payload).toBe(200);
+      const body = JSON.parse(r.payload) as {
+        hasKassa: boolean;
+        items: { productId: string; qty: string; avgCost: string | null }[];
+        moves: { reason: string }[];
+      };
+      return { ...body, sugar: body.items.find((i) => i.productId === sugar) };
+    };
+    expect((await stock()).sugar).toMatchObject({ qty: '0', avgCost: null });
+    expect((await stock()).hasKassa).toBe(false);
+
+    const move = (payload: object) => call('POST', '/api/v1/admin/stock/moves', payload, h);
+    const received = await move({
+      storeId: storeA,
+      kind: 'receive',
+      reason: 'purchase',
+      note: 'Ulgurji bozordan',
+      lines: [{ productId: sugar, qty: '10000', unitCost: '500000' }],
+    });
+    expect(received.statusCode, received.payload).toBe(201);
+    expect((await stock()).sugar).toMatchObject({ qty: '10000', avgCost: '500000' });
+
+    const tooMuch = await move({
+      storeId: storeA,
+      kind: 'writeoff',
+      reason: 'damaged',
+      lines: [{ productId: sugar, qty: '12000' }],
+    });
+    expect(tooMuch.statusCode).toBe(409);
+    expect(
+      (
+        await move({
+          storeId: storeA,
+          kind: 'writeoff',
+          reason: 'sale',
+          lines: [{ productId: sugar, qty: '1000' }],
+        })
+      ).statusCode,
+    ).toBe(400);
+    const halfUnit = await move({
+      storeId: storeA,
+      kind: 'receive',
+      reason: 'purchase',
+      lines: [{ productId: sugar, qty: '1500', unitCost: '1' }],
+    });
+    expect(halfUnit.statusCode).toBe(400);
+    const damaged = await move({
+      storeId: storeA,
+      kind: 'writeoff',
+      reason: 'damaged',
+      lines: [{ productId: sugar, qty: '2000' }],
+    });
+    expect(damaged.statusCode, damaged.payload).toBe(201);
+    expect((await stock()).sugar).toMatchObject({ qty: '8000', avgCost: '500000' });
+
+    // A phone order taken in the cabinet; the goods leave stock when it is handed over.
+    const phoneOrder = async () => {
+      const r = await call(
+        'POST',
+        '/api/v1/admin/shop/orders',
+        {
+          customerName: 'Dilnoza',
+          customerPhone: '+998 90 555 44 33',
+          fulfilment: 'pickup',
+          lines: [{ productId: sugar, qty: '3000' }],
+        },
+        h,
+      );
+      expect(r.statusCode, r.payload).toBe(201);
+      return JSON.parse(r.payload) as { order: { id: string; channel: string } };
+    };
+    const status = async (id: string, next: string) => {
+      const r = await call('POST', `/api/v1/admin/shop/orders/${id}/status`, { status: next }, h);
+      expect(r.statusCode, r.payload).toBe(200);
+    };
+    const first = await phoneOrder();
+    expect(first.order.channel).toBe('cabinet');
+    await status(first.order.id, 'accepted');
+    await status(first.order.id, 'ready');
+    expect((await stock()).sugar?.qty).toBe('8000');
+    await status(first.order.id, 'done');
+    expect((await stock()).sugar?.qty).toBe('5000');
+
+    // Setting: take the goods out on acceptance; a cancellation puts them back.
+    const setting = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.orders.stock_deduct_on',
+      { value: 'accepted' },
+      h,
+    );
+    expect(setting.statusCode, setting.payload).toBe(200);
+    const second = await phoneOrder();
+    await status(second.order.id, 'accepted');
+    expect((await stock()).sugar?.qty).toBe('2000');
+    await status(second.order.id, 'cancelled');
+    const after = await stock();
+    expect(after.sugar).toMatchObject({ qty: '5000', avgCost: '500000' });
+    expect(after.moves.slice(0, 2).map((m) => m.reason)).toEqual(['return', 'sale']);
+    await call('PUT', '/api/v1/admin/settings/shop.orders.stock_deduct_on', { value: null }, h);
+
+    // Once a kassa is paired, the kassa keeps the stock: the cabinet only shows it.
+    await withPgTenantContext(adminConn.pool, orgA, async (_tx, c) => {
+      await c.query(
+        `INSERT INTO cloud_devices (id, organization_id, store_id, device_id, name, platform, app_version, status, last_seen_at_ms, created_at_ms, updated_at_ms)
+         VALUES ($1, $2, $3, $4, 'Kassa 1', 'windows', '1.0.0', 'active', $5, $5, $5)`,
+        [idGen.nextId(), orgA, storeA, idGen.nextId(), String(nowMs)],
+      );
+    });
+    expect((await stock()).hasKassa).toBe(true);
+    const refused = await move({
+      storeId: storeA,
+      kind: 'receive',
+      reason: 'purchase',
+      lines: [{ productId: sugar, qty: '1000', unitCost: '1' }],
+    });
+    expect(refused.statusCode).toBe(409);
+  });
 });

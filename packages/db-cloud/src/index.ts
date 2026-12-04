@@ -167,6 +167,8 @@ export { CloudSyncPullStore, ForeignStoreError } from './sync-pull-store.js';
 export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked-store.js';
 export {
   type CabinetActor,
+  type BranchStockRow,
+  type BranchStockMoveRow,
   type CabinetCommand,
   CloudCabinetStore,
   cabinetAttributionUserCommand,

@@ -69,6 +69,7 @@ import { registerBusinessRoutes } from './business/business-routes.js';
 import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
+import { SHOP_SETTINGS } from './shop-settings.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
 import {
   MIN_CLIENT_VERSION,
@@ -1093,17 +1094,24 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // T2.7b: cabinet writes go through the cloud event writer (ordinary sync events).
   const cabinetStore = new CloudCabinetStore(conn.pool);
+  const cabinetService = new CloudCabinetService({
+    store: cabinetStore,
+    writer: new CloudEventWriter(conn.pool, syncPushStore, idGen),
+    idGen,
+    clock,
+  });
   registerCabinetRoutes(app, {
     requireAdminAuth: createRequireAdminAuth(jwtService),
     store: cabinetStore,
     deviceStore,
     clock,
-    service: new CloudCabinetService({
-      store: cabinetStore,
-      writer: new CloudEventWriter(conn.pool, syncPushStore, idGen),
-      idGen,
-      clock,
-    }),
+    service: cabinetService,
+    allowNegativeStock: (org, storeId) =>
+      settings.get(SHOP_SETTINGS.allowNegativeStock, {
+        organizationId: org,
+        storeId,
+        regionId: null,
+      }),
   });
   // Phase 0 settings mechanism: every undecided number is a key with a default, overridable
   // per platform, region or organization, with author and effective date.
@@ -1206,6 +1214,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     settings,
     business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    orderStock: (p) => cabinetService.syncShopOrderStock(p),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {

@@ -95,6 +95,8 @@ export const ShopOrderDtoSchema = z.object({
   note: z.string().nullable(),
   status: ShopOrderStatusSchema,
   total: DecimalString,
+  /** "online" (public shop) or "cabinet" (staff took it by phone). */
+  channel: z.enum(['online', 'cabinet']).optional(),
   createdAtMs: DecimalString,
   updatedAtMs: DecimalString,
   lines: z.array(ShopOrderLineDtoSchema),
@@ -156,5 +158,19 @@ export const SetShopProductsRequestSchema = z.strictObject({
 });
 
 export const AdminShopOrdersResponseSchema = z.object({ orders: z.array(ShopOrderDtoSchema) });
+
+/** Staff enter an order taken by phone or in person (a branch without a kassa). */
+export const CreateCabinetShopOrderRequestSchema = z.strictObject({
+  customerName: z.string().trim().min(2).max(80),
+  customerPhone: ShopPhoneSchema,
+  fulfilment: ShopFulfilmentSchema,
+  address: z.string().trim().max(300).optional(),
+  note: z.string().trim().max(500).optional(),
+  lines: z
+    .array(z.strictObject({ productId: z.string().uuid(), qty: DecimalString }))
+    .min(1)
+    .max(50),
+});
+export type CreateCabinetShopOrderRequestDto = z.infer<typeof CreateCabinetShopOrderRequestSchema>;
 
 export const SetShopOrderStatusRequestSchema = z.strictObject({ status: ShopOrderStatusSchema });

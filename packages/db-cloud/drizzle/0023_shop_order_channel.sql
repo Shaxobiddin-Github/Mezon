@@ -1,0 +1,2 @@
+ALTER TABLE "cloud_shop_orders" ADD COLUMN "channel" text DEFAULT 'online' NOT NULL;--> statement-breakpoint
+ALTER TABLE "cloud_shop_orders" ADD CONSTRAINT "chk_cloud_shop_orders_channel" CHECK ("cloud_shop_orders"."channel" IN ('online', 'cabinet'));
