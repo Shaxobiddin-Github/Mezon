@@ -208,6 +208,41 @@ export {
   type SaveBranchProfileParams,
 } from './business-store.js';
 export {
+  CloudDeliveryStore,
+  type CreateDeliveryOrderParams,
+  type DeliveryActorKind,
+  type DeliveryCourierKind,
+  type DeliveryMoveDecision,
+  type DeliveryMoveResult,
+  type DeliveryOrderPatch,
+  type DeliveryOrderRow,
+  type DeliveryOrderSource,
+  type DeliveryOrderStatus,
+  type DeliveryPaymentMethod,
+  type DeliveryTransitionEntry,
+  type DeliveryTransitionRow,
+} from './delivery-store.js';
+export {
+  CloudDispatchStore,
+  type AcceptOfferResult,
+  type CourierCandidateRow,
+  type CourierStatus,
+  type CourierTransport,
+  type DispatchRow,
+  type DispatchState,
+  type DispatchStepDecision,
+  type OfferRow,
+  type OfferStatus,
+} from './dispatch-store.js';
+export {
+  CloudLedgerStore,
+  type CourierDayTotals,
+  type DayClosingRow,
+  type LedgerAccount,
+  type LedgerLine,
+  type LedgerPosting,
+} from './ledger-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
