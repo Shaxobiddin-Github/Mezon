@@ -29,6 +29,7 @@ import {
 } from '@mezon/contracts';
 import {
   AdminReadStore,
+  CloudAddressStore,
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
@@ -94,6 +95,8 @@ import Fastify, {
   type FastifyError,
 } from 'fastify';
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
+import { registerAddressRoutes } from './addresses/address-routes.js';
+import { AddressService } from './addresses/address-service.js';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
@@ -1201,35 +1204,45 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    registerIdentityRoutes(app, {
-      policy: httpPolicy,
-      service: new IdentityService({
-        store: new IdentityStore(conn.pool),
-        tokens: new AccountTokenService(config.jwtSecret),
-        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        // The numbers come from the settings mechanism; what a caller pinned down wins.
-        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
-        loginCodeText: async ({ code, ttlSec, locale }) =>
-          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
-            code,
-            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
-            sender: await settings.get(MESSAGING_SETTINGS.senderName),
-          }),
-        onEvent: (e) => {
-          if (e.name === 'login_code.requested') {
-            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
-          } else {
-            void events.record(
-              e.name === 'account.created'
-                ? PLATFORM_EVENTS.accountCreated
-                : PLATFORM_EVENTS.accountSignedIn,
-              { platform: e.platform },
-              { accountId: e.accountId, source: e.platform },
-            );
-          }
-        },
-        idGen,
+    const identityService = new IdentityService({
+      store: new IdentityStore(conn.pool),
+      tokens: new AccountTokenService(config.jwtSecret),
+      sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+      // The numbers come from the settings mechanism; what a caller pinned down wins.
+      policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+      loginCodeText: async ({ code, ttlSec, locale }) =>
+        renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+          code,
+          ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+          sender: await settings.get(MESSAGING_SETTINGS.senderName),
+        }),
+      onEvent: (e) => {
+        if (e.name === 'login_code.requested') {
+          void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+        } else {
+          void events.record(
+            e.name === 'account.created'
+              ? PLATFORM_EVENTS.accountCreated
+              : PLATFORM_EVENTS.accountSignedIn,
+            { platform: e.platform },
+            { accountId: e.accountId, source: e.platform },
+          );
+        }
+      },
+      idGen,
+      clock,
+    });
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identityService });
+    // Specification 15.2: saved addresses, address search and the landmark list. Each part
+    // answers 404 until its setting is switched on.
+    registerAddressRoutes(app, {
+      authenticate: (token) => identityService.authenticate(token),
+      service: new AddressService({
+        store: new CloudAddressStore(conn.pool, () => idGen.nextId()),
+        settings,
         clock,
+        onGeocoderError: (err, provider) =>
+          app.log.warn({ err, provider }, 'geocoder did not answer'),
       }),
     });
   }
