@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
+import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
+import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
+import { ratingSettingDefinitions } from '../ratings/rating-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
@@ -150,6 +153,9 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...all(MESSAGING_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
+      ...deliveryPricingSettingDefinitions(),
+      ...deliveryOrderSettingDefinitions(),
+      ...ratingSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS);

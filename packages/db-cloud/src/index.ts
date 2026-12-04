@@ -208,6 +208,31 @@ export {
   type SaveBranchProfileParams,
 } from './business-store.js';
 export {
+  CloudDeliveryStore,
+  type CreateDeliveryOrderParams,
+  type DeliveryActorKind,
+  type DeliveryCourierKind,
+  type DeliveryMoveDecision,
+  type DeliveryMoveResult,
+  type DeliveryOrderPatch,
+  type DeliveryOrderRow,
+  type DeliveryOrderSource,
+  type DeliveryOrderStatus,
+  type DeliveryPaymentMethod,
+  type DeliveryTransitionEntry,
+  type DeliveryTransitionRow,
+} from './delivery-store.js';
+export {
+  CloudRatingStore,
+  type DeliveryRatingPatch,
+  type DeliveryRatingRow,
+  type RatingAppealStatus,
+  type RatingChangeDecision,
+  type RatingChangeResult,
+  type RatingTarget,
+  type RatingTotals,
+} from './rating-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
