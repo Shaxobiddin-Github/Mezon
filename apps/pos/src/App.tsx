@@ -24,6 +24,7 @@ import { nextUiSize, readUiSize, type UiSize, writeUiSize } from './utils/ui-siz
 import { DashboardPage } from './components/DashboardPage.js';
 import { ReceiptsPage } from './components/ReceiptsPage.js';
 import { SettingsPage } from './components/SettingsPage.js';
+import { PromotionsPage } from './components/PromotionsPage.js';
 import { ReceivingsPage } from './components/ReceivingsPage.js';
 import { ReportsPage } from './components/ReportsPage.js';
 import { StaffPage } from './components/StaffPage.js';
@@ -1043,6 +1044,9 @@ export function App() {
               (user.role === 'owner' || user.role === 'manager') && (
                 <ReportsPage api={api} role={user.role} onError={handleError} />
               )}
+            {section === 'promotions' && (user?.role === 'owner' || user?.role === 'manager') && (
+              <PromotionsPage api={api} onError={handleError} />
+            )}
             {section === 'staff' &&
               user !== null &&
               (user.role === 'owner' || user.role === 'manager') && (

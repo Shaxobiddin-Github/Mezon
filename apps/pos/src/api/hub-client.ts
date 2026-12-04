@@ -252,6 +252,15 @@ import {
   CreateSupplierReturnResponseSchema,
 } from '@mezon/contracts';
 import {
+  CreatePromotionRequestSchema,
+  type ListPromotionsResponseDto,
+  ListPromotionsResponseSchema,
+  type PromotionResponseDto,
+  PromotionResponseSchema,
+  UpdatePromotionRequestSchema,
+  DeletePromotionResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -794,6 +803,48 @@ export class HubApiClient {
       body: CreateSupplierReturnRequestSchema.parse(input),
       responseSchema: CreateSupplierReturnResponseSchema,
     });
+  }
+
+  // --- C38: promotions ---
+
+  async listPromotions(): Promise<ListPromotionsResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/promotions',
+      responseSchema: ListPromotionsResponseSchema,
+    });
+  }
+
+  async createPromotion(
+    input: z.input<typeof CreatePromotionRequestSchema>,
+  ): Promise<PromotionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/promotions',
+      body: CreatePromotionRequestSchema.parse(input),
+      responseSchema: PromotionResponseSchema,
+    });
+  }
+
+  async updatePromotion(
+    id: string,
+    input: z.input<typeof UpdatePromotionRequestSchema>,
+  ): Promise<PromotionResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: `/promotions/${encodeURIComponent(id)}`,
+      body: UpdatePromotionRequestSchema.parse(input),
+      responseSchema: PromotionResponseSchema,
+    });
+  }
+
+  async deletePromotion(id: string): Promise<{ readonly deleted: true }> {
+    await this.request({
+      method: 'DELETE',
+      path: `/promotions/${encodeURIComponent(id)}`,
+      responseSchema: DeletePromotionResponseSchema,
+    });
+    return { deleted: true };
   }
 
   // --- Shifts & Cash Moves ---
