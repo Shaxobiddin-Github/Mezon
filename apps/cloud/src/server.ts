@@ -35,6 +35,7 @@ import {
   CloudBusinessStore,
   CloudCabinetStore,
   CloudEventStore,
+  CloudAntifraudStore,
   CloudDeliveryStore,
   CloudDispatchStore,
   CloudLedgerStore,
@@ -105,6 +106,8 @@ import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { registerAntifraudRoutes } from './antifraud/antifraud-routes.js';
+import { AntifraudService } from './antifraud/antifraud-service.js';
 import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
 import { DispatchService } from './delivery/dispatch-service.js';
 import { LedgerService } from './delivery/ledger.js';
@@ -1149,6 +1152,18 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     settings,
     clock,
   });
+  // Anti-fraud: flags and a journal row, never a block. Silent until switched on in settings.
+  const antifraud = new AntifraudService({
+    store: new CloudAntifraudStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+    onFlag: (order, finding) =>
+      app.log.warn(
+        { event: 'antifraud.flag', orderId: order.id, rule: finding.rule },
+        'an order tripped an anti-fraud rule',
+      ),
+  });
+  registerAntifraudRoutes(app, { requireAdminAuth: createRequireAdminAuth(jwtService), antifraud });
   registerDeliveryOrderRoutes(app, {
     requireAdminAuth: createRequireAdminAuth(jwtService),
     branches: businessStore,
@@ -1159,6 +1174,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       onMoved: createOrderFlow({
         dispatch,
         settings,
+        antifraud,
         ledger: new LedgerService({
           store: new CloudLedgerStore(conn.pool, () => idGen.nextId()),
           settings,

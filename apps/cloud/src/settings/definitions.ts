@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { antifraudSettingDefinitions } from '../antifraud/antifraud-settings.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
 import { ledgerSettingDefinitions } from '../delivery/ledger.js';
@@ -160,6 +161,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...deliveryOrderSettingDefinitions(),
       ...dispatchSettingDefinitions(),
       ...ledgerSettingDefinitions(),
+      ...antifraudSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS);
