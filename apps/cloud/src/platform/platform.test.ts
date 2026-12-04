@@ -1230,7 +1230,7 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
           'SELECT idle_marks, idle_total_ms, break_total_ms FROM platform_shifts WHERE id = $1',
           [shiftId],
         )
-      )[0]!;
+      )[0];
     /** Activity is noted beside the request, not inside it: wait until it has landed. */
     const settled = async (marks: number) => {
       for (let i = 0; i < 100 && (await shiftRow()).idle_marks !== marks; i += 1) {
