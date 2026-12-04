@@ -227,6 +227,16 @@ import {
   StartInventoryCountRequestSchema,
 } from '@mezon/contracts';
 import {
+  type ListWindowsPrintersResponseDto,
+  ListWindowsPrintersResponseSchema,
+  OpenCashDrawerRequestSchema,
+  type OpenCashDrawerResponseDto,
+  OpenCashDrawerResponseSchema,
+  type TestPrintResponseDto,
+  TestPrintResponseSchema,
+  UpdatePrinterSettingsRequestSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -1277,6 +1287,46 @@ export class HubApiClient {
       method: 'GET',
       path: '/printer/settings',
       responseSchema: PrinterSettingsResponseSchema,
+    });
+  }
+
+  // --- C35: printer setup ---
+
+  async updatePrinterSettings(
+    input: z.input<typeof UpdatePrinterSettingsRequestSchema>,
+  ): Promise<PrinterSettingsResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: '/printer/settings',
+      body: UpdatePrinterSettingsRequestSchema.parse(input),
+      responseSchema: PrinterSettingsResponseSchema,
+    });
+  }
+
+  async listWindowsPrinters(): Promise<ListWindowsPrintersResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/printer/windows-printers',
+      responseSchema: ListWindowsPrintersResponseSchema,
+    });
+  }
+
+  async testPrint(): Promise<TestPrintResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/printer/test-print',
+      responseSchema: TestPrintResponseSchema,
+    });
+  }
+
+  async openCashDrawer(
+    input: z.input<typeof OpenCashDrawerRequestSchema>,
+  ): Promise<OpenCashDrawerResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/printer/cash-drawer/open',
+      body: OpenCashDrawerRequestSchema.parse(input),
+      responseSchema: OpenCashDrawerResponseSchema,
     });
   }
 

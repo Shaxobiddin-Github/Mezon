@@ -6,6 +6,7 @@ import type { TerminalInfo } from '../bridge.js';
 import { ConnectionsModal } from './ConnectionsPanels.js';
 import { IntegrationsPanel } from './IntegrationsPanel.js';
 import { LoyaltySettingsPanel } from './LoyaltySettingsPanel.js';
+import { PrinterSettingsPanel } from './PrinterSettingsPanel.js';
 import { SyncConflictsModal } from './SyncConflictsModal.js';
 import { Icon } from './Icon.js';
 
@@ -19,7 +20,7 @@ export function SettingsPage(props: {
   readonly onCatalogLoaded?: () => void;
 }) {
   const { api, role, terminalInfo, onError, onIntegrationsChanged, onCatalogLoaded } = props;
-  const [tab, setTab] = useState<'connections' | 'integrations' | 'sync' | 'loyalty'>(
+  const [tab, setTab] = useState<'connections' | 'printer' | 'integrations' | 'sync' | 'loyalty'>(
     'connections',
   );
   return (
@@ -40,6 +41,17 @@ export function SettingsPage(props: {
           >
             <Icon name="link" />
             {t('settings.tabConnections')}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'printer'}
+            className={tab === 'printer' ? 'pos-segmented-active' : ''}
+            data-testid="settings-tab-printer"
+            onClick={() => setTab('printer')}
+          >
+            <Icon name="printer" />
+            {t('printer.tab')}
           </button>
           <button
             type="button"
@@ -85,6 +97,8 @@ export function SettingsPage(props: {
             onClose={() => undefined}
             onError={onError}
           />
+        ) : tab === 'printer' ? (
+          <PrinterSettingsPanel api={api} />
         ) : tab === 'integrations' ? (
           <IntegrationsPanel
             api={api}
