@@ -44,3 +44,4 @@ export { platformEvents } from './event-tables.js';
 export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
 export { courierPresence, deliveryDispatches, deliveryOffers } from './dispatch-tables.js';
 export { ledgerEntries, ledgerDayClosings } from './ledger-tables.js';
+export { riskFundPayouts } from './finance-tables.js';
