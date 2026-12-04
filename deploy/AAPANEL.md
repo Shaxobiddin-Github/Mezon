@@ -52,12 +52,26 @@ Skript o'zgarsa, `install` buyrug'ini qayta bajaring.
 
 ## Monitoring: `scripts/monitor.sh`
 
-Har 5 daqiqada: sayt, `/health/ready`, konteynerlar, disk, oxirgi backup yoshi (26 soat), SSL
-sertifikat (14 kun). Telegram'ga faqat holat o'zgarganda yozadi: muammo boshlanganda va tiklanganda.
+Har 5 daqiqada: sayt, `/health/ready`, konteynerlar, disk, backup yoshi, tiklash sinovi, SSL
+sertifikat, avto-deploy holati va bazadagi ikki navbat (sinxron "parked" hodisalar, Telegram
+yetkazish). Ogohlantirish qoidalari va har bir xabarda nima qilish kerakligi: `RUNBOOK.md`.
+Qiymatlar `/var/lib/guzar-monitor/metrics.prom` ga yoziladi, `guzar-monitor --status` ko'rsatadi.
 
 ```bash
 install -m 755 deploy/scripts/monitor.sh /usr/local/bin/guzar-monitor
 (crontab -l; echo "*/5 * * * * /usr/local/bin/guzar-monitor >> /www/backup/guzar/monitor.log 2>&1") | crontab -
+```
+
+## Backup tiklash sinovi: `scripts/verify-backup.sh`
+
+Har yakshanba 04:30: oxirgi nusxaning SHA256 ni tekshiradi va uni tarmoqsiz vaqtinchalik
+PostgreSQL konteyneriga tiklaydi. Shifrlangan nusxani ochish kaliti serverda yo'q, shuning uchun
+u holda jonli bazaning yangi dump'i tiklanadi. Natija Telegram'ga boradi.
+
+```bash
+install -m 755 deploy/scripts/verify-backup.sh /usr/local/bin/guzar-verify-backup
+guzar-verify-backup     # birinchi marta qo'lda
+(crontab -l; echo "30 4 * * 0 /usr/local/bin/guzar-verify-backup >> /www/backup/guzar/verify-backup.log 2>&1") | crontab -
 ```
 
 ## Kunlik backup
