@@ -3,6 +3,7 @@ import { subscriptionSettingDefinitions } from '../billing/subscription-settings
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
+import { STAFF_WORK_SETTINGS } from '../platform/staff-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
@@ -148,6 +149,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),

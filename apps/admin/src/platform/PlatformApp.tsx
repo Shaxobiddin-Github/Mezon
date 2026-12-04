@@ -7,13 +7,23 @@ import { LoginView } from '../components/LoginView.js';
 import { type PlatformAdmin, platformApi } from './api.js';
 import { PlatformAuditView, PlatformUsersView } from './PlatformLists.js';
 import { askCode } from './shared.js';
+import { PlatformHomeView } from './PlatformHome.js';
+import { PlatformSettingsView } from './PlatformSettings.js';
+import { PlatformStaffView } from './PlatformStaff.js';
+import { PlatformSupportView } from './PlatformSupport.js';
+import { PlatformWorkView, ShiftControl } from './PlatformWork.js';
 import { PlatformOrganizationsView } from './PlatformOrganizations.js';
 
-type Tab = 'organizations' | 'users' | 'audit';
+type Tab = 'home' | 'organizations' | 'users' | 'support' | 'settings' | 'staff' | 'work' | 'audit';
 
 const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
+  { id: 'home', label: 'platform.nav.home' },
   { id: 'organizations', label: 'platform.nav.organizations' },
   { id: 'users', label: 'platform.nav.users' },
+  { id: 'support', label: 'platform.nav.support' },
+  { id: 'settings', label: 'platform.nav.settings' },
+  { id: 'staff', label: 'platform.nav.staff' },
+  { id: 'work', label: 'platform.nav.work' },
   { id: 'audit', label: 'platform.nav.audit' },
 ];
 
@@ -25,7 +35,8 @@ export const PlatformApp: React.FC = () => {
   const locale = useLocaleStore((s) => s.locale);
   const [admin, setAdmin] = useState<PlatformAdmin | null>(null);
   const [checking, setChecking] = useState(true);
-  const [tab, setTab] = useState<Tab>('organizations');
+  const [tab, setTab] = useState<Tab>('home');
+  const [openOrg, setOpenOrg] = useState<string | null>(null);
 
   useEffect(() => {
     platformApi.setOnUnauthorized(() => setAdmin(null));
@@ -72,7 +83,10 @@ export const PlatformApp: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  setOpenOrg(null);
+                  setTab(item.id);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
                   tab === item.id ? 'bg-white text-slate-900' : 'text-slate-300 hover:bg-white/10'
                 }`}
@@ -82,6 +96,7 @@ export const PlatformApp: React.FC = () => {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
+            <ShiftControl />
             <LocaleSelect />
             <span className="text-slate-300">{admin.name}</span>
             <button
@@ -97,8 +112,27 @@ export const PlatformApp: React.FC = () => {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        {tab === 'organizations' && <PlatformOrganizationsView />}
+        {tab === 'home' && (
+          <PlatformHomeView
+            onOpenOrganization={(id) => {
+              setOpenOrg(id);
+              setTab('organizations');
+            }}
+          />
+        )}
+        {tab === 'organizations' && <PlatformOrganizationsView openId={openOrg} />}
         {tab === 'users' && <PlatformUsersView />}
+        {tab === 'support' && (
+          <PlatformSupportView
+            onOpenOrganization={(id) => {
+              setOpenOrg(id);
+              setTab('organizations');
+            }}
+          />
+        )}
+        {tab === 'settings' && <PlatformSettingsView />}
+        {tab === 'staff' && <PlatformStaffView />}
+        {tab === 'work' && <PlatformWorkView />}
         {tab === 'audit' && <PlatformAuditView />}
       </main>
     </div>
