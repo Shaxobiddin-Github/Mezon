@@ -7,6 +7,7 @@ import {
   SetShopOrderStatusRequestSchema,
   SetShopOrderCourierRequestSchema,
   PostShopCourierEventsRequestSchema,
+  ShopProductMenuSchema,
   CreateCabinetShopOrderRequestSchema,
   SetShopProductsRequestSchema,
   ShopOrderStatusSchema,
@@ -17,13 +18,18 @@ import type {
   CloudShopStore,
   CloudTelegramStore,
   ShopOrderRow,
+  ShopProductMenuRow,
   ShopSettings,
 } from '@mezon/db-cloud';
+import { inServedHours, tashkentMinuteOfDay } from '@mezon/db-cloud';
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { TelegramClient } from '@mezon/drivers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import type { SettingsService } from './settings/settings-service.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
+
+const SetOptionAvailableSchema = z.strictObject({ available: z.boolean() });
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
@@ -32,6 +38,10 @@ const ERROR_STATUS: Partial<Record<string, number>> = {
   QTY_RULE_VIOLATION: 400,
   AGE_CONFIRMATION_REQUIRED: 400,
   DELIVERY_NOT_ALLOWED: 400,
+  NOT_SERVED_NOW: 400,
+  OPTIONS_INVALID: 400,
+  OPTION_NOT_AVAILABLE: 409,
+  SHOP_CLOSED: 400,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -69,7 +79,38 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
       qty: l.qtyMilli.toString(),
       price: l.priceTiyin.toString(),
       total: l.totalTiyin.toString(),
+      ...(l.options.length > 0
+        ? {
+            options: l.options.map((x) => ({
+              name: x.name,
+              price: x.priceTiyin.toString(),
+              productId: x.productId,
+            })),
+          }
+        : {}),
     })),
+  };
+}
+
+/** A product's menu card as the shopper sees it (absent fields = no menu card). */
+function menuFields(menu: ShopProductMenuRow | undefined, minute: number) {
+  if (menu === undefined) return {};
+  return {
+    modifierGroups: menu.modifierGroups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      min: g.min,
+      max: g.max,
+      options: g.options.map((x) => ({
+        id: x.id,
+        name: x.name,
+        price: x.price,
+        available: x.available,
+      })),
+    })),
+    availableFromMin: menu.availableFromMin,
+    availableToMin: menu.availableToMin,
+    availableNow: inServedHours(menu.availableFromMin, menu.availableToMin, minute),
   };
 }
 
@@ -263,6 +304,29 @@ export function registerShopRoutes(
       minTotalTiyin: zoneMin > rules.minOrderTotalTiyin ? zoneMin : rules.minOrderTotalTiyin,
     };
   };
+  /** The shop's opening hours in force for its branch. */
+  const openingHours = async (shop: { organizationId: UuidV7; storeId: string }) => {
+    const [from, to, acceptsWhenClosed] = await Promise.all([
+      branchSetting(SHOP_SETTINGS.openFromMin, shop),
+      branchSetting(SHOP_SETTINGS.openToMin, shop),
+      branchSetting(SHOP_SETTINGS.closedAcceptsOrders, shop),
+    ]);
+    return { from, to, acceptsWhenClosed };
+  };
+
+  const orderLines = (
+    raw: readonly { productId: string; qty: string; options?: readonly string[] | undefined }[],
+  ): { productId: UuidV7; qtyMilli: bigint; options: readonly string[] }[] | null => {
+    const out: { productId: UuidV7; qtyMilli: bigint; options: readonly string[] }[] = [];
+    for (const l of raw) {
+      const id = uuid(l.productId);
+      const qty = BigInt(l.qty);
+      if (id === null || qty <= 0n || qty > 1_000_000_000n) return null;
+      out.push({ productId: id, qtyMilli: qty, options: l.options ?? [] });
+    }
+    return out;
+  };
+
   const fail = (reply: FastifyReply, err: unknown) => {
     if (err instanceof DomainError) {
       const status = ERROR_STATUS[err.code];
@@ -317,6 +381,9 @@ export function registerShopRoutes(
       const products = await o.store.listProducts(shop.organizationId, shop.storeId, true, {
         allowPrescription: rules.prescriptionOnline,
       });
+      const menus = await o.store.getMenus(shop.organizationId);
+      const hours = await openingHours(shop);
+      const minute = tashkentMinuteOfDay(o.clock.nowMs());
       const body: PublicShopResponseDto = {
         shop: {
           slug: settings.slug,
@@ -337,8 +404,13 @@ export function registerShopRoutes(
             minOrder: String(z.minOrderTiyin),
           })),
           paymentMethods: [...rules.paymentMethods],
+          openFromMin: hours.from,
+          openToMin: hours.to,
+          openNow: inServedHours(hours.from, hours.to, minute),
+          acceptsWhenClosed: hours.acceptsWhenClosed,
         },
         products: products.map((p) => ({
+          ...menuFields(menus.get(p.productId), minute),
           id: p.productId,
           name: p.name,
           unit: p.unit,
@@ -412,13 +484,20 @@ export function registerShopRoutes(
       if (!rules.paymentMethods.includes(paymentMethod)) {
         return ruleError(reply, 'PAYMENT_METHOD_NOT_OFFERED', rules);
       }
-      const lines: { productId: UuidV7; qtyMilli: bigint }[] = [];
-      for (const l of d.lines) {
-        const id = uuid(l.productId);
-        const qty = BigInt(l.qty);
-        if (id === null || qty <= 0n || qty > 1_000_000_000n) return bad(reply);
-        lines.push({ productId: id, qtyMilli: qty });
+      const hours = await openingHours(shop);
+      if (
+        !hours.acceptsWhenClosed &&
+        !inServedHours(hours.from, hours.to, tashkentMinuteOfDay(o.clock.nowMs()))
+      ) {
+        return reply.code(400).send({
+          error: 'SHOP_CLOSED',
+          code: 'SHOP_CLOSED',
+          message: 'The shop is closed now',
+          details: { openFromMin: hours.from, openToMin: hours.to },
+        });
       }
+      const lines = orderLines(d.lines);
+      if (lines === null) return bad(reply);
       const accessToken = randomBytes(18).toString('base64url');
       let order: ShopOrderRow;
       try {
@@ -627,13 +706,8 @@ export function registerShopRoutes(
     const terms = deliveryTerms(rules, d.fulfilment, d.deliveryZone);
     if (terms === 'DELIVERY_ZONE_REQUIRED') return ruleError(reply, terms, rules);
     const paymentMethod = d.paymentMethod ?? rules.paymentMethods[0] ?? 'cash';
-    const lines: { productId: UuidV7; qtyMilli: bigint }[] = [];
-    for (const l of d.lines) {
-      const id = uuid(l.productId);
-      const qty = BigInt(l.qty);
-      if (id === null || qty <= 0n || qty > 1_000_000_000n) return bad(reply);
-      lines.push({ productId: id, qtyMilli: qty });
-    }
+    const lines = orderLines(d.lines);
+    if (lines === null) return bad(reply);
     try {
       const order = await o.store.placeOrder({
         shop: { organizationId: org, storeId: settings.storeId, shopId: settings.id },
@@ -650,6 +724,7 @@ export function registerShopRoutes(
         ageConfirmed: true,
         requireAgeConfirmation: false,
         allowPrescription: true,
+        ignoreServedHours: true,
         channel: 'cabinet',
       });
       req.log.info(
@@ -711,6 +786,79 @@ export function registerShopRoutes(
       } catch (err) {
         return fail(reply, err);
       }
+    },
+  );
+
+  // ---- stage 5: menu cards (modifiers, served hours, preparation) and the kitchen stop list ----
+
+  const menuDto = (m: ShopProductMenuRow) => ({
+    productId: m.productId,
+    modifierGroups: m.modifierGroups,
+    availableFromMin: m.availableFromMin,
+    availableToMin: m.availableToMin,
+    prepMinutes: m.prepMinutes,
+  });
+
+  app.get('/api/v1/admin/shop/menus', pre, async (req) => {
+    const menus = await o.store.getMenus(req.user!.org);
+    return { menus: [...menus.values()].map(menuDto) };
+  });
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/shop/products/:id/menu',
+    pre,
+    async (req, reply) => {
+      const id = uuid(req.params.id);
+      const body = ShopProductMenuSchema.safeParse(req.body);
+      if (id === null || !body.success) return bad(reply);
+      const m = body.data;
+      for (const g of m.modifierGroups) {
+        for (const x of g.options) {
+          const price = BigInt(x.price);
+          if (price < 0n || price > 100_000_000_000n) return bad(reply, 'Option price');
+        }
+      }
+      const menu: ShopProductMenuRow = {
+        productId: id,
+        modifierGroups: m.modifierGroups.map((g) => ({
+          ...g,
+          options: g.options.map((x) => ({ ...x, productId: x.productId ?? null })),
+        })),
+        availableFromMin: m.availableFromMin,
+        availableToMin: m.availableToMin,
+        prepMinutes: m.prepMinutes,
+      };
+      await o.store.saveMenu({ organizationId: req.user!.org, menu, nowMs: o.clock.nowMs() });
+      return { menu: menuDto(menu) };
+    },
+  );
+
+  // The kitchen ran out of an option (or has it again): one tap, no full menu edit.
+  app.put<{ Params: { id: string; optionId: string } }>(
+    '/api/v1/admin/shop/products/:id/menu/options/:optionId',
+    pre,
+    async (req, reply) => {
+      const id = uuid(req.params.id);
+      const body = SetOptionAvailableSchema.safeParse(req.body);
+      if (id === null || !body.success) return bad(reply);
+      const cur = (await o.store.getMenus(req.user!.org, [id])).get(id);
+      const found = cur?.modifierGroups.some((g) =>
+        g.options.some((x) => x.id === req.params.optionId),
+      );
+      if (cur === undefined || found !== true) {
+        return reply.code(404).send({ error: 'NOT_FOUND', code: 'OPTION_NOT_FOUND' });
+      }
+      const menu: ShopProductMenuRow = {
+        ...cur,
+        modifierGroups: cur.modifierGroups.map((g) => ({
+          ...g,
+          options: g.options.map((x) =>
+            x.id === req.params.optionId ? { ...x, available: body.data.available } : x,
+          ),
+        })),
+      };
+      await o.store.saveMenu({ organizationId: req.user!.org, menu, nowMs: o.clock.nowMs() });
+      return { menu: menuDto(menu) };
     },
   );
 

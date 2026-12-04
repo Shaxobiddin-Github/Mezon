@@ -4,6 +4,7 @@ import { defineSetting } from './settings/registry.js';
 const GROUP = "Onlayn do'kon";
 const DELIVERY = 'Yetkazib berish';
 const KASSA = 'Kassa';
+const HOURS = 'Ish vaqti va oshxona';
 
 /** One delivery zone of the merchant's own couriers. */
 const DeliveryZoneSchema = z.strictObject({
@@ -191,6 +192,48 @@ export const SHOP_SETTINGS = {
     hint: "O'chiq bo'lsa, kuryer belgisi faqat ko'rinadi, buyurtmani xodim o'zi yopadi.",
     schema: z.boolean(),
     defaultValue: true,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  openFromMin: defineSetting({
+    key: 'shop.hours.open_from_min',
+    group: HOURS,
+    title: 'Doʻkon ochiladigan vaqt (daqiqa)',
+    hint: "Yarim tundan keyingi daqiqa, Toshkent vaqti: 540 = 09:00. Ochilish va yopilish teng bo'lsa (0 va 1440), doʻkon kun bo'yi ochiq.",
+    schema: z.number().int().min(0).max(1439),
+    defaultValue: 0,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'minutes',
+  }),
+  openToMin: defineSetting({
+    key: 'shop.hours.open_to_min',
+    group: HOURS,
+    title: 'Doʻkon yopiladigan vaqt (daqiqa)',
+    hint: 'Yarim tundan keyingi daqiqa: 1320 = 22:00. Ochilishdan kichik bo‘lsa, tun bo‘yi ishlaydi (masalan 18:00 dan 03:00 gacha).',
+    schema: z.number().int().min(0).max(1440),
+    defaultValue: 1440,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'minutes',
+  }),
+  closedAcceptsOrders: defineSetting({
+    key: 'shop.hours.closed_accepts_orders',
+    group: HOURS,
+    title: 'Yopiq vaqtda ham buyurtma olinsin (oldindan buyurtma)',
+    hint: "O'chiq bo'lsa, ish vaqtidan tashqari xaridor buyurtma bera olmaydi.",
+    schema: z.boolean(),
+    defaultValue: false,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  kitchenShowNew: defineSetting({
+    key: 'shop.kitchen.show_new',
+    group: HOURS,
+    title: 'Oshxona ekranida yangi (qabul qilinmagan) buyurtmalar ham koʻrinsin',
+    hint: "O'chiq bo'lsa, oshxona faqat qabul qilingan buyurtmalarni ko'radi.",
+    schema: z.boolean(),
+    defaultValue: false,
     scopes: ['region', 'organization', 'store'],
     merchantEditable: true,
   }),

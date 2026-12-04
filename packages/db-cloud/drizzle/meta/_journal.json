@@ -183,6 +183,13 @@
       "when": 1796386487217,
       "tag": "0025_shop_courier_events",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796387645615,
+      "tag": "0026_shop_product_menus",
+      "breakpoints": true
     }
   ]
 }

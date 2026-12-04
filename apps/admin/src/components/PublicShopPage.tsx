@@ -18,6 +18,7 @@ import {
   SHOP_SORTS,
   type ShopSort,
   bumpQty,
+  hasModifiers,
   cartLines,
   cartTotal,
   categoryCounts,
@@ -146,7 +147,14 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
   // A new filter starts from the first page of goods again.
   useEffect(() => setLimit(PAGE), [category, search, sort, onlyAvailable, favView]);
 
-  const bump = (p: PublicShopProductDto, dir: 1 | -1) => setCart((c) => bumpQty(c, p, dir));
+  const bump = (p: PublicShopProductDto, dir: 1 | -1, key?: string) => {
+    // A dish with modifiers is chosen in its card first.
+    if (key === undefined && dir === 1 && hasModifiers(p)) {
+      setOpened(p);
+      return;
+    }
+    setCart((c) => bumpQty(c, p, dir, key ?? p.id));
+  };
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const resetFilters = () => {
@@ -183,7 +191,11 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           fulfilment: form.fulfilment,
           ...(form.fulfilment === 'delivery' ? { address: form.address.trim() } : {}),
           ...(form.note.trim() ? { note: form.note.trim() } : {}),
-          lines: lines.map((l) => ({ productId: l.product.id, qty: String(l.qty) })),
+          lines: lines.map((l) => ({
+            productId: l.product.id,
+            qty: String(l.qty),
+            ...(l.options.length > 0 ? { options: l.options.map((o) => o.id) } : {}),
+          })),
           ...(form.ageConfirmed ? { ageConfirmed: true } : {}),
           ...(form.fulfilment === 'delivery' && form.deliveryZone
             ? { deliveryZone: form.deliveryZone }
@@ -192,6 +204,7 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
         }),
       });
       if (r.status === 409) {
+        // OPTION_NOT_AVAILABLE or INSUFFICIENT_STOCK: something ran out meanwhile.
         setError(t('shop.public.unavailable'));
         return;
       }
@@ -211,6 +224,9 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           QTY_RULE_VIOLATION: t('shop.public.qtyRule'),
           DELIVERY_ZONE_REQUIRED: t('shop.public.zoneRequired'),
           PAYMENT_METHOD_NOT_OFFERED: t('shop.public.checkForm'),
+          NOT_SERVED_NOW: t('shop.public.notServedNow'),
+          OPTIONS_INVALID: t('shop.public.optionsInvalid'),
+          SHOP_CLOSED: t('shop.public.closedNow'),
         };
         if (err.code !== undefined && ruleMessage[err.code] !== undefined) {
           setError(ruleMessage[err.code]);
@@ -528,7 +544,7 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
                 <ProductCard
                   key={p.id}
                   product={p}
-                  qty={cart[p.id] ?? 0}
+                  qty={hasModifiers(p) ? 0 : (cart[p.id] ?? 0)}
                   favourite={favSet.has(p.id)}
                   onOpen={() => setOpened(p)}
                   onBump={(dir) => bump(p, dir)}
@@ -612,11 +628,11 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
       {opened && (
         <ProductSheet
           product={opened}
-          qty={cart[opened.id] ?? 0}
+          cart={cart}
           favourite={favSet.has(opened.id)}
           similar={similar}
           onClose={closeProduct}
-          onBump={(dir) => bump(opened, dir)}
+          onBump={(dir, key) => bump(opened, dir, key)}
           onToggleFavourite={() => toggleFav(opened.id)}
           onOpenCart={() => {
             setOpened(null);

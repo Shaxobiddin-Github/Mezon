@@ -224,6 +224,11 @@ export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
   SHOP_ORDER_TRANSITIONS,
+  inServedHours,
+  tashkentMinuteOfDay,
+  type ShopMenuGroup,
+  type ShopOrderLineOption,
+  type ShopProductMenuRow,
   type ShopFulfilment,
   type ShopPaymentMethod,
   type ShopLookup,

@@ -11,6 +11,7 @@ export type AdminTab =
   | 'customers'
   | 'products'
   | 'shop'
+  | 'kitchen'
   | 'stock'
   | 'devices'
   | 'cloudKassa'
@@ -27,6 +28,7 @@ const TABS: ReadonlyArray<{
   { id: 'customers', label: 'admin.nav.customers', icon: 'users' },
   { id: 'products', label: 'admin.nav.products', icon: 'box' },
   { id: 'shop', label: 'admin.nav.shop', icon: 'cart' },
+  { id: 'kitchen', label: 'admin.nav.kitchen', icon: 'eye' },
   { id: 'stock', label: 'admin.nav.stock', icon: 'store' },
   { id: 'devices', label: 'admin.nav.devices', icon: 'device' },
   { id: 'cloudKassa', label: 'admin.nav.cloudKassa', icon: 'phone' },

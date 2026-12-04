@@ -1017,6 +1017,13 @@ export {
   DeviceShopOrdersResponseSchema,
   type DeviceShopOrdersResponseDto,
   HubShopOrdersViewSchema,
+  ShopModifierOptionSchema,
+  type ShopModifierOptionDto,
+  ShopModifierGroupSchema,
+  type ShopModifierGroupDto,
+  ShopProductMenuSchema,
+  type ShopProductMenuDto,
+  ShopMenusResponseSchema,
   type HubShopOrdersViewDto,
   type HubShopOrderDto,
 } from './shop.js';

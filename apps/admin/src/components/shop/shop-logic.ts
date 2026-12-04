@@ -10,10 +10,88 @@ export const SHOP_SORTS: readonly ShopSort[] = ['default', 'cheap', 'expensive',
 
 export type Cart = Readonly<Record<string, number>>;
 
+export interface CartOption {
+  readonly id: string;
+  readonly name: string;
+  readonly price: string;
+}
+
 export interface CartLine {
+  /** Cart key: the product id, plus `|option,option` when modifiers were chosen. */
+  readonly key: string;
   readonly product: PublicShopProductDto;
+  readonly options: readonly CartOption[];
+  /** Price of one unit with the options (tiyin). */
+  readonly unitPrice: string;
   readonly qty: number;
   readonly total: bigint;
+}
+
+/** Cart key of a product with chosen options (sorted, so the same choice is one line). */
+export function cartKey(productId: string, options: readonly string[] = []): string {
+  const sorted = [...new Set(options)].sort();
+  return sorted.length === 0 ? productId : `${productId}|${sorted.join(',')}`;
+}
+
+export function parseCartKey(key: string): { productId: string; options: string[] } {
+  const [productId = '', rest = ''] = key.split('|');
+  return { productId, options: rest === '' ? [] : rest.split(',') };
+}
+
+/** Whether the product needs the shopper to choose modifiers first. */
+export function hasModifiers(p: PublicShopProductDto): boolean {
+  return (p.modifierGroups ?? []).length > 0;
+}
+
+/** False when the product is outside its served hours right now. */
+export function orderableNow(p: PublicShopProductDto): boolean {
+  return p.available && p.availableNow !== false;
+}
+
+/** The chosen options meet every group's min and max, and none is on the stop list. */
+export function choiceValid(p: PublicShopProductDto, chosen: readonly string[]): boolean {
+  const set = new Set(chosen);
+  for (const g of p.modifierGroups ?? []) {
+    const picked = g.options.filter((o) => set.has(o.id));
+    if (picked.some((o) => !o.available)) return false;
+    if (picked.length < g.min || picked.length > g.max) return false;
+  }
+  return true;
+}
+
+/** Unit price with the chosen options (tiyin string). */
+export function priceWith(p: PublicShopProductDto, chosen: readonly string[]): string {
+  const set = new Set(chosen);
+  let sum = BigInt(p.price);
+  for (const g of p.modifierGroups ?? []) {
+    for (const o of g.options) if (set.has(o.id)) sum += BigInt(o.price);
+  }
+  return sum.toString();
+}
+
+/** One option press: a single-choice group swaps, a multi-choice group toggles up to its max. */
+export function toggleOption(
+  p: PublicShopProductDto,
+  chosen: readonly string[],
+  groupId: string,
+  optionId: string,
+): string[] {
+  const g = (p.modifierGroups ?? []).find((x) => x.id === groupId);
+  if (g === undefined) return [...chosen];
+  const inGroup = new Set(g.options.map((o) => o.id));
+  if (chosen.includes(optionId)) return chosen.filter((id) => id !== optionId);
+  if (g.max === 1) return [...chosen.filter((id) => !inGroup.has(id)), optionId];
+  const count = chosen.filter((id) => inGroup.has(id)).length;
+  return count >= g.max ? [...chosen] : [...chosen, optionId];
+}
+
+/** All of a product's quantity in the cart, whatever options were chosen. */
+export function productQty(cart: Cart, productId: string): number {
+  let sum = 0;
+  for (const [key, qty] of Object.entries(cart)) {
+    if (parseCartKey(key).productId === productId) sum += qty;
+  }
+  return sum;
 }
 
 export const isWholeUnit = (unit: string): boolean => unit === 'dona' || unit === 'qadoq';
@@ -100,10 +178,24 @@ export function categoryCounts(
 /** Cart lines for goods still on the shop page (a product taken off sale drops out). */
 export function cartLines(cart: Cart, byId: ReadonlyMap<string, PublicShopProductDto>): CartLine[] {
   const out: CartLine[] = [];
-  for (const [id, qty] of Object.entries(cart)) {
-    const product = byId.get(id);
+  for (const [key, qty] of Object.entries(cart)) {
+    const { productId, options: ids } = parseCartKey(key);
+    const product = byId.get(productId);
     if (product === undefined || qty <= 0) continue;
-    out.push({ product, qty, total: lineTotal(product.price, qty) });
+    const all = (product.modifierGroups ?? []).flatMap((g) => g.options);
+    const options = ids.map((id) => all.find((o) => o.id === id));
+    // A line whose option the merchant removed drops out (the shopper chooses again).
+    if (options.some((o) => o === undefined)) continue;
+    const chosen = options.filter((o): o is NonNullable<typeof o> => o !== undefined);
+    const unitPrice = priceWith(product, ids);
+    out.push({
+      key,
+      product,
+      options: chosen.map((o) => ({ id: o.id, name: o.name, price: o.price })),
+      unitPrice,
+      qty,
+      total: lineTotal(unitPrice, qty),
+    });
   }
   return out;
 }
@@ -117,14 +209,19 @@ export function cartTotal(lines: readonly CartLine[]): bigint {
  * minimum (sale rules) win over the unit's own step: the first "+" jumps to the minimum, a "−"
  * below it removes the line.
  */
-export function bumpQty(cart: Cart, product: PublicShopProductDto, dir: 1 | -1): Cart {
+export function bumpQty(
+  cart: Cart,
+  product: PublicShopProductDto,
+  dir: 1 | -1,
+  key: string = product.id,
+): Cart {
   const step = product.qtyStep ? Number(product.qtyStep) : stepOf(product.unit);
   const min = product.minQty ? Number(product.minQty) : 0;
-  const cur = cart[product.id] ?? 0;
+  const cur = cart[key] ?? 0;
   let next = cur + dir * step;
   if (dir === 1 && next < min) next = min;
   if (dir === -1 && next < Math.max(min, 1)) next = 0;
-  return setQty(cart, product.id, Math.min(MAX_QTY_MILLI, Math.max(0, next)));
+  return setQty(cart, key, Math.min(MAX_QTY_MILLI, Math.max(0, next)));
 }
 
 /** Cart lines that may not be delivered (pickup only). */

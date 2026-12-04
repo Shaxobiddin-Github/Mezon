@@ -3,6 +3,7 @@ import { t } from '@mezon/i18n';
 import { useAuthStore } from './state/auth.js';
 import { useLocaleStore } from './state/locale.js';
 import { type AdminTab, Navbar } from './components/Navbar.js';
+import { KitchenView } from './components/KitchenView.js';
 import { LoginView } from './components/LoginView.js';
 import { DashboardView } from './components/DashboardView.js';
 import { ReceiptsView } from './components/ReceiptsView.js';
@@ -61,6 +62,7 @@ export const App: React.FC = () => {
             {currentTab === 'customers' && <CustomersView />}
             {currentTab === 'products' && <ProductsView />}
             {currentTab === 'shop' && <OnlineShopView />}
+            {currentTab === 'kitchen' && <KitchenView />}
             {currentTab === 'stock' && <StockView />}
             {currentTab === 'devices' && <DevicesView />}
             {currentTab === 'cloudKassa' && <CloudKassaView />}

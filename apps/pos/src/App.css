@@ -4125,3 +4125,7 @@ html.pos-camera-live .pos-live * {
   flex-wrap: wrap;
   margin-top: 4px;
 }
+
+.pos-shop-order-options {
+  display: block;
+}

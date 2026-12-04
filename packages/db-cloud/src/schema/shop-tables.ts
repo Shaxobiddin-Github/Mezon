@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { pgBigint } from '../columns.js';
 import { cloudSchemaRegistry } from './registry-instance.js';
 
@@ -121,6 +121,8 @@ export const cloudShopOrderLines = cloudSchemaRegistry.defineTable(
     qtyMilli: pgBigint('qty_milli').notNull(),
     priceTiyin: pgBigint('price_tiyin').notNull(),
     totalTiyin: pgBigint('total_tiyin').notNull(),
+    /** Chosen modifiers [{groupId, optionId, name, priceTiyin, productId}]; included in price. */
+    options: jsonb('options'),
   }),
   (self) => [
     index('idx_cloud_shop_order_lines_order').on(self.organizationId, self.orderId),
@@ -156,6 +158,35 @@ export const cloudShopCourierEvents = cloudSchemaRegistry.defineTable(
     check(
       'chk_cloud_shop_courier_events_amount',
       sql`${self.amountTiyin} IS NULL OR ${self.amountTiyin} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Stage 5 (prepared food): a published product's menu card. Modifier groups with options and
+ * extra prices (validated by the contracts schema), the hours of the day it is served (minutes
+ * from midnight, Tashkent; null = all day; from > to = over midnight), and preparation minutes
+ * for the kitchen screen.
+ */
+export const cloudShopProductMenus = cloudSchemaRegistry.defineTable(
+  { name: 'cloud_shop_product_menus', tableClass: 'LOCAL', tenantScope: 'organization' },
+  (common) => ({
+    ...common,
+    productId: text('product_id').notNull(),
+    modifierGroups: jsonb('modifier_groups').notNull().default(sql`'[]'::jsonb`),
+    availableFromMin: integer('available_from_min'),
+    availableToMin: integer('available_to_min'),
+    prepMinutes: integer('prep_minutes'),
+  }),
+  (self) => [
+    uniqueIndex('uidx_cloud_shop_product_menus_product').on(self.organizationId, self.productId),
+    check(
+      'chk_cloud_shop_product_menus_hours',
+      sql`(${self.availableFromMin} IS NULL AND ${self.availableToMin} IS NULL) OR (${self.availableFromMin} BETWEEN 0 AND 1439 AND ${self.availableToMin} BETWEEN 0 AND 1440)`,
+    ),
+    check(
+      'chk_cloud_shop_product_menus_prep',
+      sql`${self.prepMinutes} IS NULL OR ${self.prepMinutes} BETWEEN 0 AND 1440`,
     ),
   ],
 );

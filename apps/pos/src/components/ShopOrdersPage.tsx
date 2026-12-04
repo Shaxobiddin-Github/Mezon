@@ -189,9 +189,16 @@ export function ShopOrdersPage(props: {
               </div>
               {o.note && <div className="pos-small">«{o.note}»</div>}
               <ul className="pos-shop-order-lines">
-                {o.lines.map((l) => (
-                  <li key={l.productId}>
-                    <span>{l.name}</span>
+                {o.lines.map((l, i) => (
+                  <li key={`${l.productId}-${String(i)}`}>
+                    <span>
+                      {l.name}
+                      {l.options && l.options.length > 0 && (
+                        <span className="pos-muted pos-small pos-shop-order-options">
+                          {l.options.map((x) => x.name).join(', ')}
+                        </span>
+                      )}
+                    </span>
                     <span className="pos-muted">
                       {formatMilliToQtyString(l.qty)} {l.unit}
                     </span>
