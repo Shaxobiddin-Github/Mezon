@@ -1149,39 +1149,40 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     settings,
     clock,
   });
+  const deliveryOrders = new DeliveryOrderService({
+    store: deliveryStore,
+    settings,
+    clock,
+    onMoved: createOrderFlow({
+      dispatch,
+      settings,
+      ledger: new LedgerService({
+        store: new CloudLedgerStore(conn.pool, () => idGen.nextId()),
+        settings,
+        clock,
+      }),
+      onError: (err, step, order) =>
+        app.log.error(
+          { err, step, orderId: order.id, status: order.status },
+          'a step after a delivery order move failed',
+        ),
+    }),
+  });
   registerDeliveryOrderRoutes(app, {
     requireAdminAuth: createRequireAdminAuth(jwtService),
     branches: businessStore,
-    orders: new DeliveryOrderService({
-      store: deliveryStore,
-      settings,
-      clock,
-      onMoved: createOrderFlow({
-        dispatch,
-        settings,
-        ledger: new LedgerService({
-          store: new CloudLedgerStore(conn.pool, () => idGen.nextId()),
-          settings,
-          clock,
-        }),
-        onError: (err, step, order) =>
-          app.log.error(
-            { err, step, orderId: order.id, status: order.status },
-            'a step after a delivery order move failed',
-          ),
-      }),
-    }),
+    orders: deliveryOrders,
   });
-  // Offers to couriers run on a clock: an unanswered offer passes to the next courier.
+  // Delivery runs on a clock: an unanswered offer passes to the next courier.
   const dispatchTickMs = options.dispatchTickMs ?? 5_000;
   if (dispatchTickMs > 0) {
     let ticking = false;
     const timer = setInterval(() => {
       if (ticking) return;
       ticking = true;
-      dispatch
-        .tick()
-        .catch((err: unknown) => app.log.error({ err }, 'courier search tick failed'))
+      // An order nobody accepted in time is cancelled by the same clock.
+      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted()])
+        .catch((err: unknown) => app.log.error({ err }, 'delivery clock tick failed'))
         .finally(() => {
           ticking = false;
         });

@@ -291,6 +291,25 @@ export class CloudDeliveryStore {
   }
 
   /**
+   * Orders of every merchant that sit in `status` past their deadline, oldest first. Only the
+   * two ids come back: the order itself is then read and moved inside its own organization.
+   */
+  async listPastDeadline(
+    status: DeliveryOrderStatus,
+    nowMs: UnixMs,
+    limit: number,
+  ): Promise<{ organizationId: UuidV7; orderId: string }[]> {
+    const res = await this.pool.query<{ organization_id: string; order_id: string }>(
+      'SELECT organization_id, order_id FROM delivery_orders_past_deadline($1, $2, $3)',
+      [status, nowMs, limit],
+    );
+    return res.rows.map((r) => ({
+      organizationId: r.organization_id as UuidV7,
+      orderId: r.order_id,
+    }));
+  }
+
+  /**
    * The merchant's orders, newest first. `before` is the `createdAtMs` of the last row of the
    * previous page.
    */

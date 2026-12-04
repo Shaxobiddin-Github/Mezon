@@ -275,6 +275,39 @@ export class DeliveryOrderService {
     return result.order;
   }
 
+  /**
+   * Cancels the orders nobody accepted in time (specification 3: the system cancels and the
+   * customer is told). Called by a timer; safe to call as often as one likes: an order that was
+   * accepted in the meantime is refused on its locked row and left alone. Returns the cancelled.
+   */
+  async cancelUnaccepted(limit = 100): Promise<DeliveryOrderRow[]> {
+    const due = await this.o.store.listPastDeadline('new', this.o.clock.nowMs(), limit);
+    const cancelled: DeliveryOrderRow[] = [];
+    for (const { organizationId, orderId } of due) {
+      const order = await this.o.store.getOrder(organizationId, orderId);
+      if (!order) continue;
+      const rules = await loadDeliveryOrderRules(this.o.settings, {
+        regionId: order.regionId,
+        organizationId,
+      });
+      try {
+        cancelled.push(
+          await this.move({
+            organizationId,
+            orderId,
+            to: 'cancelled',
+            actor: { kind: 'system', id: null },
+            cancelReason: rules.autoCancelReason,
+          }),
+        );
+      } catch (err) {
+        // Accepted or cancelled a moment ago: nothing to do. Anything else is a real failure.
+        if (!(err instanceof DeliveryOrderError)) throw err;
+      }
+    }
+    return cancelled;
+  }
+
   async list(
     organizationId: UuidV7,
     filter: Parameters<CloudDeliveryStore['listOrders']>[1],

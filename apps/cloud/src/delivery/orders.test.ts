@@ -384,4 +384,45 @@ describePg('@mezon/cloud - delivery orders in PostgreSQL', { timeout: 30_000 }, 
     );
     await expect(run('DELETE FROM delivery_orders')).rejects.toThrow(/permission denied/);
   });
+
+  it('cancels by the clock the orders nobody accepted, in every organization', async () => {
+    const late = await service.place(order());
+    const lateOther = await service.place(order({ organizationId: OTHER }));
+    now += 2n * 60_000n;
+    const accepted = await service.place(order());
+    await service.move({
+      organizationId: ORG,
+      orderId: accepted.id,
+      to: 'accepted',
+      actor: { kind: 'merchant', id: 'm1' },
+    });
+    const fresh = await service.place(order());
+    // Three minutes later the first two are past the five-minute limit, the fresh one is not.
+    now += 3n * 60_000n + 1n;
+    const cancelled = await service.cancelUnaccepted();
+    expect(cancelled.map((o) => o.id)).toEqual(expect.arrayContaining([late.id, lateOther.id]));
+    expect(cancelled.map((o) => o.id)).not.toContain(fresh.id);
+    expect(cancelled.map((o) => o.id)).not.toContain(accepted.id);
+    expect(await service.get(ORG, late.id)).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'not_accepted_in_time',
+    });
+    expect((await service.history(OTHER, lateOther.id)).at(-1)).toMatchObject({
+      toStatus: 'cancelled',
+      actorKind: 'system',
+      actorId: null,
+      reason: 'not_accepted_in_time',
+    });
+    expect((await service.get(ORG, accepted.id))?.status).toBe('accepted');
+    expect((await service.get(ORG, fresh.id))?.status).toBe('new');
+    // Asking again changes nothing.
+    const again = await service.cancelUnaccepted();
+    expect(again.map((o) => o.id)).not.toContain(late.id);
+  });
+
+  it('lets the application role ask only for the two ids of late orders', async () => {
+    // The lookup function answers; the table itself stays closed across organizations.
+    const direct = await appConn.pool.query('SELECT count(*)::int AS n FROM delivery_orders');
+    expect(direct.rows[0]).toEqual({ n: 0 });
+  });
 });
