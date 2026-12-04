@@ -223,6 +223,16 @@ export {
   type DeliveryTransitionRow,
 } from './delivery-store.js';
 export {
+  CloudRatingStore,
+  type DeliveryRatingPatch,
+  type DeliveryRatingRow,
+  type RatingAppealStatus,
+  type RatingChangeDecision,
+  type RatingChangeResult,
+  type RatingTarget,
+  type RatingTotals,
+} from './rating-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
