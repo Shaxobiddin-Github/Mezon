@@ -1,4 +1,4 @@
-import type { CustomerSummaryDto, DayCloseDto } from '@mezon/contracts';
+import type { CustomerSummaryDto, DayCloseDto, PaymentIntentDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import { formatTiyinToSom } from '@mezon/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,7 +14,7 @@ import {
 } from '../utils/report-helpers.js';
 import { Icon } from './Icon.js';
 
-type Tab = 'dayclose' | 'excel' | 'debtors' | 'audit';
+type Tab = 'dayclose' | 'excel' | 'debtors' | 'qr' | 'audit';
 
 function som(tiyin: string | bigint): string {
   return `${formatTiyinToSom(typeof tiyin === 'bigint' ? tiyin : BigInt(tiyin))} ${t('common.currency')}`;
@@ -38,7 +38,9 @@ export function ReportsPage(props: {
   const { api, role, onError } = props;
   const [tab, setTab] = useState<Tab>('dayclose');
   const tabs: readonly Tab[] =
-    role === 'owner' ? ['dayclose', 'excel', 'debtors', 'audit'] : ['dayclose', 'excel', 'debtors'];
+    role === 'owner'
+      ? ['dayclose', 'excel', 'debtors', 'qr', 'audit']
+      : ['dayclose', 'excel', 'debtors', 'qr'];
 
   return (
     <section className="pos-page" data-testid="reports-page">
@@ -69,6 +71,7 @@ export function ReportsPage(props: {
       {tab === 'dayclose' && <DayClose api={api} onError={onError} />}
       {tab === 'excel' && <ExcelExports api={api} />}
       {tab === 'debtors' && <Debtors api={api} onError={onError} />}
+      {tab === 'qr' && <QrAttention api={api} onError={onError} />}
       {tab === 'audit' && role === 'owner' && <Audit api={api} onError={onError} />}
     </section>
   );
@@ -528,6 +531,96 @@ function Audit(props: { readonly api: HubApiClient; readonly onError: (e: unknow
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function QrAttention(props: {
+  readonly api: HubApiClient;
+  readonly onError: (e: unknown) => void;
+}) {
+  const { api, onError } = props;
+  const [intents, setIntents] = useState<readonly PaymentIntentDto[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setIntents((await api.listPaymentsNeedingAttention()).intents);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setLoaded(true);
+    }
+  }, [api, onError]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const refund = async (i: PaymentIntentDto) => {
+    if (
+      !window.confirm(t('reports.qr.refundConfirm', { sum: som(i.receivedAmount ?? i.amount) }))
+    ) {
+      return;
+    }
+    try {
+      await api.refundPaymentIntent(i.id);
+      setNotice(t('reports.qr.refunded', { ref: i.providerRef }));
+      await load();
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  return (
+    <div className="pos-card" data-testid="qr-attention-panel">
+      <p className="pos-muted">{t('reports.qr.intro')}</p>
+      {notice && (
+        <div className="pos-success-banner" role="status">
+          {notice}
+        </div>
+      )}
+      {loaded && intents.length === 0 ? (
+        <p className="pos-empty" data-testid="qr-attention-empty">
+          {t('reports.qr.empty')}
+        </p>
+      ) : (
+        <table className="pos-table" data-testid="qr-attention-table">
+          <thead>
+            <tr>
+              <th>{t('reports.qr.col.ref')}</th>
+              <th className="pos-num">{t('reports.qr.col.asked')}</th>
+              <th className="pos-num">{t('reports.qr.col.received')}</th>
+              <th>{t('reports.qr.col.status')}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {intents.map((i) => (
+              <tr key={i.id}>
+                <td className="pos-muted">{i.providerRef}</td>
+                <td className="pos-num">{som(i.amount)}</td>
+                <td className="pos-num">
+                  {i.receivedAmount === null ? '—' : som(i.receivedAmount)}
+                </td>
+                <td>
+                  <span className="pos-badge pos-badge-warning">
+                    {t(i.status === 'refunding' ? 'reports.qr.refunding' : 'reports.qr.mismatch')}
+                  </span>
+                </td>
+                <td className="pos-num">
+                  {i.status === 'amount_mismatch' && (
+                    <button type="button" className="pos-btn" onClick={() => void refund(i)}>
+                      {t('reports.qr.refund')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

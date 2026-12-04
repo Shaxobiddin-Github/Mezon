@@ -273,6 +273,14 @@ import {
   RecordOrderAdvanceRequestSchema,
 } from '@mezon/contracts';
 import {
+  type ListBatchesResponseDto,
+  ListBatchesResponseSchema,
+  PaymentIntentDtoSchema,
+  UpdateShiftSettingsRequestSchema,
+  type UpdateShiftSettingsResponseDto,
+  UpdateShiftSettingsResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -926,6 +934,44 @@ export class HubApiClient {
       path: `/orders/${encodeURIComponent(orderId)}/cancel`,
       body: CancelOrderRequestSchema.parse(input),
       responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  // --- C40: batches, QR payments needing attention, shift cash limit ---
+
+  async listBatches(): Promise<ListBatchesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/batches',
+      query: { limit: 200 },
+      responseSchema: ListBatchesResponseSchema,
+    });
+  }
+
+  async listPaymentsNeedingAttention(): Promise<{ readonly intents: PaymentIntentDto[] }> {
+    return this.request({
+      method: 'GET',
+      path: '/payments/attention',
+      responseSchema: z.object({ intents: z.array(PaymentIntentDtoSchema) }),
+    });
+  }
+
+  async refundPaymentIntent(id: string): Promise<{ readonly intent: PaymentIntentDto }> {
+    return this.request({
+      method: 'POST',
+      path: `/payments/intents/${encodeURIComponent(id)}/refund`,
+      responseSchema: z.object({ intent: PaymentIntentDtoSchema }),
+    });
+  }
+
+  async updateShiftSettings(
+    input: z.input<typeof UpdateShiftSettingsRequestSchema>,
+  ): Promise<UpdateShiftSettingsResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: '/shifts/settings',
+      body: UpdateShiftSettingsRequestSchema.parse(input),
+      responseSchema: UpdateShiftSettingsResponseSchema,
     });
   }
 

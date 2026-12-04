@@ -1664,6 +1664,34 @@ export const UZ_LATN_MESSAGES = {
   'error.ORDER_EMPTY': 'Buyurtmada tovar yoʻq.',
   // C39: sale paid from an order advance
   'payment.method.advance': 'Avansdan',
+  // C40: batches, QR attention, shift limit
+  'ombor.tab.batches': 'Partiyalar',
+  'partiya.empty': 'Partiyali tovar yoʻq (muddat bilan kirim qilinganda paydo boʻladi)',
+  'partiya.col.number': 'Partiya',
+  'partiya.col.expiry': 'Yaroqlilik muddati',
+  'partiya.col.left': 'Qoldi',
+  'partiya.expired': 'Muddati oʻtgan',
+  'partiya.soon': '7 kundan kam qoldi',
+  'reports.tab.qr': 'QR toʻlovlar',
+  'reports.qr.intro':
+    'Summasi mos kelmagan yoki qaytarilayotgan QR toʻlovlar. Ularni koʻrib chiqing.',
+  'reports.qr.empty': 'Eʼtibor talab qiladigan QR toʻlov yoʻq',
+  'reports.qr.col.ref': 'Toʻlov raqami',
+  'reports.qr.col.asked': 'Soʻralgan',
+  'reports.qr.col.received': 'Kelgan',
+  'reports.qr.col.status': 'Holati',
+  'reports.qr.mismatch': 'Summa mos emas',
+  'reports.qr.refunding': 'Qaytarilmoqda',
+  'reports.qr.refund': 'Mijozga qaytarish',
+  'reports.qr.refundConfirm': '{sum} mijozga qaytarilsinmi?',
+  'reports.qr.refunded': '{ref} qaytarishga yuborildi.',
+  'smena.tab': 'Smena',
+  'smena.title': 'Smena yopilishidagi naqd farqi',
+  'smena.intro':
+    'Smena yopilayotganda sanalgan naqd kutilgandan shu summagacha farq qilsa, kassir oʻzi yopadi. Koʻp boʻlsa, rahbar PIN kodi soʻraladi.',
+  'smena.field': 'Ruxsat etilgan farq',
+  'smena.saved': 'Saqlandi.',
+  'smena.err.amount': 'Summa notoʻgʻri.',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

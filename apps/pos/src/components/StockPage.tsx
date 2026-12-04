@@ -1,14 +1,15 @@
-import type { CashierStockBalanceDto } from '@mezon/contracts';
+import type { BatchSummaryDto, CashierStockBalanceDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import { formatMilliToQtyString, formatTiyinToSom } from '@mezon/ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HubApiClient } from '../api/hub-client.js';
 import { describeHubError } from '../utils/error-text.js';
 import { type CountRow, countDiffMilli, planInventoryCount } from '../utils/inventory-plan.js';
+import { batchState } from '../utils/batch-state.js';
 import { WRITE_OFF_REASONS, type WriteOffReason, planWriteOff } from '../utils/stock-out.js';
 import { Icon } from './Icon.js';
 
-type Tab = 'balances' | 'count' | 'writeoff';
+type Tab = 'balances' | 'batches' | 'count' | 'writeoff';
 
 const OPEN_COUNT_KEY = 'mezon.pos.openInventoryCount';
 const PATCH_CHUNK = 500;
@@ -93,7 +94,7 @@ export function StockPage(props: {
         </div>
         <div className="pos-toolbar-row">
           <div className="pos-segmented" role="tablist">
-            {(['balances', 'count', 'writeoff'] as const).map((k) => (
+            {(['balances', 'batches', 'count', 'writeoff'] as const).map((k) => (
               <button
                 key={k}
                 type="button"
@@ -117,6 +118,7 @@ export function StockPage(props: {
       )}
 
       {tab === 'balances' && <Balances balances={balances} values={values} loaded={loaded} />}
+      {tab === 'batches' && <Batches api={api} balances={balances} onError={onError} />}
       {tab === 'writeoff' && (
         <WriteOff
           api={api}
@@ -620,6 +622,93 @@ function WriteOff(props: {
         <p className="pos-form-error" role="alert" data-testid="writeoff-error">
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+function Batches(props: {
+  readonly api: HubApiClient;
+  readonly balances: readonly CashierStockBalanceDto[];
+  readonly onError: (err: unknown) => void;
+}) {
+  const { api, balances, onError } = props;
+  const [batches, setBatches] = useState<readonly BatchSummaryDto[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const byId = useMemo(
+    () => new Map<string, CashierStockBalanceDto>(balances.map((b) => [b.productId, b])),
+    [balances],
+  );
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await api.listBatches();
+        // Soonest expiry first; batches without a date at the end.
+        setBatches(
+          [...res.batches].sort(
+            (a, b) =>
+              Number(a.expiryDateMs ?? Number.MAX_SAFE_INTEGER) -
+              Number(b.expiryDateMs ?? Number.MAX_SAFE_INTEGER),
+          ),
+        );
+      } catch (err) {
+        onError(err);
+      } finally {
+        setLoaded(true);
+      }
+    })();
+  }, [api, onError]);
+
+  const fmtDay = (ms: string | null) => {
+    if (ms === null) return '—';
+    const d = new Date(Number(ms));
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${String(d.getFullYear())}`;
+  };
+
+  return (
+    <div className="pos-card pos-card-flush" data-testid="batches-panel">
+      {loaded && batches.length === 0 ? (
+        <p className="pos-empty" data-testid="batches-empty">
+          {t('partiya.empty')}
+        </p>
+      ) : (
+        <table className="pos-table" data-testid="batches-table">
+          <thead>
+            <tr>
+              <th>{t('ombor.col.product')}</th>
+              <th>{t('partiya.col.number')}</th>
+              <th>{t('partiya.col.expiry')}</th>
+              <th className="pos-num">{t('partiya.col.left')}</th>
+              <th className="pos-num">{t('ombor.col.value')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {batches.map((b) => {
+              const p = byId.get(b.productId);
+              const state = batchState(b.expiryDateMs);
+              return (
+                <tr key={b.id} data-testid={`batch-row-${p?.productName ?? b.productId}`}>
+                  <td>{p?.productName ?? '—'}</td>
+                  <td className="pos-muted">{b.batchNumber ?? '—'}</td>
+                  <td>
+                    {fmtDay(b.expiryDateMs)}{' '}
+                    {state !== 'ok' && (
+                      <span
+                        className={`pos-badge pos-badge-${state === 'expired' ? 'danger' : 'warning'}`}
+                      >
+                        {t(`partiya.${state}`)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="pos-num">{qty(b.remainingQty, p?.unit ?? 'dona')}</td>
+                  <td className="pos-num pos-muted">{som(b.remainingValue)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       )}
     </div>
   );
