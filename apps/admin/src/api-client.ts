@@ -1,4 +1,8 @@
 import type {
+  B2bBuyersResponseDto,
+  B2bCustomersResponseDto,
+  SaveB2bBuyerRequestDto,
+  SaveB2bBuyerResponseDto,
   SaveTradePermitRequestDto,
   TradePermitsResponseDto,
   BookingDto,
@@ -272,6 +276,23 @@ export class AdminApiClient {
   }
 
   /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  // ---- stage 9: online B2B buyers ----
+  async getB2bBuyers(): Promise<B2bBuyersResponseDto> {
+    return this.request('/api/v1/admin/b2b/buyers');
+  }
+
+  async searchB2bCustomers(q: string): Promise<B2bCustomersResponseDto> {
+    return this.request(`/api/v1/admin/b2b/customers?q=${encodeURIComponent(q)}`);
+  }
+
+  async saveB2bBuyer(body: SaveB2bBuyerRequestDto): Promise<SaveB2bBuyerResponseDto> {
+    return this.request('/api/v1/admin/b2b/buyers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   // ---- stage 8: trade permits ----
   async getPermits(): Promise<TradePermitsResponseDto> {
     return this.request('/api/v1/admin/permits');

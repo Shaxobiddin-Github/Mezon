@@ -16,6 +16,7 @@ import {
   formatSom,
   unitLabel,
 } from '../utils/format.js';
+import { B2bBuyersPanel } from './B2bBuyersPanel.js';
 import { Icon } from './Icon.js';
 import { MenuEditor } from './MenuEditor.js';
 import { PhoneOrderForm } from './PhoneOrderForm.js';
@@ -498,6 +499,11 @@ export const OnlineShopView: React.FC = () => {
                       {t('admin.phoneOrder.tag')}
                     </span>
                   )}
+                  {o.b2bCompany && (
+                    <span className="mr-1 rounded bg-indigo-50 px-1.5 text-xs font-semibold text-indigo-700">
+                      {t('admin.b2b.orderTag', { company: o.b2bCompany })}
+                    </span>
+                  )}
                   <strong>{o.customerName}</strong> ·{' '}
                   <a className="text-indigo-700" href={`tel:${o.customerPhone}`}>
                     {o.customerPhone}
@@ -677,6 +683,8 @@ export const OnlineShopView: React.FC = () => {
           </table>
         )}
       </div>
+
+      {shop && <B2bBuyersPanel />}
     </div>
   );
 };

@@ -26,7 +26,7 @@ export interface CheckoutForm {
   readonly ageConfirmed?: boolean;
   /** Delivery zone id (when the merchant has zones). */
   readonly deliveryZone?: string;
-  readonly paymentMethod?: 'cash' | 'card' | 'transfer';
+  readonly paymentMethod?: 'cash' | 'card' | 'transfer' | 'credit';
 }
 
 export interface DeliveryRules {
@@ -71,7 +71,7 @@ export const CartPanel: React.FC<{
   readonly ageConfirmationRequired?: boolean;
   readonly delivery?: DeliveryRules;
   /** Payment methods the merchant takes at hand-over. */
-  readonly paymentMethods?: readonly ('cash' | 'card' | 'transfer')[];
+  readonly paymentMethods?: readonly ('cash' | 'card' | 'transfer' | 'credit')[];
   readonly sending: boolean;
   readonly error: string | null;
   readonly onClose: () => void;

@@ -1036,3 +1036,4 @@ export * from './identity.js';
 export * from './business.js';
 export * from './booking.js';
 export * from './permits.js';
+export * from './b2b.js';

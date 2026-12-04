@@ -1546,4 +1546,157 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     expect(await listed()).toBeUndefined();
     expect((await permits()).permits[0]?.state).toBe('revoked');
   });
+  it('online B2B: a buyer link shows wholesale prices and takes orders on credit within the limit', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const plain = {
+      minAge: null,
+      prescriptionRequired: false,
+      onlineSaleAllowed: true,
+      deliveryAllowed: true,
+      qtyStep: null,
+      minQty: null,
+      approxWeight: false,
+      markingRequired: false,
+      licenceKind: null,
+    };
+    expect(
+      (await call('PUT', `/api/v1/admin/products/${productA}/sale-rules`, plain, h)).statusCode,
+    ).toBe(200);
+    // The kassa's customer (credit limit 30 000 so'm, 10 000 owed) and a wholesale tier arrive by sync.
+    const customer = idGen.nextId();
+    const store = await withPgTenantContext(adminConn.pool, orgA, async (_tx, c) => {
+      const st = await c.query<{ id: string }>(
+        'SELECT id FROM cloud_stores WHERE organization_id = $1 ORDER BY created_at_ms LIMIT 1',
+        [orgA],
+      );
+      await c.query(
+        `INSERT INTO customers (id, organization_id, device_id, hlc, created_at_ms, updated_at_ms,
+                full_name, name_search, phone_normalized, phone_digits, credit_limit, is_active)
+         VALUES ($1, $2, $1, repeat('0', 58), $3, $3, 'Baraka market', 'baraka market', '+998901112299',
+                 '998901112299', 3000000, TRUE)`,
+        [customer, orgA, String(nowMs)],
+      );
+      await c.query(
+        `INSERT INTO product_price_tiers (id, organization_id, device_id, hlc, created_at_ms,
+                updated_at_ms, product_id, min_qty, unit_price)
+         VALUES ($1, $2, $1, repeat('0', 58), $3, $3, $4, 5000, 800000)`,
+        [idGen.nextId(), orgA, String(nowMs), productA],
+      );
+      return st.rows[0].id;
+    });
+    const ledger = (amount: string, dueAtMs: string | null, type = 'opening_balance') =>
+      withPgTenantContext(adminConn.pool, orgA, async (_tx, c) =>
+        c.query(
+          `INSERT INTO customer_ledger (id, organization_id, store_id, device_id, hlc, created_at_ms,
+                  customer_id, entry_type, amount_delta, source_type, source_id, due_at_ms,
+                  created_by_user_id, reason)
+           VALUES ($1, $2, $3, $1, repeat('0', 58), $4, $5, $6, $7, $6, $1, $8, $9, 'test')`,
+          [idGen.nextId(), orgA, store, String(nowMs), customer, type, amount, dueAtMs, hubOwnerA],
+        ),
+      );
+    await ledger('1000000', null);
+
+    const save = (body: Record<string, unknown>) =>
+      call('PUT', '/api/v1/admin/b2b/buyers', body, h);
+    const buyerBody = {
+      customerId: customer,
+      companyName: 'Baraka MChJ',
+      tin: '301234567',
+      discountBp: 1000,
+      creditAllowed: true,
+      isActive: true,
+    };
+    expect((await save({ ...buyerBody, customerId: idGen.nextId() })).statusCode).toBe(404);
+    const made = await save(buyerBody);
+    expect(made.statusCode, made.payload).toBe(200);
+    const saved = JSON.parse(made.payload) as {
+      buyer: { id: string; debt: string; creditLeft: string };
+      link: string;
+    };
+    expect(saved.buyer).toMatchObject({ debt: '1000000', creditLeft: '2000000' });
+    expect(saved.link).toMatch(/^\/s\/non-uyi\?b2b=.{30,}$/);
+    const token = saved.link.split('b2b=')[1] ?? '';
+    const b2bHeader = { 'x-guzar-b2b': token };
+
+    type Pub = {
+      shop: {
+        paymentMethods?: string[];
+        b2b?: { creditLeft: string; creditAllowed: boolean; overdue: boolean };
+      };
+      products: {
+        id: string;
+        price: string;
+        wholesaleTiers?: { minQty: string; price: string }[];
+      }[];
+    };
+    const view = async (headers?: Record<string, string>) => {
+      const r = await call('GET', '/api/v1/public/shops/non-uyi', undefined, headers);
+      return { body: JSON.parse(r.payload) as Pub, cache: r.headers['cache-control'] };
+    };
+    // B2B off (the default): the link does nothing yet.
+    expect((await view(b2bHeader)).body.shop.b2b).toBeUndefined();
+    expect(
+      (await call('PUT', '/api/v1/admin/settings/b2b.enabled', { value: true }, h)).statusCode,
+    ).toBe(200);
+
+    const retail = await view();
+    expect(retail.body.shop.b2b).toBeUndefined();
+    const retailA = retail.body.products.find((p) => p.id === productA);
+    expect(retailA?.price).toBe('1000000');
+    expect(retailA?.wholesaleTiers).toBeUndefined();
+
+    const b2b = await view(b2bHeader);
+    expect(b2b.cache).toBe('private, no-store');
+    expect(b2b.body.shop.b2b).toMatchObject({ creditLeft: '2000000', creditAllowed: true });
+    expect(b2b.body.shop.paymentMethods).toContain('credit');
+    expect(b2b.body.products.find((p) => p.id === productA)).toMatchObject({
+      price: '900000',
+      wholesaleTiers: [{ minQty: '5000', price: '720000' }],
+    });
+
+    const place = (
+      qty: string,
+      paymentMethod: string,
+      headers: Record<string, string> = b2bHeader,
+    ) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: order([{ productId: productA, qty }], { paymentMethod }),
+        headers,
+        remoteAddress: '10.20.30.88',
+      });
+    const onCredit = await place('2000', 'credit');
+    expect(onCredit.statusCode, onCredit.payload).toBe(201);
+    expect(JSON.parse(onCredit.payload)).toMatchObject({
+      order: { total: '1800000', paymentMethod: 'credit', b2bCompany: 'Baraka MChJ' },
+    });
+    const over = await place('1000', 'credit'); // 900 000 does not fit the 200 000 left
+    expect(over.statusCode).toBe(409);
+    expect(JSON.parse(over.payload)).toMatchObject({ code: 'CREDIT_LIMIT_EXCEEDED' });
+    const cash = (retail.body.shop.paymentMethods ?? ['cash'])[0] ?? 'cash';
+    const bulk = await place('5000', cash); // the tier and the discount: 720 000 each
+    expect(JSON.parse(bulk.payload)).toMatchObject({ order: { total: '3600000' } });
+    expect((await place('1000', 'credit', {})).statusCode).toBe(400); // a retail shopper
+
+    // Debt past its due date stops credit (setting on by default).
+    await ledger('500000', String(nowMs - 86_400_000n), 'adjustment');
+    expect((await view(b2bHeader)).body.shop.b2b).toMatchObject({
+      overdue: true,
+      creditAllowed: false,
+    });
+    const list = JSON.parse(
+      (await call('GET', '/api/v1/admin/b2b/buyers', undefined, h)).payload,
+    ) as {
+      buyers: { overdue: string; openOrders: string }[];
+    };
+    expect(list.buyers[0]).toMatchObject({ overdue: '500000', openOrders: '1800000' });
+
+    // A new link replaces the old one.
+    const renewed = JSON.parse(
+      (await save({ ...buyerBody, id: saved.buyer.id, newLink: true })).payload,
+    ) as { link: string };
+    expect(renewed.link).not.toBe(saved.link);
+    expect((await view(b2bHeader)).body.shop.b2b).toBeUndefined();
+  });
 });

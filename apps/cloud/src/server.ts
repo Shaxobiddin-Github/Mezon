@@ -39,6 +39,7 @@ import {
   CloudShopStore,
   CloudBookingStore,
   CloudPermitStore,
+  CloudB2bStore,
   IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
@@ -73,6 +74,7 @@ import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerBookingRoutes } from './booking-routes.js';
 import { registerPermitRoutes } from './permit-routes.js';
+import { registerB2bRoutes } from './b2b-routes.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
 import {
@@ -1230,8 +1232,16 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
   });
+  const b2bStore = new CloudB2bStore(conn.pool, () => idGen.nextId());
+  registerB2bRoutes(app, {
+    store: b2bStore,
+    shops: shopStore,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
+  });
   registerShopRoutes(app, {
     store: shopStore,
+    b2b: b2bStore,
     permits: permitStore,
     bookingAvailable: booking.bookingAvailable,
     telegramStore,

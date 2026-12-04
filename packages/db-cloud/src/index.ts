@@ -224,6 +224,8 @@ export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
   SHOP_ORDER_TRANSITIONS,
+  b2bUnitPrice,
+  type PriceTier,
   inServedHours,
   tashkentMinuteOfDay,
   type ShopMenuGroup,
@@ -282,3 +284,10 @@ export {
   type WeeklyHours,
 } from './booking-slots.js';
 export { CloudPermitStore, permitInForce, type TradePermitRow } from './permit-store.js';
+export {
+  CloudB2bStore,
+  creditLeft,
+  type B2bBuyerRow,
+  type B2bCredit,
+  type B2bCustomerPick,
+} from './b2b-store.js';
