@@ -28,6 +28,63 @@ export const PublicDeliveryZoneSchema = z.object({
 });
 export type PublicDeliveryZoneDto = z.infer<typeof PublicDeliveryZoneSchema>;
 
+// ---- Stage 5: menu card of a product (modifiers, served hours, preparation time) ----
+
+const MenuIdSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
+
+export const ShopModifierOptionSchema = z.strictObject({
+  id: MenuIdSchema,
+  name: z.string().trim().min(1).max(60),
+  /** Extra price in tiyin ("0" = free). */
+  price: DecimalString,
+  /** A catalog product the kassa adds to the sale for this option (e.g. extra cheese). */
+  productId: z.string().uuid().nullable().optional(),
+  /** False = on the stop list right now (the kitchen ran out). */
+  available: z.boolean().default(true),
+});
+export type ShopModifierOptionDto = z.infer<typeof ShopModifierOptionSchema>;
+
+export const ShopModifierGroupSchema = z
+  .strictObject({
+    id: MenuIdSchema,
+    name: z.string().trim().min(1).max(60),
+    /** How many options the shopper must pick (0 = optional) and may pick at most. */
+    min: z.number().int().min(0).max(20),
+    max: z.number().int().min(1).max(20),
+    options: z.array(ShopModifierOptionSchema).min(1).max(30),
+  })
+  .refine((g) => g.min <= g.max, 'min must not exceed max');
+export type ShopModifierGroupDto = z.infer<typeof ShopModifierGroupSchema>;
+
+const MinuteOfDay = z.number().int().min(0).max(1440);
+
+export const ShopProductMenuSchema = z
+  .strictObject({
+    modifierGroups: z.array(ShopModifierGroupSchema).max(10),
+    /** Served from/to, minutes after midnight (Tashkent). Both null = all day; from > to = over midnight. */
+    availableFromMin: MinuteOfDay.max(1439).nullable(),
+    availableToMin: MinuteOfDay.nullable(),
+    /** Minutes the kitchen needs (the kitchen screen counts down). */
+    prepMinutes: z.number().int().min(0).max(1440).nullable(),
+  })
+  .refine(
+    (m) => (m.availableFromMin === null) === (m.availableToMin === null),
+    'Give both hours or none',
+  )
+  .refine((m) => {
+    const ids = m.modifierGroups.flatMap((g) => g.options.map((o) => o.id));
+    return new Set(ids).size === ids.length;
+  }, 'Option ids must be unique within the product')
+  .refine(
+    (m) => new Set(m.modifierGroups.map((g) => g.id)).size === m.modifierGroups.length,
+    'Group ids must be unique',
+  );
+export type ShopProductMenuDto = z.infer<typeof ShopProductMenuSchema>;
+
+export const ShopMenusResponseSchema = z.object({
+  menus: z.array(ShopProductMenuSchema.and(z.object({ productId: z.string() }))),
+});
+
 export const PublicShopProductSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -45,6 +102,12 @@ export const PublicShopProductSchema = z.object({
   approxWeight: z.boolean().optional(),
   deliveryAllowed: z.boolean().optional(),
   prescriptionRequired: z.boolean().optional(),
+  /** Stage 5: modifier groups to choose from (the option's price is added). */
+  modifierGroups: z.array(ShopModifierGroupSchema).optional(),
+  /** Served hours (minutes after midnight, Tashkent); outside them it cannot be ordered now. */
+  availableFromMin: z.number().int().nullable().optional(),
+  availableToMin: z.number().int().nullable().optional(),
+  availableNow: z.boolean().optional(),
 });
 export type PublicShopProductDto = z.infer<typeof PublicShopProductSchema>;
 
@@ -68,6 +131,12 @@ export const PublicShopResponseSchema = z.object({
     deliveryZones: z.array(PublicDeliveryZoneSchema).optional(),
     /** How the shopper may pay at hand-over. */
     paymentMethods: z.array(ShopPaymentMethodSchema).min(1).optional(),
+    /** Opening hours (minutes after midnight, Tashkent) and whether it is open now. */
+    openFromMin: z.number().int().optional(),
+    openToMin: z.number().int().optional(),
+    openNow: z.boolean().optional(),
+    /** Closed now but the shop takes orders for later. */
+    acceptsWhenClosed: z.boolean().optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });
@@ -86,7 +155,14 @@ export const PlaceShopOrderRequestSchema = z.strictObject({
   address: z.string().trim().max(300).optional(),
   note: z.string().trim().max(500).optional(),
   lines: z
-    .array(z.strictObject({ productId: z.string().uuid(), qty: DecimalString }))
+    .array(
+      z.strictObject({
+        productId: z.string().uuid(),
+        qty: DecimalString,
+        /** Chosen modifier option ids (stage 5). */
+        options: z.array(MenuIdSchema).max(30).optional(),
+      }),
+    )
     .min(1)
     .max(50),
   /** The shopper ticked "I am old enough" (needed when the cart has age-limited goods). */
@@ -104,6 +180,10 @@ export const ShopOrderLineDtoSchema = z.object({
   qty: DecimalString,
   price: DecimalString,
   total: DecimalString,
+  /** Chosen modifiers (their prices are inside `price`). */
+  options: z
+    .array(z.object({ name: z.string(), price: DecimalString, productId: z.string().nullable() }))
+    .optional(),
 });
 
 export const ShopOrderDtoSchema = z.object({
@@ -200,7 +280,14 @@ export const CreateCabinetShopOrderRequestSchema = z.strictObject({
   address: z.string().trim().max(300).optional(),
   note: z.string().trim().max(500).optional(),
   lines: z
-    .array(z.strictObject({ productId: z.string().uuid(), qty: DecimalString }))
+    .array(
+      z.strictObject({
+        productId: z.string().uuid(),
+        qty: DecimalString,
+        /** Chosen modifier option ids (stage 5). */
+        options: z.array(MenuIdSchema).max(30).optional(),
+      }),
+    )
     .min(1)
     .max(50),
   deliveryZone: z.string().max(40).optional(),

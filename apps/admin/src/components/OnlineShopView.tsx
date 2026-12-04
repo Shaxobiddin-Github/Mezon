@@ -1,4 +1,5 @@
 import type {
+  ShopProductMenuDto,
   AdminShopProductDto,
   AdminShopSettingsDto,
   ShopOrderDto,
@@ -15,6 +16,7 @@ import {
   unitLabel,
 } from '../utils/format.js';
 import { Icon } from './Icon.js';
+import { MenuEditor } from './MenuEditor.js';
 import { PhoneOrderForm } from './PhoneOrderForm.js';
 import { QrSvg } from './QrSvg.js';
 
@@ -143,6 +145,8 @@ export const OnlineShopView: React.FC = () => {
   const [shop, setShop] = useState<AdminShopSettingsDto | null>(null);
   const [form, setForm] = useState<AdminShopSettingsDto>(EMPTY);
   const [products, setProducts] = useState<AdminShopProductDto[]>([]);
+  const [menus, setMenus] = useState<ReadonlyMap<string, ShopProductMenuDto>>(new Map());
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [orders, setOrders] = useState<ShopOrderDto[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [phoneOrder, setPhoneOrder] = useState(false);
@@ -163,10 +167,15 @@ export const OnlineShopView: React.FC = () => {
   useEffect(() => {
     void (async () => {
       try {
-        const [s, p] = await Promise.all([adminApi.getShop(), adminApi.getShopProducts()]);
+        const [s, p, m] = await Promise.all([
+          adminApi.getShop(),
+          adminApi.getShopProducts(),
+          adminApi.getShopMenus(),
+        ]);
         setShop(s.shop);
         setForm(s.shop ?? EMPTY);
         setProducts(p.items);
+        setMenus(new Map(m.menus.map((x) => [x.productId, x])));
       } catch (err) {
         setError(describeApiError(err));
       }
@@ -432,6 +441,11 @@ export const OnlineShopView: React.FC = () => {
                     <li key={l.productId} className="flex justify-between gap-3">
                       <span>
                         {l.name} — {formatQty(l.qty)} {unitLabel(l.unit)}
+                        {l.options && l.options.length > 0 && (
+                          <span className="block text-xs text-slate-500">
+                            {l.options.map((x) => x.name).join(', ')}
+                          </span>
+                        )}
                       </span>
                       <span className="tabular-nums">{formatSom(l.total)}</span>
                     </li>
@@ -510,31 +524,63 @@ export const OnlineShopView: React.FC = () => {
                 <th className="px-6 py-3">{t('admin.shop.onSale')}</th>
                 <th className="px-3 py-3">{t('admin.shop.product')}</th>
                 <th className="px-3 py-3 text-right">{t('admin.shop.price')}</th>
-                <th className="px-6 py-3 text-right">{t('admin.shop.stock')}</th>
+                <th className="px-3 py-3 text-right">{t('admin.shop.stock')}</th>
+                <th className="px-6 py-3">{t('admin.menu.column')}</th>
               </tr>
             </thead>
             <tbody>
-              {visible.map((p) => (
-                <tr key={p.productId}>
-                  <td className="px-6 py-2.5">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      checked={p.isPublished}
-                      aria-label={p.name}
-                      onChange={(e) => void togglePublished([p.productId], e.target.checked)}
-                    />
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="font-medium text-slate-800">{p.name}</div>
-                    {p.category && <div className="text-xs text-slate-400">{p.category}</div>}
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{formatSom(p.price)}</td>
-                  <td className="px-6 py-2.5 text-right tabular-nums">
-                    {p.stock === null ? '∞' : `${formatQty(p.stock)} ${unitLabel(p.unit)}`}
-                  </td>
-                </tr>
-              ))}
+              {visible
+                .map((p) => (
+                  <tr key={p.productId}>
+                    <td className="px-6 py-2.5">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4"
+                        checked={p.isPublished}
+                        aria-label={p.name}
+                        onChange={(e) => void togglePublished([p.productId], e.target.checked)}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="font-medium text-slate-800">{p.name}</div>
+                      {p.category && <div className="text-xs text-slate-400">{p.category}</div>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{formatSom(p.price)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {p.stock === null ? '∞' : `${formatQty(p.stock)} ${unitLabel(p.unit)}`}
+                    </td>
+                    <td className="px-6 py-2.5">
+                      <button
+                        type="button"
+                        className="btn btn-soft"
+                        data-testid={`menu-open-${p.productId}`}
+                        onClick={() => setMenuOpen(menuOpen === p.productId ? null : p.productId)}
+                      >
+                        {(menus.get(p.productId)?.modifierGroups.length ?? 0) > 0
+                          ? t('admin.menu.edit', {
+                              count: String(menus.get(p.productId)?.modifierGroups.length ?? 0),
+                            })
+                          : t('admin.menu.add')}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+                .flatMap((row, i) => {
+                  const p = visible[i];
+                  if (p === undefined || menuOpen !== p.productId) return [row];
+                  return [
+                    row,
+                    <tr key={`${p.productId}-menu`}>
+                      <td colSpan={5} className="px-6 pb-4">
+                        <MenuEditor
+                          productId={p.productId}
+                          menu={menus.get(p.productId) ?? null}
+                          onSaved={(m) => setMenus((prev) => new Map(prev).set(p.productId, m))}
+                        />
+                      </td>
+                    </tr>,
+                  ];
+                })}
             </tbody>
           </table>
         )}

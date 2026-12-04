@@ -75,8 +75,9 @@ export const CartPanel: React.FC<{
   readonly sending: boolean;
   readonly error: string | null;
   readonly onClose: () => void;
-  readonly onBump: (p: PublicShopProductDto, dir: 1 | -1) => void;
-  readonly onRemove: (productId: string) => void;
+  readonly onBump: (p: PublicShopProductDto, dir: 1 | -1, key?: string) => void;
+  /** Removes one cart line (its key: product id with chosen options). */
+  readonly onRemove: (key: string) => void;
   readonly onClear: () => void;
   readonly onOpenProduct: (p: PublicShopProductDto) => void;
   readonly onPlace: (form: CheckoutForm) => void;
@@ -190,11 +191,7 @@ export const CartPanel: React.FC<{
         ) : step === 'cart' ? (
           <ul className="divide-y divide-slate-100">
             {lines.map((l) => (
-              <li
-                key={l.product.id}
-                className="flex gap-3 px-4 py-3 sm:px-5"
-                data-testid="shop-cart-line"
-              >
+              <li key={l.key} className="flex gap-3 px-4 py-3 sm:px-5" data-testid="shop-cart-line">
                 <button
                   type="button"
                   className="shrink-0"
@@ -216,12 +213,17 @@ export const CartPanel: React.FC<{
                         </span>
                       ) : null}
                       {l.product.name}
+                      {l.options.length > 0 && (
+                        <span className="block text-xs text-slate-500">
+                          {l.options.map((o) => o.name).join(', ')}
+                        </span>
+                      )}
                     </p>
                     <button
                       type="button"
                       className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
                       aria-label={t('shop.public.remove')}
-                      onClick={() => onRemove(l.product.id)}
+                      onClick={() => onRemove(l.key)}
                     >
                       <ShopIcon name="trash" className="h-4 w-4" />
                     </button>
@@ -231,7 +233,7 @@ export const CartPanel: React.FC<{
                       <QtyStepper
                         product={l.product}
                         qty={l.qty}
-                        onBump={(dir) => onBump(l.product, dir)}
+                        onBump={(dir) => onBump(l.product, dir, l.key)}
                       />
                     </div>
                     <span className="text-[15px] font-bold text-slate-900 tabular-nums">
@@ -412,7 +414,7 @@ export const CartPanel: React.FC<{
               <h3 className="text-sm font-bold text-slate-900">{t('shop.public.summary')}</h3>
               <ul className="space-y-1.5 text-sm">
                 {lines.map((l) => (
-                  <li key={l.product.id} className="flex justify-between gap-3 text-slate-600">
+                  <li key={l.key} className="flex justify-between gap-3 text-slate-600">
                     <span className="min-w-0 truncate">{l.product.name}</span>
                     <span className="shrink-0 tabular-nums">{formatSom(l.total.toString())}</span>
                   </li>

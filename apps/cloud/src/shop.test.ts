@@ -7,6 +7,7 @@ import {
   createCloudPgPool,
   migrateCloudDatabase,
   shouldRunPgTests,
+  tashkentMinuteOfDay,
   withPgTenantContext,
 } from '@mezon/db-cloud';
 import { type UuidV7, unixMsFromBigInt } from '@mezon/domain';
@@ -1177,5 +1178,156 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     await call('PUT', '/api/v1/admin/settings/shop.kassa.orders_enabled', { value: false }, h);
     expect(await list()).toMatchObject({ enabled: false, orders: [] });
     await call('PUT', '/api/v1/admin/settings/shop.kassa.orders_enabled', { value: null }, h);
+  });
+
+  it('prepared food: modifiers priced by the server, stop list, served hours and shop hours', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const minute = tashkentMinuteOfDay(nowMs);
+    const menu = (from: number | null, to: number | null) => ({
+      modifierGroups: [
+        {
+          id: 'size',
+          name: 'Hajmi',
+          min: 1,
+          max: 1,
+          options: [
+            { id: 'small', name: 'Kichik', price: '0' },
+            { id: 'big', name: 'Katta', price: '500000' },
+          ],
+        },
+        {
+          id: 'extra',
+          name: 'Qo‘shimcha',
+          min: 0,
+          max: 2,
+          options: [
+            { id: 'cheese', name: 'Pishloq', price: '200000' },
+            { id: 'sauce', name: 'Sous', price: '100000', available: false },
+          ],
+        },
+      ],
+      availableFromMin: from,
+      availableToMin: to,
+      prepMinutes: 15,
+    });
+    const put = await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu`,
+      menu(null, null),
+      h,
+    );
+    expect(put.statusCode, put.payload).toBe(200);
+    expect(
+      (
+        await call(
+          'PUT',
+          `/api/v1/admin/shop/products/${productA}/menu`,
+          { ...menu(null, null), availableFromMin: 10 },
+          h,
+        )
+      ).statusCode,
+    ).toBe(400);
+
+    const win = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+      shop: { openNow: boolean };
+      products: { id: string; modifierGroups?: { id: string }[]; availableNow?: boolean }[];
+    };
+    expect(win.shop.openNow).toBe(true);
+    const card = win.products.find((p) => p.id === productA);
+    expect(card?.modifierGroups?.map((g) => g.id)).toEqual(['size', 'extra']);
+    expect(card?.availableNow).toBe(true);
+
+    let ip = 70;
+    const place = async (options: string[] | undefined) => {
+      ip += 1;
+      const r = await server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: order([{ productId: productA, qty: '2000', ...(options ? { options } : {}) }]),
+        remoteAddress: `10.20.31.${ip}`,
+      });
+      return {
+        status: r.statusCode,
+        body: JSON.parse(r.payload) as {
+          code?: string;
+          order?: { total: string; lines: { price: string; options?: { name: string }[] }[] };
+        },
+      };
+    };
+    expect((await place(undefined)).body.code).toBe('OPTIONS_INVALID'); // size is required
+    expect((await place(['small', 'big'])).body.code).toBe('OPTIONS_INVALID');
+    expect((await place(['big', 'nope'])).body.code).toBe('OPTIONS_INVALID');
+    expect((await place(['big', 'sauce'])).body.code).toBe('OPTION_NOT_AVAILABLE');
+    const ok = await place(['big', 'cheese']);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    // 10 000 + 5 000 + 2 000 so'm per piece, two pieces.
+    expect(ok.body.order).toMatchObject({ total: '3400000', lines: [{ price: '1700000' }] });
+    expect(ok.body.order?.lines[0]?.options?.map((x) => x.name)).toEqual(['Katta', 'Pishloq']);
+
+    // The kitchen has sauce again.
+    const back = await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu/options/sauce`,
+      { available: true },
+      h,
+    );
+    expect(back.statusCode, back.payload).toBe(200);
+    expect((await place(['small', 'sauce'])).status).toBe(201);
+
+    // Served hours that exclude now: not orderable, shown as not available now.
+    await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu`,
+      menu((minute + 60) % 1440, (minute + 120) % 1440),
+      h,
+    );
+    expect((await place(['small'])).body.code).toBe('NOT_SERVED_NOW');
+    const later = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+      products: { id: string; availableNow?: boolean }[];
+    };
+    expect(later.products.find((p) => p.id === productA)?.availableNow).toBe(false);
+    // A window that ends right now; then one that starts now.
+    await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu`,
+      menu((minute + 1) % 1440, minute),
+      h,
+    );
+    expect((await place(['small'])).body.code).toBe('NOT_SERVED_NOW');
+    await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu`,
+      menu(minute, (minute + 1) % 1440),
+      h,
+    );
+    expect((await place(['small'])).status).toBe(201);
+
+    // Shop hours: closed now refuses, unless it takes orders for later.
+    const setting = async (key: string, value: unknown) => {
+      const r = await call('PUT', `/api/v1/admin/settings/${key}`, { value }, h);
+      expect(r.statusCode, r.payload).toBe(200);
+    };
+    await setting('shop.hours.open_from_min', (minute + 60) % 1440);
+    await setting('shop.hours.open_to_min', (minute + 120) % 1440);
+    expect((await place(['small'])).body.code).toBe('SHOP_CLOSED');
+    await setting('shop.hours.closed_accepts_orders', true);
+    expect((await place(['small'])).status).toBe(201);
+    for (const key of [
+      'shop.hours.open_from_min',
+      'shop.hours.open_to_min',
+      'shop.hours.closed_accepts_orders',
+    ]) {
+      await setting(key, null);
+    }
+    await call(
+      'PUT',
+      `/api/v1/admin/shop/products/${productA}/menu`,
+      { modifierGroups: [], availableFromMin: null, availableToMin: null, prepMinutes: null },
+      h,
+    );
+    const menus = JSON.parse(
+      (await call('GET', '/api/v1/admin/shop/menus', undefined, h)).payload,
+    ) as { menus: { productId: string; modifierGroups: unknown[] }[] };
+    expect(menus.menus.find((m) => m.productId === productA)?.modifierGroups).toEqual([]);
   });
 });

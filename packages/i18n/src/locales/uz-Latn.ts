@@ -1470,6 +1470,53 @@ export const UZ_LATN_MESSAGES = {
   'courier.event.delivered': 'topshirildi',
   'courier.event.failed': 'yetkazib boʻlmadi',
   'courier.event.cash_collected': 'naqd olindi',
+  'shop.public.notServedNow':
+    'Savatdagi taomlardan biri hozir tayyorlanmaydi. Uni olib tashlang yoki keyinroq buyurtma bering.',
+  'shop.public.optionsInvalid':
+    'Taom uchun tanlov toʻliq emas. Mahsulotni ochib, kerakli variantni tanlang.',
+  'shop.public.closedNow': 'Doʻkon hozir yopiq. Ish vaqtida buyurtma bering.',
+  'shop.public.servedFrom': 'Hozir tayyorlanmaydi: {from} dan {to} gacha',
+  'shop.public.pickRequired': 'majburiy, {count} tagacha',
+  'shop.public.pickOptional': 'ixtiyoriy, {count} tagacha',
+  'admin.nav.kitchen': 'Oshxona',
+  'admin.menu.column': 'Menyu',
+  'admin.menu.add': 'Qoʻshimchalar',
+  'admin.menu.edit': 'Qoʻshimchalar ({count})',
+  'admin.menu.from': 'Qachondan',
+  'admin.menu.to': 'Qachongacha',
+  'admin.menu.timeHint': '09:00',
+  'admin.menu.prep': 'Tayyorlash, daqiqa',
+  'admin.menu.groupName': 'Guruh: hajmi, sous…',
+  'admin.menu.min': 'Kamida',
+  'admin.menu.max': 'Koʻpi bilan',
+  'admin.menu.removeGroup': 'Guruhni oʻchirish',
+  'admin.menu.optionName': 'Variant nomi',
+  'admin.menu.optionPrice': 'Qoʻshimcha narx, soʻm',
+  'admin.menu.available': 'Bor',
+  'admin.menu.removeOption': 'Variantni oʻchirish',
+  'admin.menu.addOption': 'Variant qoʻshish',
+  'admin.menu.addGroup': 'Guruh qoʻshish',
+  'admin.menu.save': 'Saqlash',
+  'admin.menu.saved': 'Saqlandi',
+  'admin.menu.badTime': 'Vaqtni SS:DD koʻrinishida yozing, masalan 09:00.',
+  'admin.menu.bothTimes': 'Ikkala vaqtni ham yozing yoki ikkalasini ham boʻsh qoldiring.',
+  'admin.menu.badOption': 'Har bir variantga nom va toʻgʻri narx yozing.',
+  'admin.menu.badGroup':
+    'Guruhga nom bering, kamida bitta variant qoʻshing, «kamida» «koʻpi bilan»dan oshmasin.',
+  'admin.menu.hint':
+    '«Kamida» 1 boʻlsa, xaridor albatta tanlaydi (masalan hajmi). Vaqt boʻsh boʻlsa, taom kun boʻyi sotiladi; 18:00 dan 03:00 gacha kabi tungi vaqt ham boʻladi.',
+  'admin.kitchen.title': 'Oshxona ekrani',
+  'admin.kitchen.subtitle':
+    'Qabul qilingan buyurtmalar, eskisi birinchi. Tayyor boʻlganda tugmani bosing.',
+  'admin.kitchen.empty': 'Hozir tayyorlanadigan buyurtma yoʻq.',
+  'admin.kitchen.waited': '{min} daqiqa',
+  'admin.kitchen.delivery': 'Yetkaziladi',
+  'admin.kitchen.pickup': 'Olib ketadi',
+  'admin.kitchen.accept': 'Qabul qilish',
+  'admin.kitchen.ready': 'Tayyor',
+  'admin.kitchen.stopList': 'Stop-list',
+  'admin.kitchen.stopHint':
+    'Tugagan variantni bosing: u doʻkon sahifasida «tugagan» boʻlib koʻrinadi. Qayta bossangiz qaytadi.',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

@@ -3,6 +3,7 @@ import type {
   AdminShopSettingsDto,
   SaveAdminShopRequestDto,
   ShopOrderDto,
+  ShopProductMenuDto,
   ShopOrderStatusDto,
   AdminCustomerDetailResponseDto,
   AdminCustomersQueryDto,
@@ -258,6 +259,35 @@ export class AdminApiClient {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ productIds, isPublished }),
     });
+  }
+
+  /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  async getShopMenus(): Promise<{ menus: (ShopProductMenuDto & { productId: string })[] }> {
+    return this.request('/api/v1/admin/shop/menus');
+  }
+
+  async saveShopMenu(productId: string, menu: ShopProductMenuDto): Promise<unknown> {
+    return this.request(`/api/v1/admin/shop/products/${encodeURIComponent(productId)}/menu`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(menu),
+    });
+  }
+
+  /** The kitchen's stop list: an option ran out, or is back. */
+  async setMenuOptionAvailable(
+    productId: string,
+    optionId: string,
+    available: boolean,
+  ): Promise<unknown> {
+    return this.request(
+      `/api/v1/admin/shop/products/${encodeURIComponent(productId)}/menu/options/${encodeURIComponent(optionId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ available }),
+      },
+    );
   }
 
   async getShopOrders(status: 'open' | 'all' = 'open'): Promise<{ orders: ShopOrderDto[] }> {

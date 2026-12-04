@@ -81,13 +81,59 @@ export interface ShopProductRow {
   readonly rules: ProductSaleRuleValues;
 }
 
+export interface ShopOrderLineOption {
+  readonly groupId: string;
+  readonly optionId: string;
+  readonly name: string;
+  readonly priceTiyin: bigint;
+  readonly productId: string | null;
+}
+
 export interface ShopOrderLineRow {
   readonly productId: string;
   readonly name: string;
   readonly unit: string;
   readonly qtyMilli: bigint;
+  /** Unit price with the chosen options. */
   readonly priceTiyin: bigint;
   readonly totalTiyin: bigint;
+  readonly options: readonly ShopOrderLineOption[];
+}
+
+/** A modifier group as stored (the contracts schema validated it; prices are tiyin strings). */
+export interface ShopMenuGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly min: number;
+  readonly max: number;
+  readonly options: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly price: string;
+    readonly productId?: string | null;
+    readonly available: boolean;
+  }[];
+}
+
+export interface ShopProductMenuRow {
+  readonly productId: string;
+  readonly modifierGroups: readonly ShopMenuGroup[];
+  readonly availableFromMin: number | null;
+  readonly availableToMin: number | null;
+  readonly prepMinutes: number | null;
+}
+
+/** Minute of the day in Uzbekistan (UTC+5 all year). */
+export function tashkentMinuteOfDay(nowMs: bigint | number): number {
+  const minutes = Math.floor(Number(nowMs) / 60_000) + 300;
+  return ((minutes % 1440) + 1440) % 1440;
+}
+
+/** Whether `minute` is inside [from, to) (both null = always; from > to = over midnight). */
+export function inServedHours(from: number | null, to: number | null, minute: number): boolean {
+  if (from === null || to === null) return true;
+  if (from === to) return true;
+  return from < to ? minute >= from && minute < to : minute >= from || minute < to;
 }
 
 export interface ShopOrderRow {
@@ -393,9 +439,16 @@ export class CloudShopStore {
     readonly fulfilment: ShopFulfilment;
     readonly address: string | null;
     readonly note: string | null;
-    readonly lines: readonly { readonly productId: UuidV7; readonly qtyMilli: bigint }[];
+    readonly lines: readonly {
+      readonly productId: UuidV7;
+      readonly qtyMilli: bigint;
+      /** Chosen modifier option ids (stage 5). */
+      readonly options?: readonly string[];
+    }[];
     readonly accessTokenHash: string;
     readonly nowMs: UnixMs;
+    /** Ignore served hours of products (staff entering an order for later). */
+    readonly ignoreServedHours?: boolean;
     /** Smallest goods total the merchant accepts (tiyin); 0 or absent = no minimum. */
     readonly minTotalTiyin?: bigint;
     /** The customer confirmed being old enough for age-limited goods. */
@@ -419,10 +472,23 @@ export class CloudShopStore {
     }
     const orgId = params.shop.organizationId;
     return withPgTenantContext(this.pool, orgId, async (_tx, client) => {
-      const merged = new Map<string, bigint>();
-      for (const l of params.lines)
-        merged.set(l.productId, (merged.get(l.productId) ?? 0n) + l.qtyMilli);
-      const ids = [...merged.keys()];
+      // One line per product and chosen options; stock is checked per product.
+      const merged = new Map<string, { productId: string; options: string[]; qtyMilli: bigint }>();
+      const perProduct = new Map<string, bigint>();
+      for (const l of params.lines) {
+        const options = [...new Set(l.options ?? [])].sort();
+        const key = `${l.productId}|${options.join(',')}`;
+        const cur = merged.get(key);
+        merged.set(key, {
+          productId: l.productId,
+          options,
+          qtyMilli: (cur?.qtyMilli ?? 0n) + l.qtyMilli,
+        });
+        perProduct.set(l.productId, (perProduct.get(l.productId) ?? 0n) + l.qtyMilli);
+      }
+      const ids = [...perProduct.keys()];
+      const menus = await readMenus(client, orgId, ids);
+      const minute = tashkentMinuteOfDay(params.nowMs);
       const res = await client.query<
         {
           id: string;
@@ -456,12 +522,23 @@ export class CloudShopStore {
       const lines: ShopOrderLineRow[] = [];
       const unavailable: string[] = [];
       let total = 0n;
-      for (const [productId, qtyMilli] of merged) {
+      const notNow: string[] = [];
+      for (const { productId, options: chosen, qtyMilli } of merged.values()) {
         const p = byId.get(productId);
         if (!p) {
           unavailable.push(productId);
           continue;
         }
+        const menu = menus.get(productId);
+        if (
+          menu !== undefined &&
+          params.ignoreServedHours !== true &&
+          !inServedHours(menu.availableFromMin, menu.availableToMin, minute)
+        ) {
+          notNow.push(productId);
+          continue;
+        }
+        const options = pickOptions(menu?.modifierGroups ?? [], chosen, productId);
         if ((p.unit === 'dona' || p.unit === 'qadoq') && qtyMilli % 1000n !== 0n) {
           throw new DomainError('INVALID_UNIT_QUANTITY', 'Whole units only for this product');
         }
@@ -481,11 +558,11 @@ export class CloudShopStore {
             details: { productIds: [productId], minAge: rules.minAge },
           });
         }
-        if (!p.unlimited && BigInt(p.stock) < qtyMilli) {
-          unavailable.push(productId);
+        if (!p.unlimited && BigInt(p.stock) < (perProduct.get(productId) ?? qtyMilli)) {
+          if (!unavailable.includes(productId)) unavailable.push(productId);
           continue;
         }
-        const price = BigInt(p.sale_price);
+        const price = BigInt(p.sale_price) + options.reduce((a, o) => a + o.priceTiyin, 0n);
         const lineTotal = (price * qtyMilli + 500n) / 1000n;
         total += lineTotal;
         lines.push({
@@ -495,6 +572,12 @@ export class CloudShopStore {
           qtyMilli,
           priceTiyin: price,
           totalTiyin: lineTotal,
+          options,
+        });
+      }
+      if (notNow.length > 0) {
+        throw new DomainError('NOT_SERVED_NOW', 'Some products are not served at this hour', {
+          details: { productIds: notNow },
         });
       }
       if (unavailable.length > 0) {
@@ -552,8 +635,8 @@ export class CloudShopStore {
       for (const l of lines) {
         await client.query(
           `INSERT INTO cloud_shop_order_lines (id, organization_id, created_at_ms, updated_at_ms,
-                  order_id, product_id, name, unit, qty_milli, price_tiyin, total_tiyin)
-           VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10)`,
+                  order_id, product_id, name, unit, qty_milli, price_tiyin, total_tiyin, options)
+           VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [
             this.nextId(),
             orgId,
@@ -565,6 +648,11 @@ export class CloudShopStore {
             l.qtyMilli,
             l.priceTiyin,
             l.totalTiyin,
+            l.options.length === 0
+              ? null
+              : JSON.stringify(
+                  l.options.map((o) => ({ ...o, priceTiyin: o.priceTiyin.toString() })),
+                ),
           ],
         );
       }
@@ -806,6 +894,48 @@ export class CloudShopStore {
     });
   }
 
+  /** Menu cards (modifiers, served hours, preparation) of the given products, or all. */
+  async getMenus(
+    organizationId: UuidV7,
+    productIds: readonly string[] | null = null,
+  ): Promise<Map<string, ShopProductMenuRow>> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) =>
+      readMenus(client, organizationId, productIds),
+    );
+  }
+
+  /** Saves a product's menu card (the caller validated it). */
+  async saveMenu(params: {
+    readonly organizationId: UuidV7;
+    readonly menu: ShopProductMenuRow;
+    readonly nowMs: UnixMs;
+  }): Promise<void> {
+    const m = params.menu;
+    await withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      await client.query(
+        `INSERT INTO cloud_shop_product_menus (id, organization_id, created_at_ms, updated_at_ms,
+                product_id, modifier_groups, available_from_min, available_to_min, prep_minutes)
+         VALUES ($1, $2, $3, $3, $4, $5::jsonb, $6, $7, $8)
+         ON CONFLICT (organization_id, product_id) DO UPDATE
+            SET modifier_groups = EXCLUDED.modifier_groups,
+                available_from_min = EXCLUDED.available_from_min,
+                available_to_min = EXCLUDED.available_to_min,
+                prep_minutes = EXCLUDED.prep_minutes,
+                updated_at_ms = EXCLUDED.updated_at_ms`,
+        [
+          this.nextId(),
+          params.organizationId,
+          params.nowMs,
+          m.productId,
+          JSON.stringify(m.modifierGroups),
+          m.availableFromMin,
+          m.availableToMin,
+          m.prepMinutes,
+        ],
+      );
+    });
+  }
+
   async setOrderStatus(params: {
     readonly organizationId: UuidV7;
     readonly orderId: UuidV7;
@@ -838,6 +968,81 @@ export class CloudShopStore {
       return next;
     });
   }
+}
+
+/**
+ * The chosen options of one line, checked against the product's menu: each id belongs to the
+ * menu and is not stopped, and every group gets between its min and max picks.
+ */
+function pickOptions(
+  groups: readonly ShopMenuGroup[],
+  chosen: readonly string[],
+  productId: string,
+): ShopOrderLineOption[] {
+  const out: ShopOrderLineOption[] = [];
+  const left = new Set(chosen);
+  for (const g of groups) {
+    let picked = 0;
+    for (const o of g.options) {
+      if (!left.has(o.id)) continue;
+      left.delete(o.id);
+      if (!o.available) {
+        throw new DomainError('OPTION_NOT_AVAILABLE', 'This option ran out', {
+          details: { productIds: [productId], optionId: o.id },
+        });
+      }
+      picked += 1;
+      out.push({
+        groupId: g.id,
+        optionId: o.id,
+        name: o.name,
+        priceTiyin: BigInt(o.price),
+        productId: o.productId ?? null,
+      });
+    }
+    if (picked < g.min || picked > g.max) {
+      throw new DomainError('OPTIONS_INVALID', `Pick ${g.min}-${g.max} in ${g.name}`, {
+        details: { productIds: [productId], groupId: g.id, min: g.min, max: g.max },
+      });
+    }
+  }
+  if (left.size > 0) {
+    throw new DomainError('OPTIONS_INVALID', 'Unknown option for this product', {
+      details: { productIds: [productId], optionIds: [...left] },
+    });
+  }
+  return out;
+}
+
+async function readMenus(
+  client: pg.PoolClient,
+  organizationId: UuidV7,
+  productIds: readonly string[] | null,
+): Promise<Map<string, ShopProductMenuRow>> {
+  const res = await client.query<{
+    product_id: string;
+    modifier_groups: ShopMenuGroup[];
+    available_from_min: number | null;
+    available_to_min: number | null;
+    prep_minutes: number | null;
+  }>(
+    `SELECT product_id, modifier_groups, available_from_min, available_to_min, prep_minutes
+       FROM cloud_shop_product_menus
+      WHERE organization_id = $1 AND ($2::text[] IS NULL OR product_id = ANY($2::text[]))`,
+    [organizationId, productIds],
+  );
+  return new Map(
+    res.rows.map((r) => [
+      r.product_id,
+      {
+        productId: r.product_id,
+        modifierGroups: r.modifier_groups,
+        availableFromMin: r.available_from_min,
+        availableToMin: r.available_to_min,
+        prepMinutes: r.prep_minutes,
+      },
+    ]),
+  );
 }
 
 async function sameStore(
@@ -928,8 +1133,17 @@ async function readOrder(
     qty_milli: string;
     price_tiyin: string;
     total_tiyin: string;
+    options:
+      | {
+          groupId: string;
+          optionId: string;
+          name: string;
+          priceTiyin: string;
+          productId: string | null;
+        }[]
+      | null;
   }>(
-    `SELECT product_id, name, unit, qty_milli, price_tiyin, total_tiyin FROM cloud_shop_order_lines
+    `SELECT product_id, name, unit, qty_milli, price_tiyin, total_tiyin, options FROM cloud_shop_order_lines
       WHERE organization_id = $1 AND order_id = $2 ORDER BY created_at_ms, id`,
     [organizationId, orderId],
   );
@@ -962,6 +1176,7 @@ async function readOrder(
       qtyMilli: BigInt(l.qty_milli),
       priceTiyin: BigInt(l.price_tiyin),
       totalTiyin: BigInt(l.total_tiyin),
+      options: (l.options ?? []).map((o) => ({ ...o, priceTiyin: BigInt(o.priceTiyin) })),
     })),
   };
 }

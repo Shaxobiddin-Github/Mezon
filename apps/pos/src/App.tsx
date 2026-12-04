@@ -218,12 +218,19 @@ export function App() {
         cart = usePosStore.getState().activeCart;
       }
       if (cart === null) return;
-      for (const line of order.lines) {
+      // Options linked to a catalog product (extra cheese) go in as their own lines.
+      const items = order.lines.flatMap((line) => [
+        { productId: line.productId, qty: line.qty },
+        ...(line.options ?? []).flatMap((x) =>
+          x.productId ? [{ productId: x.productId, qty: line.qty }] : [],
+        ),
+      ]);
+      for (const item of items) {
         const res = await api.addCartLine(cart.id, {
           kind: 'catalog',
-          productId: line.productId,
+          productId: item.productId,
           variantId: null,
-          qty: line.qty,
+          qty: item.qty,
         });
         cart = res.cart;
         setActiveCart(res.cart);
