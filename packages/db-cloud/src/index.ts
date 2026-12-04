@@ -243,6 +243,17 @@ export {
   type LedgerPosting,
 } from './ledger-store.js';
 export {
+  CloudFinanceStore,
+  type RevenueFilter,
+  type RevenueGroupBy,
+  type RevenueRow,
+  type RiskFundDecision,
+  type RiskFundPayoutRow,
+  type RiskFundPayoutStatus,
+  type RiskFundRecipientKind,
+  type RiskFundTotals,
+} from './finance-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,

@@ -30,6 +30,7 @@ import {
 import {
   AdminReadStore,
   CloudTelegramStore,
+  CloudFinanceStore,
   CloudLicenceStore,
   CloudAuthStore,
   CloudBusinessStore,
@@ -102,6 +103,8 @@ import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
 import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
+import { registerFinanceRoutes } from './finance/finance-routes.js';
+import { FinanceService } from './finance/finance.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
@@ -1179,6 +1182,17 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         idGen,
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+        // Money reports and the risk fund (specification 14.1, 14.2); off until switched on.
+        extend: (ctx) =>
+          registerFinanceRoutes(
+            app,
+            ctx,
+            new FinanceService({
+              store: new CloudFinanceStore(platformConn.pool, () => idGen.nextId()),
+              settings,
+              clock,
+            }),
+          ),
       });
     }
   }
