@@ -208,6 +208,11 @@ export {
   type SaveBranchProfileParams,
 } from './business-store.js';
 export {
+  CloudCatalogControlStore,
+  type CatalogControlCategoryRow,
+  type CatalogControlProductRow,
+} from './catalog-control-store.js';
+export {
   CloudSettingsStore,
   type RegionParentRow,
   type SecretRow,
