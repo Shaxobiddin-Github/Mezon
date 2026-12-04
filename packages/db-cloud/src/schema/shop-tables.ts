@@ -88,6 +88,9 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     cashCollectedTiyin: pgBigint('cash_collected_tiyin'),
     /** Stage 8: the highest age limit among the goods (the courier checks a document). */
     minAge: integer('min_age'),
+    /** Stage 9: the B2B buyer who ordered (and the kassa customer behind it), if any. */
+    b2bBuyerId: text('b2b_buyer_id'),
+    customerId: text('customer_id'),
   }),
   (self) => [
     uniqueIndex('uidx_cloud_shop_orders_no').on(self.organizationId, self.shopId, self.orderNo),
@@ -102,7 +105,7 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     check('chk_cloud_shop_orders_delivery_fee', sql`${self.deliveryFeeTiyin} >= 0`),
     check(
       'chk_cloud_shop_orders_payment_method',
-      sql`${self.paymentMethod} IN ('cash', 'card', 'transfer')`,
+      sql`${self.paymentMethod} IN ('cash', 'card', 'transfer', 'credit')`,
     ),
     check(
       'chk_cloud_shop_orders_cash_collected',
@@ -195,5 +198,35 @@ export const cloudShopProductMenus = cloudSchemaRegistry.defineTable(
       'chk_cloud_shop_product_menus_prep',
       sql`${self.prepMinutes} IS NULL OR ${self.prepMinutes} BETWEEN 0 AND 1440`,
     ),
+  ],
+);
+
+/**
+ * Stage 9 (online B2B): a wholesale buyer the merchant approved. It is a kassa customer
+ * (`customers`, with its credit limit and debt ledger) given a personal shop link; with it the
+ * shop shows wholesale prices (tiers, the buyer's discount) and, if allowed, takes orders on
+ * credit up to the customer's limit.
+ */
+export const cloudB2bBuyers = cloudSchemaRegistry.defineTable(
+  { name: 'cloud_b2b_buyers', tableClass: 'LOCAL', tenantScope: 'organization' },
+  (common) => ({
+    ...common,
+    customerId: text('customer_id').notNull(),
+    companyName: text('company_name').notNull(),
+    /** Taxpayer number (STIR / INN), for invoices. */
+    tin: text('tin'),
+    /** Discount off the price in basis points (500 = 5 %). */
+    discountBp: integer('discount_bp').notNull().default(0),
+    creditAllowed: boolean('credit_allowed').notNull().default(false),
+    /** SHA-256 of the buyer's link token; a new link replaces it. */
+    accessTokenHash: text('access_token_hash').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    note: text('note'),
+  }),
+  (self) => [
+    uniqueIndex('uidx_cloud_b2b_buyers_customer').on(self.organizationId, self.customerId),
+    uniqueIndex('uidx_cloud_b2b_buyers_token').on(self.accessTokenHash),
+    check('chk_cloud_b2b_buyers_discount', sql`${self.discountBp} BETWEEN 0 AND 9000`),
+    check('chk_cloud_b2b_buyers_company', sql`length(trim(${self.companyName})) BETWEEN 1 AND 120`),
   ],
 );

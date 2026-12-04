@@ -16,7 +16,8 @@ export const ShopSlugSchema = z
 export const ShopOrderStatusSchema = z.enum(['new', 'accepted', 'ready', 'done', 'cancelled']);
 export type ShopOrderStatusDto = z.infer<typeof ShopOrderStatusSchema>;
 export const ShopFulfilmentSchema = z.enum(['pickup', 'delivery']);
-export const ShopPaymentMethodSchema = z.enum(['cash', 'card', 'transfer']);
+/** `credit`: only a B2B buyer with credit allowed (stage 9), on the kassa debt ledger. */
+export const ShopPaymentMethodSchema = z.enum(['cash', 'card', 'transfer', 'credit']);
 
 /** A delivery zone of the merchant's own couriers, as the shopper sees it (tiyin). */
 export const PublicDeliveryZoneSchema = z.object({
@@ -86,6 +87,8 @@ export const ShopMenusResponseSchema = z.object({
 });
 
 export const PublicShopProductSchema = z.object({
+  /** Stage 9: wholesale tiers (unit price from a quantity), for B2B buyers or everyone. */
+  wholesaleTiers: z.array(z.object({ minQty: DecimalString, price: DecimalString })).optional(),
   id: z.string(),
   name: z.string(),
   unit: z.string(),
@@ -139,6 +142,19 @@ export const PublicShopResponseSchema = z.object({
     acceptsWhenClosed: z.boolean().optional(),
     /** Stage 7: the shop takes bookings online (the page shows the "Book" link). */
     bookingEnabled: z.boolean().optional(),
+    /** Stage 9: present when the page is opened with a B2B buyer's link. */
+    b2b: z
+      .object({
+        companyName: z.string(),
+        discountBp: z.number().int(),
+        creditAllowed: z.boolean(),
+        /** Credit still free for online orders (tiyin). */
+        creditLeft: DecimalString,
+        /** Credit orders are blocked: debt past its due date. */
+        overdue: z.boolean(),
+        minOrderTotal: DecimalString,
+      })
+      .optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });
@@ -219,6 +235,8 @@ export const ShopOrderDtoSchema = z.object({
   cashCollected: DecimalString.nullable().optional(),
   /** Stage 8: the highest age limit among the goods (null = none). */
   minAge: z.number().int().nullable().optional(),
+  /** Stage 9: the B2B buyer's company when a B2B buyer ordered. */
+  b2bCompany: z.string().nullable().optional(),
   createdAtMs: DecimalString,
   updatedAtMs: DecimalString,
   lines: z.array(ShopOrderLineDtoSchema),

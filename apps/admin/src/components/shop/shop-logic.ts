@@ -176,8 +176,23 @@ export function categoryCounts(
 }
 
 /** Cart lines for goods still on the shop page (a product taken off sale drops out). */
+/**
+ * Stage 9: the product's price for a quantity, the best wholesale tier reached (as the server
+ * prices it: by the product's whole quantity in the order, options added at their own price).
+ */
+export function wholesalePrice(p: PublicShopProductDto, qtyMilli: number): string {
+  let best = BigInt(p.price);
+  for (const tier of p.wholesaleTiers ?? []) {
+    if (BigInt(qtyMilli) >= BigInt(tier.minQty) && BigInt(tier.price) < best) {
+      best = BigInt(tier.price);
+    }
+  }
+  return best.toString();
+}
+
 export function cartLines(cart: Cart, byId: ReadonlyMap<string, PublicShopProductDto>): CartLine[] {
-  const out: CartLine[] = [];
+  const valid: Omit<CartLine, 'unitPrice' | 'total'>[] = [];
+  const perProduct = new Map<string, number>();
   for (const [key, qty] of Object.entries(cart)) {
     const { productId, options: ids } = parseCartKey(key);
     const product = byId.get(productId);
@@ -187,17 +202,28 @@ export function cartLines(cart: Cart, byId: ReadonlyMap<string, PublicShopProduc
     // A line whose option the merchant removed drops out (the shopper chooses again).
     if (options.some((o) => o === undefined)) continue;
     const chosen = options.filter((o): o is NonNullable<typeof o> => o !== undefined);
-    const unitPrice = priceWith(product, ids);
-    out.push({
+    perProduct.set(productId, (perProduct.get(productId) ?? 0) + qty);
+    valid.push({
       key,
       product,
       options: chosen.map((o) => ({ id: o.id, name: o.name, price: o.price })),
-      unitPrice,
       qty,
-      total: lineTotal(unitPrice, qty),
     });
   }
-  return out;
+  return valid.map((l) => {
+    const base = wholesalePrice(l.product, perProduct.get(l.product.id) ?? l.qty);
+    const unitPrice = (
+      BigInt(
+        priceWith(
+          l.product,
+          l.options.map((o) => o.id),
+        ),
+      ) -
+      BigInt(l.product.price) +
+      BigInt(base)
+    ).toString();
+    return { ...l, unitPrice, total: lineTotal(unitPrice, l.qty) };
+  });
 }
 
 export function cartTotal(lines: readonly CartLine[]): bigint {

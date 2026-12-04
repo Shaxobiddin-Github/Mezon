@@ -11,7 +11,8 @@ import { withPgTenantContext } from './connection.js';
 
 export type ShopOrderStatus = 'new' | 'accepted' | 'ready' | 'done' | 'cancelled';
 export type ShopFulfilment = 'pickup' | 'delivery';
-export type ShopPaymentMethod = 'cash' | 'card' | 'transfer';
+/** `credit` = a B2B buyer's order on the kassa debt ledger (stage 9). */
+export type ShopPaymentMethod = 'cash' | 'card' | 'transfer' | 'credit';
 
 export interface ShopSettings {
   readonly id: string;
@@ -164,6 +165,8 @@ export interface ShopOrderRow {
   readonly cashCollectedTiyin: bigint | null;
   /** Stage 8: the highest age limit among the goods; null = none. */
   readonly minAge: number | null;
+  /** Stage 9: the B2B buyer's company, if a B2B buyer ordered. */
+  readonly b2bCompany: string | null;
   readonly createdAtMs: bigint;
   readonly updatedAtMs: bigint;
   readonly lines: readonly ShopOrderLineRow[];
@@ -489,6 +492,18 @@ export class CloudShopStore {
       readonly sellableKinds: readonly string[];
       readonly deliverableKinds: readonly string[];
     };
+    /**
+     * Stage 9: a B2B buyer's order: wholesale tiers, the buyer's discount, and on `credit` the
+     * credit still free (the order total must fit).
+     */
+    readonly b2b?: {
+      readonly buyerId: string;
+      readonly customerId: string;
+      readonly discountBp: number;
+      readonly creditLeftTiyin: bigint;
+    };
+    /** Stage 9: wholesale tiers for every shopper, not only B2B buyers. */
+    readonly tiersForAll?: boolean;
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -542,6 +557,10 @@ export class CloudShopStore {
         [orgId, ids, params.shop.storeId],
       );
       const byId = new Map(res.rows.map((r) => [r.id, r]));
+      const tiers =
+        params.b2b !== undefined || params.tiersForAll === true
+          ? await readPriceTiers(client, orgId, ids)
+          : new Map<string, PriceTier[]>();
       const lines: ShopOrderLineRow[] = [];
       const unavailable: string[] = [];
       let total = 0n;
@@ -597,7 +616,13 @@ export class CloudShopStore {
           if (!unavailable.includes(productId)) unavailable.push(productId);
           continue;
         }
-        const price = BigInt(p.sale_price) + options.reduce((a, o) => a + o.priceTiyin, 0n);
+        const price =
+          b2bUnitPrice(
+            BigInt(p.sale_price),
+            tiers.get(productId) ?? [],
+            perProduct.get(productId) ?? qtyMilli,
+            params.b2b?.discountBp ?? 0,
+          ) + options.reduce((a, o) => a + o.priceTiyin, 0n);
         const lineTotal = (price * qtyMilli + 500n) / 1000n;
         total += lineTotal;
         lines.push({
@@ -634,6 +659,14 @@ export class CloudShopStore {
         delivery === undefined || (delivery.freeFromTiyin > 0n && total >= delivery.freeFromTiyin)
           ? 0n
           : delivery.feeTiyin;
+      if (params.paymentMethod === 'credit') {
+        const left = params.b2b?.creditLeftTiyin ?? 0n;
+        if (params.b2b === undefined || total + deliveryFee > left) {
+          throw new DomainError('CREDIT_LIMIT_EXCEEDED', 'The order does not fit the credit left', {
+            details: { creditLeft: left.toString(), total: (total + deliveryFee).toString() },
+          });
+        }
+      }
       const no = await client.query<{ n: number }>(
         `UPDATE cloud_shops SET next_order_no = next_order_no + 1, updated_at_ms = $3
           WHERE organization_id = $1 AND id = $2 AND is_enabled
@@ -647,9 +680,9 @@ export class CloudShopStore {
         `INSERT INTO cloud_shop_orders (id, organization_id, created_at_ms, updated_at_ms, shop_id,
                 store_id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
                 total_tiyin, access_token_hash, channel, delivery_fee_tiyin, delivery_zone,
-                payment_method, min_age)
+                payment_method, min_age, b2b_buyer_id, customer_id)
          VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14, $15, $16,
-                 $17, $18)`,
+                 $17, $18, $19, $20)`,
         [
           orderId,
           orgId,
@@ -669,6 +702,8 @@ export class CloudShopStore {
           delivery?.zone ?? null,
           params.paymentMethod ?? 'cash',
           minAge,
+          params.b2b?.buyerId ?? null,
+          params.b2b?.customerId ?? null,
         ],
       );
       for (const l of lines) {
@@ -933,6 +968,16 @@ export class CloudShopStore {
     });
   }
 
+  /** Stage 9: wholesale price tiers of the given products (or all), lowest quantity first. */
+  async getPriceTiers(
+    organizationId: UuidV7,
+    productIds: readonly string[] | null = null,
+  ): Promise<Map<string, PriceTier[]>> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) =>
+      readPriceTiers(client, organizationId, productIds),
+    );
+  }
+
   /** Menu cards (modifiers, served hours, preparation) of the given products, or all. */
   async getMenus(
     organizationId: UuidV7,
@@ -1160,6 +1205,51 @@ async function readMenus(
   );
 }
 
+export interface PriceTier {
+  readonly minQtyMilli: bigint;
+  readonly priceTiyin: bigint;
+}
+
+/**
+ * Stage 9: a unit price for a wholesale buyer: the best tier the quantity reaches (never above
+ * the shelf price), then the buyer's discount in basis points, rounded to the tiyin.
+ */
+export function b2bUnitPrice(
+  shelfTiyin: bigint,
+  tiers: readonly PriceTier[],
+  qtyMilli: bigint,
+  discountBp: number,
+): bigint {
+  let base = shelfTiyin;
+  for (const t of tiers) {
+    if (qtyMilli >= t.minQtyMilli && t.priceTiyin < base) base = t.priceTiyin;
+  }
+  if (discountBp <= 0) return base;
+  return (base * BigInt(10_000 - discountBp) + 5_000n) / 10_000n;
+}
+
+async function readPriceTiers(
+  client: pg.PoolClient,
+  organizationId: UuidV7,
+  productIds: readonly string[] | null,
+): Promise<Map<string, PriceTier[]>> {
+  const res = await client.query<{ product_id: string; min_qty: string; unit_price: string }>(
+    `SELECT product_id, min_qty::text AS min_qty, unit_price::text AS unit_price
+       FROM product_price_tiers
+      WHERE organization_id = $1 AND deleted_at_ms IS NULL
+        AND ($2::uuid[] IS NULL OR product_id = ANY($2::uuid[]))
+      ORDER BY product_id, min_qty`,
+    [organizationId, productIds],
+  );
+  const out = new Map<string, PriceTier[]>();
+  for (const r of res.rows) {
+    const list = out.get(r.product_id) ?? [];
+    list.push({ minQtyMilli: BigInt(r.min_qty), priceTiyin: BigInt(r.unit_price) });
+    out.set(r.product_id, list);
+  }
+  return out;
+}
+
 async function sameStore(
   client: pg.PoolClient,
   p: { readonly organizationId: UuidV7; readonly orderId: UuidV7; readonly storeId?: string },
@@ -1230,13 +1320,17 @@ async function readOrder(
     delivered_at_ms: string | null;
     cash_collected_tiyin: string | null;
     min_age: number | null;
+    b2b_company: string | null;
     created_at_ms: string;
     updated_at_ms: string;
   }>(
     `SELECT id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
             total_tiyin, channel, delivery_fee_tiyin, delivery_zone, payment_method, courier_name,
             courier_phone, courier_assigned_by, picked_up_at_ms, delivered_at_ms,
-            cash_collected_tiyin, min_age, created_at_ms, updated_at_ms
+            cash_collected_tiyin, min_age, created_at_ms, updated_at_ms,
+            (SELECT b.company_name FROM cloud_b2b_buyers b
+              WHERE b.organization_id = cloud_shop_orders.organization_id
+                AND b.id::text = cloud_shop_orders.b2b_buyer_id) AS b2b_company
        FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2`,
     [organizationId, orderId],
   );
@@ -1288,6 +1382,7 @@ async function readOrder(
     deliveredAtMs: o.delivered_at_ms === null ? null : BigInt(o.delivered_at_ms),
     cashCollectedTiyin: o.cash_collected_tiyin === null ? null : BigInt(o.cash_collected_tiyin),
     minAge: o.min_age,
+    b2bCompany: o.b2b_company,
     createdAtMs: BigInt(o.created_at_ms),
     updatedAtMs: BigInt(o.updated_at_ms),
     lines: lines.rows.map((l) => ({

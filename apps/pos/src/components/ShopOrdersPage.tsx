@@ -215,6 +215,12 @@ export function ShopOrdersPage(props: {
                   : t('shopOrders.pickup')}
                 {o.paymentMethod ? ` · ${t(`shopOrders.pay.${o.paymentMethod}`)}` : ''}
               </div>
+              {o.b2bCompany && (
+                <div className="pos-small" data-testid="shop-order-b2b">
+                  <strong>{t('shopOrders.b2b', { company: o.b2bCompany })}</strong>
+                  {o.paymentMethod === 'credit' ? ` · ${t('shopOrders.creditHint')}` : ''}
+                </div>
+              )}
               {o.note && <div className="pos-small">«{o.note}»</div>}
               {o.minAge != null && (
                 <div className="shop-order-age" data-testid="shop-order-age">

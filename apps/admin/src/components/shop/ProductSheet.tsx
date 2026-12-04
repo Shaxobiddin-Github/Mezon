@@ -1,7 +1,7 @@
 import type { PublicShopProductDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import React, { useState } from 'react';
-import { formatSom, unitLabel } from '../../utils/format.js';
+import { formatQty, formatSom, unitLabel } from '../../utils/format.js';
 import {
   type Cart,
   cartKey,
@@ -82,6 +82,22 @@ export const ProductSheet: React.FC<{
               <div className="text-sm text-slate-500">
                 {t('shop.public.per', { unit: unitLabel(product.unit) })}
               </div>
+              {(product.wholesaleTiers ?? []).length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5" data-testid="shop-tiers">
+                  {(product.wholesaleTiers ?? []).map((tier) => (
+                    <li
+                      key={tier.minQty}
+                      className="rounded-lg bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-800"
+                    >
+                      {t('shop.public.tierFrom', {
+                        qty: formatQty(tier.minQty),
+                        unit: unitLabel(product.unit),
+                        price: formatSom(tier.price),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div
               className={`flex items-center gap-2 text-sm font-semibold ${product.available ? 'text-emerald-600' : 'text-slate-500'}`}

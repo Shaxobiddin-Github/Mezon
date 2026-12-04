@@ -15,6 +15,7 @@ import {
   type ShopOrderDto,
 } from '@mezon/contracts';
 import type {
+  CloudB2bStore,
   CloudPermitStore,
   CloudBusinessStore,
   CloudShopStore,
@@ -23,7 +24,7 @@ import type {
   ShopProductMenuRow,
   ShopSettings,
 } from '@mezon/db-cloud';
-import { inServedHours, tashkentMinuteOfDay } from '@mezon/db-cloud';
+import { b2bUnitPrice, creditLeft, inServedHours, tashkentMinuteOfDay } from '@mezon/db-cloud';
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { TelegramClient } from '@mezon/drivers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -31,6 +32,7 @@ import { z } from 'zod';
 import type { SettingsService } from './settings/settings-service.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
 import { LICENCE_SETTINGS } from './licence-settings.js';
+import { B2B_SETTINGS } from './b2b-settings.js';
 
 const SetOptionAvailableSchema = z.strictObject({ available: z.boolean() });
 
@@ -47,6 +49,7 @@ const ERROR_STATUS: Partial<Record<string, number>> = {
   SHOP_CLOSED: 400,
   WEIGHT_OVER_LIMIT: 409,
   LICENCE_REQUIRED: 400,
+  CREDIT_LIMIT_EXCEEDED: 409,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -76,6 +79,7 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     deliveredAtMs: o.deliveredAtMs === null ? null : o.deliveredAtMs.toString(),
     cashCollected: o.cashCollectedTiyin === null ? null : o.cashCollectedTiyin.toString(),
     minAge: o.minAge,
+    b2bCompany: o.b2bCompany,
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
@@ -166,6 +170,7 @@ const PAYMENT_LABEL: Record<ShopOrderRow['paymentMethod'], string> = {
   cash: 'naqd',
   card: 'karta',
   transfer: 'oʻtkazma',
+  credit: 'nasiya',
 };
 
 /**
@@ -206,6 +211,8 @@ export function registerShopRoutes(
     /** Stage 7: whether the shop takes bookings online (the page shows the link). */
     /** Stage 8: the merchant's trade permits (licensed goods are sold online only with one). */
     readonly permits?: CloudPermitStore;
+    /** Stage 9: approved wholesale buyers (personal link → wholesale prices, credit). */
+    readonly b2b?: CloudB2bStore;
     readonly bookingAvailable?: (shop: {
       readonly organizationId: UuidV7;
       readonly storeId: string;
@@ -300,6 +307,49 @@ export function registerShopRoutes(
       regionId: null,
     })) as T;
   };
+
+  /**
+   * Stage 9: the wholesale buyer behind the `x-guzar-b2b` header (a personal link token), with
+   * the rules in force for them; null for a retail shopper, an unknown link or B2B switched off.
+   */
+  const b2bOf = async (req: FastifyRequest, shop: { organizationId: UuidV7; storeId: string }) => {
+    const raw = req.headers['x-guzar-b2b'];
+    const token = typeof raw === 'string' ? raw : '';
+    if (o.b2b === undefined || token.length < 16 || token.length > 100) return null;
+    if (!(await branchSetting(B2B_SETTINGS.enabled, shop))) return null;
+    const buyer = await o.b2b.findByToken(shop.organizationId, sha256(token), o.clock.nowMs());
+    if (buyer === null) return null;
+    const [creditOrders, blockOverdue, minOrder] = await Promise.all([
+      branchSetting(B2B_SETTINGS.creditOrders, shop),
+      branchSetting(B2B_SETTINGS.blockWhenOverdue, shop),
+      branchSetting(B2B_SETTINGS.minOrderTiyin, shop),
+    ]);
+    const overdue = buyer.credit.overdueTiyin > 0n;
+    const creditOk =
+      creditOrders &&
+      buyer.creditAllowed &&
+      buyer.credit.limitTiyin !== null &&
+      !(blockOverdue && overdue);
+    return {
+      buyer,
+      creditOk,
+      overdue,
+      creditLeftTiyin: creditOk ? creditLeft(buyer.credit) : 0n,
+      minOrderTiyin: BigInt(minOrder),
+    };
+  };
+  type B2bContext = NonNullable<Awaited<ReturnType<typeof b2bOf>>>;
+  const b2bOrder = (b: B2bContext | null) =>
+    b === null
+      ? {}
+      : {
+          b2b: {
+            buyerId: b.buyer.id,
+            customerId: b.buyer.customerId,
+            discountBp: b.buyer.discountBp,
+            creditLeftTiyin: b.creditLeftTiyin,
+          },
+        };
 
   /**
    * Delivery terms of an order: the zone's fee, free-from and minimum (or the shop-wide fee
@@ -419,6 +469,13 @@ export function registerShopRoutes(
       });
       const menus = await o.store.getMenus(shop.organizationId);
       const hours = await openingHours(shop);
+      const b2b = await b2bOf(req, shop);
+      const tiersForAll = await branchSetting(B2B_SETTINGS.tiersForAll, shop);
+      const tiers =
+        b2b !== null || tiersForAll
+          ? await o.store.getPriceTiers(shop.organizationId)
+          : new Map<string, { minQtyMilli: bigint; priceTiyin: bigint }[]>();
+      const discountBp = b2b?.buyer.discountBp ?? 0;
       const minute = tashkentMinuteOfDay(o.clock.nowMs());
       const body: PublicShopResponseDto = {
         shop: {
@@ -445,13 +502,37 @@ export function registerShopRoutes(
           openNow: inServedHours(hours.from, hours.to, minute),
           acceptsWhenClosed: hours.acceptsWhenClosed,
           bookingEnabled: o.bookingAvailable ? await o.bookingAvailable(shop) : false,
+          ...(b2b !== null
+            ? {
+                b2b: {
+                  companyName: b2b.buyer.companyName,
+                  discountBp,
+                  creditAllowed: b2b.creditOk,
+                  creditLeft: b2b.creditLeftTiyin.toString(),
+                  overdue: b2b.overdue,
+                  minOrderTotal: b2b.minOrderTiyin.toString(),
+                },
+                paymentMethods: [
+                  ...rules.paymentMethods,
+                  ...(b2b.creditOk ? ['credit' as const] : []),
+                ],
+              }
+            : {}),
         },
         products: products.map((p) => ({
           ...menuFields(menus.get(p.productId), minute),
+          ...((tiers.get(p.productId) ?? []).length > 0
+            ? {
+                wholesaleTiers: (tiers.get(p.productId) ?? []).map((t) => ({
+                  minQty: t.minQtyMilli.toString(),
+                  price: b2bUnitPrice(p.priceTiyin, [t], t.minQtyMilli, discountBp).toString(),
+                })),
+              }
+            : {}),
           id: p.productId,
           name: p.name,
           unit: p.unit,
-          price: p.priceTiyin.toString(),
+          price: b2bUnitPrice(p.priceTiyin, [], 1000n, discountBp).toString(),
           category: p.categoryName,
           available: p.stockMilli === null || p.stockMilli > 0n,
           image:
@@ -470,7 +551,9 @@ export function registerShopRoutes(
           prescriptionRequired: p.rules.prescriptionRequired,
         })),
       };
-      void reply.header('cache-control', 'public, max-age=30');
+      // A B2B buyer's page has their own prices: never cached for others.
+      void reply.header('vary', 'x-guzar-b2b');
+      void reply.header('cache-control', b2b !== null ? 'private, no-store' : 'public, max-age=30');
       return body;
     },
   );
@@ -521,10 +604,16 @@ export function registerShopRoutes(
       }
       const terms = deliveryTerms(rules, d.fulfilment, d.deliveryZone);
       if (terms === 'DELIVERY_ZONE_REQUIRED') return ruleError(reply, terms, rules);
+      const b2b = await b2bOf(req, shop);
       const paymentMethod = d.paymentMethod ?? rules.paymentMethods[0] ?? 'cash';
-      if (!rules.paymentMethods.includes(paymentMethod)) {
+      const offered =
+        paymentMethod === 'credit'
+          ? b2b?.creditOk === true
+          : (rules.paymentMethods as readonly string[]).includes(paymentMethod);
+      if (!offered) {
         return ruleError(reply, 'PAYMENT_METHOD_NOT_OFFERED', rules);
       }
+      const tiersForAll = await branchSetting(B2B_SETTINGS.tiersForAll, shop);
       const hours = await openingHours(shop);
       if (
         !hours.acceptsWhenClosed &&
@@ -552,9 +641,14 @@ export function registerShopRoutes(
           lines,
           accessTokenHash: sha256(accessToken),
           nowMs: o.clock.nowMs(),
-          minTotalTiyin: terms.minTotalTiyin,
+          minTotalTiyin:
+            b2b !== null && b2b.minOrderTiyin > terms.minTotalTiyin
+              ? b2b.minOrderTiyin
+              : terms.minTotalTiyin,
           ...(terms.delivery ? { delivery: terms.delivery } : {}),
           paymentMethod,
+          ...b2bOrder(b2b),
+          tiersForAll,
           ageConfirmed: d.ageConfirmed === true,
           requireAgeConfirmation: rules.ageConfirmationRequired,
           allowPrescription: rules.prescriptionOnline,
