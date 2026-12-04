@@ -177,6 +177,67 @@ function feeLines(
   ];
 }
 
+/** The platform fees that fall due when an order is delivered, whoever holds the money. */
+function deliveredFeeLines(order: OrderMoney, rules: LedgerRules): LedgerLine[] {
+  const own = order.courierKind === 'own';
+  const merchantFee = own
+    ? rules.merchantOwnCourierFeeTiyin
+    : order.goodsTotalTiyin >= BigInt(rules.merchantLargeFromTiyin)
+      ? rules.merchantLargeFeeTiyin
+      : rules.merchantSmallFeeTiyin;
+  const courierFee = own
+    ? 0
+    : order.source === 'operator'
+      ? rules.courierOperatorFeeTiyin
+      : rules.courierFeeTiyin;
+  return [
+    ...feeLines(
+      { account: 'courier_balance', ownerId: order.courierAccountId },
+      BigInt(courierFee),
+      rules.riskFundShareBp,
+    ),
+    ...feeLines(
+      { account: 'merchant_account', ownerId: order.organizationId },
+      BigInt(merchantFee),
+      rules.riskFundShareBp,
+    ),
+  ];
+}
+
+/**
+ * An order the customer paid in advance to the merchant's own Click or Payme (specification
+ * 5.3): the courier carries no money of the customer.
+ * - on the way, platform driver: the merchant already holds the delivery fee the customer paid,
+ *   so it pays the driver the whole delivery fee at the counter;
+ * - delivered: the customer's payment is recorded on the merchant's bank side and the platform
+ *   fees fall due;
+ * - closed: nothing, no cash travelled.
+ */
+function onlineLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLine[] {
+  const courier = order.courierAccountId;
+  const merchant = order.organizationId;
+  if (order.status === 'on_the_way' && order.courierKind === 'platform') {
+    return [
+      {
+        account: 'courier_cash',
+        ownerId: courier,
+        amountTiyin: order.deliveryFeeTiyin,
+        memo: 'delivery_fee_from_merchant',
+      },
+      { account: 'merchant_cash', ownerId: merchant, amountTiyin: -order.deliveryFeeTiyin },
+    ];
+  }
+  if (order.status === 'delivered') {
+    const paid = order.goodsTotalTiyin + order.customerDeliveryFeeTiyin;
+    return [
+      { account: 'customer', ownerId: null, amountTiyin: -paid },
+      { account: 'bank', ownerId: merchant, amountTiyin: paid, memo: 'paid_online' },
+      ...deliveredFeeLines(order, rules),
+    ];
+  }
+  return [];
+}
+
 /**
  * The money lines an order's new status brings (specification 5.3 and 5.6), for a cash order:
  * - on the way, platform driver: the driver buys the goods from the merchant with own cash,
@@ -187,7 +248,8 @@ function feeLines(
  * Pure. Every group it returns sums to zero.
  */
 export function ledgerLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLine[] {
-  if (order.paymentMethod !== 'cash' || order.courierKind === null) return [];
+  if (order.courierKind === null) return [];
+  if (order.paymentMethod !== 'cash') return onlineLinesFor(order, rules);
   const courier = order.courierAccountId;
   const merchant = order.organizationId;
   const own = order.courierKind === 'own';
@@ -214,16 +276,6 @@ export function ledgerLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLin
     ];
   }
   if (order.status === 'delivered') {
-    const merchantFee = own
-      ? rules.merchantOwnCourierFeeTiyin
-      : goods >= BigInt(rules.merchantLargeFromTiyin)
-        ? rules.merchantLargeFeeTiyin
-        : rules.merchantSmallFeeTiyin;
-    const courierFee = own
-      ? 0
-      : order.source === 'operator'
-        ? rules.courierOperatorFeeTiyin
-        : rules.courierFeeTiyin;
     return [
       { account: 'customer', ownerId: null, amountTiyin: -(goods + customerFee) },
       { account: 'courier_cash', ownerId: courier, amountTiyin: goods, memo: 'from_customer' },
@@ -234,16 +286,7 @@ export function ledgerLinesFor(order: OrderMoney, rules: LedgerRules): LedgerLin
         // With an own courier the delivery fee stays with the shop: it is not the courier's.
         memo: own ? 'from_customer' : 'delivery_fee_from_customer',
       },
-      ...feeLines(
-        { account: 'courier_balance', ownerId: courier },
-        BigInt(courierFee),
-        rules.riskFundShareBp,
-      ),
-      ...feeLines(
-        { account: 'merchant_account', ownerId: merchant },
-        BigInt(merchantFee),
-        rules.riskFundShareBp,
-      ),
+      ...deliveredFeeLines(order, rules),
     ];
   }
   if (order.status === 'closed' && own) {

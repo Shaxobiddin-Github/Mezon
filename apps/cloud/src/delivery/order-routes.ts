@@ -8,8 +8,9 @@ import type {
 import { type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { CheckoutLink } from '../payments/checkout.js';
 import { DeliveryOrderError, type DeliveryOrderService } from './order-service.js';
-import { DELIVERY_ORDER_STATUSES, nextStatuses } from './order-states.js';
+import { DELIVERY_ORDER_STATUSES, isFinalStatus, nextStatuses } from './order-states.js';
 
 const BASE = `${API_V1_PREFIX}/admin/delivery/orders`;
 
@@ -141,6 +142,7 @@ function toTransitionDto(t: DeliveryTransitionRow) {
  * - POST /api/v1/admin/delivery/orders            place an order taken by phone or at the till
  * - GET  /api/v1/admin/delivery/orders/:id        one order with its journal
  * - POST /api/v1/admin/delivery/orders/:id/move   accept, prepare, hand over, cancel
+ * - GET  /api/v1/admin/delivery/orders/:id/pay-link   the Payme or Click page for the order
  * The organization always comes from the token, so a merchant reaches only its own orders.
  */
 export function registerDeliveryOrderRoutes(
@@ -149,6 +151,11 @@ export function registerDeliveryOrderRoutes(
     readonly requireAdminAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
     readonly orders: DeliveryOrderService;
     readonly branches: Pick<CloudBusinessStore, 'getBranch'>;
+    /** The provider's payment page for an order and whether it is already paid. */
+    readonly payments?: {
+      link(order: DeliveryOrderRow): Promise<CheckoutLink>;
+      isPaid(organizationId: UuidV7, orderId: string): Promise<boolean>;
+    };
   },
 ): void {
   const auth = { preHandler: [o.requireAdminAuth] };
@@ -239,6 +246,28 @@ export function registerDeliveryOrderRoutes(
     if (!id || !order) return refused(reply, new DeliveryOrderError('ORDER_NOT_FOUND'));
     const history = await o.orders.history(req.user!.org, id);
     return reply.send({ order: toDeliveryOrderDto(order), history: history.map(toTransitionDto) });
+  });
+
+  app.get<{ Params: { id: string } }>(`${BASE}/:id/pay-link`, auth, async (req, reply) => {
+    const id = uuid(req.params.id);
+    const order = id ? await o.orders.get(req.user!.org, id) : null;
+    if (!id || !order) return refused(reply, new DeliveryOrderError('ORDER_NOT_FOUND'));
+    const payable = (order.goodsTotalTiyin + order.customerDeliveryFeeTiyin).toString();
+    if (!o.payments || order.paymentMethod === 'cash') {
+      return reply.send({ status: 'cash', paid: false, payableTiyin: payable, url: null });
+    }
+    const [link, paid] = await Promise.all([
+      o.payments.link(order),
+      o.payments.isPaid(req.user!.org, id),
+    ]);
+    return reply.send({
+      status: paid ? 'paid' : link.status,
+      provider: order.paymentMethod,
+      paid,
+      payableTiyin: payable,
+      // A paid or closed order has nothing left to pay.
+      url: !paid && link.status === 'ok' && !isFinalStatus(order.status) ? link.url : null,
+    });
   });
 
   app.post<{ Params: { id: string } }>(`${BASE}/:id/move`, auth, async (req, reply) => {

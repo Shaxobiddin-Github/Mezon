@@ -12,7 +12,11 @@ import type {
 import { type UnixMs, type UuidV7, unixMsFromBigInt, unixMsToBigInt } from '@mezon/domain';
 import { resolveModules } from '../runtime/modules.js';
 import type { SettingsService } from '../settings/settings-service.js';
-import { type DeliveryOrderRules, loadDeliveryOrderRules } from './order-settings.js';
+import {
+  DELIVERY_ORDER_SETTINGS,
+  type DeliveryOrderRules,
+  loadDeliveryOrderRules,
+} from './order-settings.js';
 import { checkMove } from './order-states.js';
 import {
   type GeoPoint,
@@ -117,6 +121,8 @@ export class DeliveryOrderService {
       readonly store: CloudDeliveryStore;
       readonly settings: SettingsService;
       readonly clock: { nowMs(): UnixMs };
+      /** Says whether an online payment for the order has been completed. */
+      readonly isPaid?: (organizationId: UuidV7, orderId: string) => Promise<boolean>;
       /**
        * Told about a placed order and about every completed move, after it is committed (the
        * courier search and the cash journal listen).
@@ -214,6 +220,16 @@ export class DeliveryOrderService {
       regionId: current.regionId,
       organizationId: input.organizationId,
     });
+    if (current.paymentMethod !== 'cash' && this.o.isPaid) {
+      // An order paid online does not move on until the money has arrived.
+      const before = await this.o.settings.get(DELIVERY_ORDER_SETTINGS.onlinePaymentBefore, {
+        regionId: current.regionId,
+        organizationId: input.organizationId,
+      });
+      if (before === input.to && !(await this.o.isPaid(input.organizationId, current.id))) {
+        throw new DeliveryOrderError('PAYMENT_REQUIRED', current);
+      }
+    }
     const nowMs = this.o.clock.nowMs();
     const note = input.note?.trim() ? input.note.trim() : null;
     const cancelReason = input.to === 'cancelled' ? (input.cancelReason ?? null) : null;

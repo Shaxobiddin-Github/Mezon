@@ -111,6 +111,7 @@ import { LedgerService } from './delivery/ledger.js';
 import { createOrderFlow } from './delivery/order-flow.js';
 import { registerDeliveryOrderRoutes } from './delivery/order-routes.js';
 import { DeliveryOrderService } from './delivery/order-service.js';
+import { checkoutLinkFor } from './payments/checkout.js';
 import { registerClickRoutes } from './payments/click-routes.js';
 import { ClickShopApi } from './payments/click-shop.js';
 import { PaymeMerchantApi } from './payments/payme-merchant.js';
@@ -1153,6 +1154,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     store: deliveryStore,
     settings,
     clock,
+    isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
     onMoved: createOrderFlow({
       dispatch,
       settings,
@@ -1172,6 +1174,10 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     requireAdminAuth: createRequireAdminAuth(jwtService),
     branches: businessStore,
     orders: deliveryOrders,
+    payments: {
+      link: (order) => checkoutLinkFor(settings, order),
+      isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    },
   });
   // Delivery runs on a clock: an unanswered offer passes to the next courier.
   const dispatchTickMs = options.dispatchTickMs ?? 5_000;

@@ -3,6 +3,7 @@ import {
   CloudDeliveryStore,
   CloudDispatchStore,
   CloudLedgerStore,
+  CloudPaymentStore,
   CloudSettingsStore,
   PG_APP_ROLE_NAME,
   createCloudPgPool,
@@ -15,8 +16,11 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, expect, it, describe } from 'vitest';
 import { provisionAppRole } from '../../../../packages/db-cloud/ops/provision-app-role.mjs';
+import { checkoutLinkFor } from '../payments/checkout.js';
+import { PAYMENT_SETTINGS, paymentSecretKey } from '../payments/payment-settings.js';
 import { MODULE_SETTINGS } from '../runtime/modules.js';
 import { createSettingsRegistry } from '../settings/definitions.js';
+import { SecretBox } from '../settings/secret-box.js';
 import { SettingsService } from '../settings/settings-service.js';
 import { DispatchService } from './dispatch-service.js';
 import { DISPATCH_SETTINGS } from './dispatch-settings.js';
@@ -36,6 +40,10 @@ type OrderJson = Record<string, unknown> & {
 };
 interface Answer {
   code?: string;
+  status?: string;
+  paid?: boolean;
+  url?: string | null;
+  payableTiyin?: string;
   order?: OrderJson;
   orders?: OrderJson[];
   history?: { toStatus: string }[];
@@ -52,6 +60,7 @@ describePg("@mezon/cloud - delivery orders, the merchant's routes", { timeout: 3
   let settings: SettingsService;
   let dispatch: DispatchService;
   let ledgerStore: CloudLedgerStore;
+  let payments: CloudPaymentStore;
   const flowErrors: unknown[] = [];
   const idGen = new DeterministicUuidV7Generator();
   let now = 1_796_000_000_000n;
@@ -111,7 +120,7 @@ describePg("@mezon/cloud - delivery orders, the merchant's routes", { timeout: 3
       store: new CloudSettingsStore(appConn.pool, nextId),
       registry: createSettingsRegistry(),
       clock,
-      secretBox: null,
+      secretBox: new SecretBox('test-settings-secret-key-0123456789abcdef'),
       cacheTtlMs: 0,
     });
     const deliveryStore = new CloudDeliveryStore(appConn.pool, nextId);
@@ -122,6 +131,7 @@ describePg("@mezon/cloud - delivery orders, the merchant's routes", { timeout: 3
       clock,
     });
     ledgerStore = new CloudLedgerStore(appConn.pool, nextId);
+    payments = new CloudPaymentStore(appConn.pool, nextId);
     server = Fastify();
     server.decorateRequest('user', undefined);
     registerDeliveryOrderRoutes(server, {
@@ -147,10 +157,15 @@ describePg("@mezon/cloud - delivery orders, the merchant's routes", { timeout: 3
               : null,
           ),
       },
+      payments: {
+        link: (order) => checkoutLinkFor(settings, order),
+        isPaid: (organizationId, orderId) => payments.isOrderPaid(organizationId, orderId),
+      },
       orders: new DeliveryOrderService({
         store: deliveryStore,
         settings,
         clock,
+        isPaid: (organizationId, orderId) => payments.isOrderPaid(organizationId, orderId),
         onMoved: createOrderFlow({
           dispatch,
           settings,
@@ -334,6 +349,72 @@ describePg("@mezon/cloud - delivery orders, the merchant's routes", { timeout: 3
     expect(await dispatch.get(id)).toBeNull();
     await move(id, { to: 'ready' });
     expect(await dispatch.get(id)).not.toBeNull();
+    expect(flowErrors).toEqual([]);
+  });
+
+  it('gives the pay address of an online order and holds the order until it is paid', async () => {
+    const cash = await place();
+    expect((await call('GET', `${BASE}/${cash.id}/pay-link`)).body).toMatchObject({
+      status: 'cash',
+      url: null,
+      payableTiyin: '9200000',
+    });
+
+    const order = await place({ paymentMethod: 'payme' });
+    const link = () => call('GET', `${BASE}/${order.id}/pay-link`);
+    // The merchant has not set Payme up yet.
+    expect((await link()).body).toMatchObject({ status: 'unavailable', url: null, paid: false });
+    const scope = { kind: 'organization', id: ORG } as const;
+    await settings.set({ key: PAYMENT_SETTINGS.payme.enabled.key, scope, value: true, actor });
+    await settings.setSecret({
+      key: paymentSecretKey('payme', 'sandbox'),
+      scope,
+      value: JSON.stringify({ merchantId: 'merchant-1', key: 'test-payme-key-0001' }),
+      actor,
+    });
+    const ready = (await link()).body;
+    expect(ready).toMatchObject({ status: 'ok', paid: false, payableTiyin: '9200000' });
+    const packed = String(ready.url).replace('https://test.paycom.uz/', '');
+    expect(Buffer.from(packed, 'base64').toString()).toBe(
+      `m=merchant-1;ac.order_id=${order.id};a=9200000`,
+    );
+    // The key itself never travels.
+    expect(JSON.stringify(ready)).not.toContain('test-payme-key-0001');
+    expect((await call('GET', `${BASE}/${order.id}/pay-link`, undefined, OTHER)).status).toBe(404);
+
+    // Not paid: the merchant cannot accept it yet, and the answer shows the order as it is.
+    expect(await move(order.id, { to: 'accepted' })).toMatchObject({
+      status: 409,
+      body: { code: 'PAYMENT_REQUIRED', order: { status: 'new' } },
+    });
+    await payments.transact(
+      { organizationId: ORG, provider: 'payme', environment: 'sandbox', nowMs: clock.nowMs() },
+      async (tx) => {
+        const created = await tx.insert({
+          providerTransactionId: 'payme-tx-1',
+          orderId: order.id,
+          amountTiyin: 9_200_000n,
+          providerTimeMs: clock.nowMs(),
+        });
+        if (!created) throw new Error('payment was not created');
+        await tx.markPerformed(created.id);
+      },
+    );
+    expect((await link()).body).toMatchObject({ status: 'paid', paid: true, url: null });
+    expect((await move(order.id, { to: 'accepted' })).status).toBe(200);
+
+    // The setting moves the gate: here an order may be accepted and is held at the door.
+    await settings.set({
+      key: 'delivery.orders.online_payment_before',
+      scope,
+      value: 'on_the_way',
+      actor,
+    });
+    const later = await place({ paymentMethod: 'payme' });
+    expect((await move(later.id, { to: 'accepted' })).status).toBe(200);
+    await move(later.id, { to: 'preparing', prepMinutes: 10 });
+    await move(later.id, { to: 'ready' });
+    expect((await move(later.id, { to: 'on_the_way' })).body.code).toBe('PAYMENT_REQUIRED');
     expect(flowErrors).toEqual([]);
   });
 });
