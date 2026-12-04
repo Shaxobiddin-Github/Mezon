@@ -81,3 +81,46 @@ guzar-verify-backup     # birinchi marta qo'lda
 ```
 
 Server vaqti +05. Shifrlash va tashqi nusxa: `BACKUP-RESTORE.md`.
+
+Holat (2026-12-04): shifrlash yoqilgan (`MEZON_BACKUP_AGE_RECIPIENT` `.env` da, yopiq kalit parol
+menejerida). Tashqi nusxa hozircha o'chiq, shuning uchun backup log'ida
+`BACKUP_RCLONE_REMOTE is empty` ogohlantirishi chiqadi. Bu xato emas.
+
+## Tashqi nusxani keyin yoqish
+
+Nusxa serverda ham qoladi, tashqariga faqat shifrlangan `*.age` va `*.meta.json` ko'chiriladi.
+Sozlash `deploy/backup-config/rclone.conf` ga yoziladi (gitignore'da, kalitlar repo'ga tushmaydi).
+Remote nomi hamma variantda `offsite`. Buyruqlar `deploy/` papkasida.
+
+Sozlash oynasi (barcha variantlar uchun bir xil):
+
+```bash
+mkdir -p backup-config && chmod 700 backup-config
+docker run --rm -it -v "$PWD/backup-config:/backup-config" -e RCLONE_CONFIG=/backup-config/rclone.conf rclone/rclone config
+```
+
+`n` (new remote), nomi `offsite`, keyin turini tanlang:
+
+- **Cloudflare R2** (tavsiya: 10 GB bepul, brauzer kerak emas). Avval Cloudflare → R2 da
+  `guzar-backups` bucket va faqat shu bucket uchun "Object Read & Write" API token yarating.
+  `rclone config` da: turi `s3`, provider `Cloudflare`, `access_key_id` va `secret_access_key`
+  tokendan, endpoint `https://<account_id>.r2.cloudflarestorage.com`. Kalitlarni chatga yozmang.
+  Manzil: `offsite:guzar-backups`.
+- **Google Drive** (15 GB bepul). Turi `drive`, scope `drive.file`. "Use web browser" savoliga `n`:
+  rclone `rclone authorize "drive" "..."` buyrug'ini beradi. Uni brauzer bor kompyuterda bajaring
+  (Windows: `winget install Rclone.Rclone`) va chiqqan tokenni serverdagi oynaga qo'ying.
+  Manzil: `offsite:guzar-backups`.
+- **Boshqa server (SFTP)**. Avval kalit: `ssh-keygen -t ed25519 -N '' -f backup-config/id_ed25519`,
+  ochiq kalitni (`.pub`) u serverdagi foydalanuvchining `authorized_keys` ga qo'shing. Turi `sftp`,
+  host, user, `key_file` = `/backup-config/id_ed25519`. Manzil: `offsite:/papka/guzar-backups`.
+
+Tekshirish, yoqish va birinchi nusxa:
+
+```bash
+docker run --rm -v "$PWD/backup-config:/backup-config" -e RCLONE_CONFIG=/backup-config/rclone.conf rclone/rclone lsd offsite:
+./scripts/env-sync.sh --set MEZON_BACKUP_RCLONE_REMOTE=offsite:guzar-backups
+docker compose -f docker-compose.yml -f docker-compose.aapanel.yml run --rm -T backup
+```
+
+Log'da `Copying encrypted backups to offsite:...` chiqsa, tayyor. Keyin kunlik cron o'zi
+ko'chiradi. O'chirish: `.env` dagi `MEZON_BACKUP_RCLONE_REMOTE` qatorini o'chiring (`sed -i '/^MEZON_BACKUP_RCLONE_REMOTE=/d' .env`).
