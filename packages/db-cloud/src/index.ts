@@ -137,6 +137,12 @@ export {
   type IdentitySessionRow,
 } from './identity-store.js';
 
+export {
+  AccountDeletionStore,
+  type AccountDeletionRequestRow,
+  type AccountPersonalData,
+} from './account-deletion-store.js';
+
 export { CloudAuthStore, type CloudLoginLookupResult } from './auth-store.js';
 
 export {
