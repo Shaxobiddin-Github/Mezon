@@ -52,6 +52,7 @@ export type PosSection =
   | 'dashboard'
   | 'sale'
   | 'receipts'
+  | 'orders'
   | 'products'
   | 'promotions'
   | 'receivings'

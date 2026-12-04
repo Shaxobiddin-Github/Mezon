@@ -261,6 +261,18 @@ import {
   DeletePromotionResponseSchema,
 } from '@mezon/contracts';
 import {
+  CancelOrderRequestSchema,
+  CreateOrderRequestSchema,
+  DeliverOrderRequestSchema,
+  type DeliverOrderResponseDto,
+  DeliverOrderResponseSchema,
+  type ListOrdersResponseDto,
+  ListOrdersResponseSchema,
+  type OrderActionResponseDto,
+  OrderActionResponseSchema,
+  RecordOrderAdvanceRequestSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -845,6 +857,76 @@ export class HubApiClient {
       responseSchema: DeletePromotionResponseSchema,
     });
     return { deleted: true };
+  }
+
+  // --- C39: customer orders with an advance ---
+
+  async listOrders(query?: {
+    readonly status?: 'draft' | 'confirmed' | 'ready' | 'delivered' | 'cancelled';
+    readonly limit?: number;
+  }): Promise<ListOrdersResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/orders',
+      query: { status: query?.status, limit: query?.limit ?? 100 },
+      responseSchema: ListOrdersResponseSchema,
+    });
+  }
+
+  async createOrder(
+    input: z.input<typeof CreateOrderRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/orders',
+      body: CreateOrderRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async recordOrderAdvance(
+    orderId: string,
+    input: z.input<typeof RecordOrderAdvanceRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/advances`,
+      body: RecordOrderAdvanceRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async markOrderReady(orderId: string, clientRequestId: string): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/ready`,
+      body: { clientRequestId },
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async deliverOrder(
+    orderId: string,
+    input: z.input<typeof DeliverOrderRequestSchema>,
+  ): Promise<DeliverOrderResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/deliver`,
+      body: DeliverOrderRequestSchema.parse(input),
+      responseSchema: DeliverOrderResponseSchema,
+    });
+  }
+
+  async cancelOrder(
+    orderId: string,
+    input: z.input<typeof CancelOrderRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/cancel`,
+      body: CancelOrderRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
   }
 
   // --- Shifts & Cash Moves ---
