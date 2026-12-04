@@ -5,6 +5,7 @@ import { adminApi } from '../api-client.js';
 import { describeApiError, formatDateTime, formatSom } from '../utils/format.js';
 import { LicenceCard } from './LicenceCard.js';
 import { TelegramCard } from './TelegramCard.js';
+import { PasswordCard } from './PasswordCard.js';
 import { Icon, type IconName } from './Icon.js';
 
 export const DashboardView: React.FC = () => {
@@ -215,6 +216,7 @@ export const DashboardView: React.FC = () => {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <LicenceCard />
         <TelegramCard />
+        <PasswordCard />
       </div>
     </div>
   );

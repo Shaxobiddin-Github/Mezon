@@ -22,6 +22,8 @@ export const platformAdmins = cloudSchemaRegistry.defineTable(
       .notNull()
       .default(sql`0`),
     status: text('status').notNull().default('active'),
+    /** What this staff member may do: everything, support-desk work only, or read only. */
+    role: text('role').notNull().default('superadmin'),
     failedLoginAttempts: pgInt('failed_login_attempts').notNull().default(0),
     lockedUntilMs: pgBigint('locked_until_ms'),
     lastLoginAtMs: pgBigint('last_login_at_ms'),
@@ -30,6 +32,7 @@ export const platformAdmins = cloudSchemaRegistry.defineTable(
     uniqueIndex('uidx_platform_admins_login').on(self.login),
     check('chk_platform_admins_login_normalized', sql`${self.login} = lower(trim(${self.login}))`),
     check('chk_platform_admins_status', sql`${self.status} IN ('active', 'disabled')`),
+    check('chk_platform_admins_role', sql`${self.role} IN ('superadmin', 'support', 'viewer')`),
   ],
 );
 

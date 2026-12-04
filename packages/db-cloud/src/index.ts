@@ -209,6 +209,7 @@ export {
 } from './business-store.js';
 export {
   CloudSettingsStore,
+  type RegionNameRow,
   type RegionParentRow,
   type SecretRow,
   type SettingRow,
@@ -233,6 +234,7 @@ export {
   PlatformStore,
   assertPlatformRole,
   type PlatformAdminRow,
+  type PlatformAdminRole,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,
