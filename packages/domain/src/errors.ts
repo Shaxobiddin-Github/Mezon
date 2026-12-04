@@ -60,6 +60,7 @@ export type DomainErrorCode =
   | 'SHOP_CLOSED'
   | 'WEIGHT_OVER_LIMIT'
   | 'SERVICE_NOT_FOUND'
+  | 'LICENCE_REQUIRED'
   | 'SLOT_TAKEN'
   | 'SLOT_INVALID'
   | 'BOOKING_NOT_FOUND'

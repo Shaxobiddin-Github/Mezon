@@ -30,6 +30,7 @@ export {
   cloudShopCourierEvents,
   cloudShopProductMenus,
 } from './shop-tables.js';
+export { cloudTradePermits } from './permit-tables.js';
 export { cloudBookingResources, cloudBookingServices, cloudBookings } from './booking-tables.js';
 export { platformAdmins, platformSessions, platformAuditLog } from './platform-tables.js';
 export {

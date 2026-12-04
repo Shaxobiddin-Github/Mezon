@@ -185,6 +185,7 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
       authStore: new CloudAuthStore(appConn.pool),
       clock: { nowMs: () => nowMs },
       idGen,
+      settingsCacheTtlMs: 0,
     });
   }, 120_000);
 
@@ -1414,5 +1415,135 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
 
     await call('POST', `/api/v1/admin/shop/orders/${o.id}/status`, { status: 'cancelled' }, h);
     expect((await weigh([{ lineId: appleLine, qty: '1500' }])).statusCode).toBe(409);
+  });
+  it('licensed goods: off online by default, then only with a permit in force; courier checks age', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const rulesUrl = `/api/v1/admin/products/${productA}/sale-rules`;
+    const rules = {
+      minAge: 18,
+      prescriptionRequired: false,
+      onlineSaleAllowed: true,
+      deliveryAllowed: true,
+      qtyStep: null,
+      minQty: null,
+      approxWeight: false,
+      markingRequired: false,
+      licenceKind: 'alcohol',
+    };
+    expect((await call('PUT', rulesUrl, rules, h)).statusCode).toBe(200);
+    const listed = async () =>
+      (
+        JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+          products: { id: string; deliveryAllowed?: boolean }[];
+        }
+      ).products.find((p) => p.id === productA);
+    const place = (extra: Record<string, unknown> = {}) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: order([{ productId: productA, qty: '1000' }], { ageConfirmed: true, ...extra }),
+        remoteAddress: '10.20.30.77',
+      });
+    const codeOf = async (extra: Record<string, unknown> = {}) => {
+      const r = await place(extra);
+      return [r.statusCode, (JSON.parse(r.payload) as { code?: string }).code];
+    };
+
+    // Nothing allowed by the platform yet: the kassa still sells it, the window does not.
+    expect(await listed()).toBeUndefined();
+    expect(await codeOf()).toEqual([400, 'LICENCE_REQUIRED']);
+
+    // The platform allows alcohol online for this merchant (not delivery); a permit is required.
+    const platformSet = async (key: string, value: unknown) =>
+      adminConn.pool.query(
+        `INSERT INTO platform_settings (id, created_at_ms, updated_at_ms, key, scope_kind, scope_id,
+                value_json, effective_from_ms, changed_by, changed_by_name)
+         VALUES ($1, $2, $2, $3, 'organization', $4, $5, $2, 'test', 'test')`,
+        [idGen.nextId(), String(nowMs - 1n), key, orgA, JSON.stringify(value)],
+      );
+    await platformSet('licence.online_kinds', ['alcohol']);
+    expect(await listed()).toBeUndefined();
+    const permits = async () =>
+      JSON.parse((await call('GET', '/api/v1/admin/permits', undefined, h)).payload) as {
+        permits: { id: string; state: string }[];
+        onlineKinds: string[];
+        permitRequired: boolean;
+        productKinds: { kind: string; products: number; sellableOnline: boolean }[];
+      };
+    expect(await permits()).toMatchObject({
+      permits: [],
+      onlineKinds: ['alcohol'],
+      permitRequired: true,
+      productKinds: [{ kind: 'alcohol', products: 1, sellableOnline: false }],
+    });
+
+    const day = 86_400_000n;
+    const permit = {
+      kind: 'alcohol',
+      number: 'AL-0001',
+      issuedBy: 'Hokimiyat',
+      validFromMs: String(nowMs - day),
+      validUntilMs: String(nowMs + 10n * day),
+    };
+    expect(
+      (await call('PUT', '/api/v1/admin/permits', { ...permit, kind: 'Aroq!' }, h)).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await call(
+          'PUT',
+          '/api/v1/admin/permits',
+          { ...permit, validUntilMs: String(nowMs - day) },
+          h,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect((await call('PUT', '/api/v1/admin/permits', permit, h)).statusCode).toBe(200);
+    const withPermit = await permits();
+    expect(withPermit.permits[0]?.state).toBe('expiring'); // 10 days left, warning from 30
+    expect(withPermit.productKinds[0]?.sellableOnline).toBe(true);
+
+    expect(await listed()).toMatchObject({ deliveryAllowed: false });
+    expect(await codeOf({ fulfilment: 'delivery', address: 'Chilonzor 5-uy' })).toEqual([
+      400,
+      'DELIVERY_NOT_ALLOWED',
+    ]);
+    const ok = await place();
+    expect(ok.statusCode, ok.payload).toBe(201);
+    const placed = (JSON.parse(ok.payload) as { order: { id: string; minAge: number | null } })
+      .order;
+    expect(placed.minAge).toBe(18);
+
+    // The merchant wants couriers to check a document for 18+ goods.
+    expect(
+      (
+        await call(
+          'PUT',
+          '/api/v1/admin/settings/shop.age.courier_check_required',
+          { value: true },
+          h,
+        )
+      ).statusCode,
+    ).toBe(200);
+    const given = await call(
+      'POST',
+      `/api/v1/admin/shop/orders/${placed.id}/courier`,
+      { courier: { name: 'Sardor' } },
+      h,
+    );
+    expect(given.statusCode, given.payload).toBe(200);
+    const path = (JSON.parse(given.payload) as { courierPath: string }).courierPath;
+    const [, slug, rest] = /^\/kuryer\/([^/]+)\/(.+)$/.exec(path) ?? [];
+    const courier = await call('GET', `/api/v1/public/shops/${slug}/courier/${rest}`);
+    expect(JSON.parse(courier.payload)).toMatchObject({ ageCheckRequired: true });
+
+    // A revoked (or expired) permit takes the goods off the window again.
+    const id = withPermit.permits[0]?.id ?? '';
+    expect(
+      (await call('PUT', '/api/v1/admin/permits', { ...permit, id, isRevoked: true }, h))
+        .statusCode,
+    ).toBe(200);
+    expect(await listed()).toBeUndefined();
+    expect((await permits()).permits[0]?.state).toBe('revoked');
   });
 });

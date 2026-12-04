@@ -4129,3 +4129,15 @@ html.pos-camera-live .pos-live * {
 .pos-shop-order-options {
   display: block;
 }
+
+.shop-order-age {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--bg-warning);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-weight: 700;
+  font-size: 12px;
+}

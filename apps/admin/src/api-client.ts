@@ -1,4 +1,6 @@
 import type {
+  SaveTradePermitRequestDto,
+  TradePermitsResponseDto,
   BookingDto,
   BookingResourceDto,
   BookingServiceDto,
@@ -270,6 +272,19 @@ export class AdminApiClient {
   }
 
   /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  // ---- stage 8: trade permits ----
+  async getPermits(): Promise<TradePermitsResponseDto> {
+    return this.request('/api/v1/admin/permits');
+  }
+
+  async savePermit(body: SaveTradePermitRequestDto): Promise<unknown> {
+    return this.request('/api/v1/admin/permits', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   // ---- stage 7: services and booking ----
   async getBookingSetup(): Promise<BookingSetupResponseDto> {
     return this.request('/api/v1/admin/booking/setup');

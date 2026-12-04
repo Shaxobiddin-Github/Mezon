@@ -217,6 +217,8 @@ export const ShopOrderDtoSchema = z.object({
   deliveredAtMs: DecimalString.nullable().optional(),
   /** Cash the courier says was collected, in tiyin. */
   cashCollected: DecimalString.nullable().optional(),
+  /** Stage 8: the highest age limit among the goods (null = none). */
+  minAge: z.number().int().nullable().optional(),
   createdAtMs: DecimalString,
   updatedAtMs: DecimalString,
   lines: z.array(ShopOrderLineDtoSchema),
@@ -332,6 +334,8 @@ export const ShopCourierEventKindSchema = z.enum([
   'delivered',
   'failed',
   'cash_collected',
+  /** Stage 8: the courier checked the customer's document for age-limited goods. */
+  'age_checked',
 ]);
 export type ShopCourierEventKindDto = z.infer<typeof ShopCourierEventKindSchema>;
 
@@ -355,6 +359,8 @@ export const ShopCourierOrderResponseSchema = z.object({
   order: ShopOrderDtoSchema,
   shopTitle: z.string(),
   shopPhone: z.string().nullable(),
+  /** Stage 8: the courier must confirm the document check before handing age-limited goods. */
+  ageCheckRequired: z.boolean().optional(),
   /** Steps the server already has, oldest first. */
   events: z.array(
     z.object({

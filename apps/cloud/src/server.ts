@@ -38,6 +38,7 @@ import {
   CloudSettingsStore,
   CloudShopStore,
   CloudBookingStore,
+  CloudPermitStore,
   IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
@@ -71,6 +72,7 @@ import { registerMerchantSettingsRoutes } from './settings/merchant-settings-rou
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerBookingRoutes } from './booking-routes.js';
+import { registerPermitRoutes } from './permit-routes.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
 import {
@@ -1218,8 +1220,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     settings,
   });
+  const permitStore = new CloudPermitStore(conn.pool, () => idGen.nextId());
+  const businessStore = new CloudBusinessStore(conn.pool, () => idGen.nextId());
+  registerPermitRoutes(app, {
+    store: permitStore,
+    shops: shopStore,
+    business: businessStore,
+    settings,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
+  });
   registerShopRoutes(app, {
     store: shopStore,
+    permits: permitStore,
     bookingAvailable: booking.bookingAvailable,
     telegramStore,
     telegramClient,

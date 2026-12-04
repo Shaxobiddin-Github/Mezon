@@ -162,12 +162,15 @@ export interface ShopOrderRow {
   readonly pickedUpAtMs: bigint | null;
   readonly deliveredAtMs: bigint | null;
   readonly cashCollectedTiyin: bigint | null;
+  /** Stage 8: the highest age limit among the goods; null = none. */
+  readonly minAge: number | null;
   readonly createdAtMs: bigint;
   readonly updatedAtMs: bigint;
   readonly lines: readonly ShopOrderLineRow[];
 }
 
-export type ShopCourierEventKind = 'picked_up' | 'delivered' | 'failed' | 'cash_collected';
+export type ShopCourierEventKind =
+  'picked_up' | 'delivered' | 'failed' | 'cash_collected' | 'age_checked';
 
 export interface ShopCourierEventInput {
   /** Made on the courier's phone: the same step sent twice is stored once. */
@@ -314,7 +317,11 @@ export class CloudShopStore {
     storeId: string,
     onlyPublished: boolean,
     /** Public list only: whether prescription goods may be shown (merchant setting). */
-    options: { readonly allowPrescription?: boolean } = {},
+    options: {
+      readonly allowPrescription?: boolean;
+      /** Stage 8: licence kinds that may be sold here online; null = no licence check. */
+      readonly licenceKinds?: readonly string[] | null;
+    } = {},
   ): Promise<ShopProductRow[]> {
     return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
       const res = await client.query<
@@ -355,12 +362,15 @@ export class CloudShopStore {
             ${
               onlyPublished
                 ? `AND sp.is_published IS TRUE AND COALESCE(spo.sale_price, p.sale_price) > 0
-                   AND COALESCE(spo.is_available, TRUE) AND ${onlineSaleFilter(options.allowPrescription === true)}`
+                   AND COALESCE(spo.is_available, TRUE) AND ${onlineSaleFilter(options.allowPrescription === true)}
+                   AND ($3::text[] IS NULL OR psr.licence_kind IS NULL OR psr.licence_kind = ANY($3::text[]))`
                 : ''
             }
           ORDER BY c.name NULLS LAST, p.name
           LIMIT 2000`,
-        [organizationId, storeId],
+        onlyPublished
+          ? [organizationId, storeId, options.licenceKinds ?? null]
+          : [organizationId, storeId],
       );
       return res.rows.map((r) => ({
         productId: r.id,
@@ -471,6 +481,14 @@ export class CloudShopStore {
       readonly zone: string | null;
     };
     readonly paymentMethod?: ShopPaymentMethod;
+    /**
+     * Stage 8: licence kinds that may be sold (a permit in force and allowed online here) and
+     * that may be delivered. Absent = no licence check.
+     */
+    readonly licence?: {
+      readonly sellableKinds: readonly string[];
+      readonly deliverableKinds: readonly string[];
+    };
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -528,6 +546,7 @@ export class CloudShopStore {
       const unavailable: string[] = [];
       let total = 0n;
       const notNow: string[] = [];
+      let minAge: number | null = null;
       for (const { productId, options: chosen, qtyMilli } of merged.values()) {
         const p = byId.get(productId);
         if (!p) {
@@ -549,7 +568,17 @@ export class CloudShopStore {
         }
         const rules = saleRulesFromRow(p);
         assertSaleQuantity(rules, qtyMilli);
-        if (params.fulfilment === 'delivery' && !rules.deliveryAllowed) {
+        const kind = rules.licenceKind;
+        if (kind !== null && params.licence && !params.licence.sellableKinds.includes(kind)) {
+          throw new DomainError('LICENCE_REQUIRED', 'This product needs a licence in force', {
+            details: { productIds: [productId], licenceKind: kind },
+          });
+        }
+        if (
+          params.fulfilment === 'delivery' &&
+          (!rules.deliveryAllowed ||
+            (kind !== null && params.licence && !params.licence.deliverableKinds.includes(kind)))
+        ) {
           throw new DomainError('DELIVERY_NOT_ALLOWED', 'This product is for pickup only', {
             details: { productIds: [productId] },
           });
@@ -563,6 +592,7 @@ export class CloudShopStore {
             details: { productIds: [productId], minAge: rules.minAge },
           });
         }
+        if (rules.minAge !== null) minAge = Math.max(minAge ?? 0, rules.minAge);
         if (!p.unlimited && BigInt(p.stock) < (perProduct.get(productId) ?? qtyMilli)) {
           if (!unavailable.includes(productId)) unavailable.push(productId);
           continue;
@@ -617,9 +647,9 @@ export class CloudShopStore {
         `INSERT INTO cloud_shop_orders (id, organization_id, created_at_ms, updated_at_ms, shop_id,
                 store_id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
                 total_tiyin, access_token_hash, channel, delivery_fee_tiyin, delivery_zone,
-                payment_method)
+                payment_method, min_age)
          VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14, $15, $16,
-                 $17)`,
+                 $17, $18)`,
         [
           orderId,
           orgId,
@@ -638,6 +668,7 @@ export class CloudShopStore {
           deliveryFee,
           delivery?.zone ?? null,
           params.paymentMethod ?? 'cash',
+          minAge,
         ],
       );
       for (const l of lines) {
@@ -1198,13 +1229,14 @@ async function readOrder(
     picked_up_at_ms: string | null;
     delivered_at_ms: string | null;
     cash_collected_tiyin: string | null;
+    min_age: number | null;
     created_at_ms: string;
     updated_at_ms: string;
   }>(
     `SELECT id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
             total_tiyin, channel, delivery_fee_tiyin, delivery_zone, payment_method, courier_name,
             courier_phone, courier_assigned_by, picked_up_at_ms, delivered_at_ms,
-            cash_collected_tiyin, created_at_ms, updated_at_ms
+            cash_collected_tiyin, min_age, created_at_ms, updated_at_ms
        FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2`,
     [organizationId, orderId],
   );
@@ -1255,6 +1287,7 @@ async function readOrder(
     pickedUpAtMs: o.picked_up_at_ms === null ? null : BigInt(o.picked_up_at_ms),
     deliveredAtMs: o.delivered_at_ms === null ? null : BigInt(o.delivered_at_ms),
     cashCollectedTiyin: o.cash_collected_tiyin === null ? null : BigInt(o.cash_collected_tiyin),
+    minAge: o.min_age,
     createdAtMs: BigInt(o.created_at_ms),
     updatedAtMs: BigInt(o.updated_at_ms),
     lines: lines.rows.map((l) => ({

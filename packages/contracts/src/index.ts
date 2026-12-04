@@ -1035,3 +1035,4 @@ export * from './platform-common.js';
 export * from './identity.js';
 export * from './business.js';
 export * from './booking.js';
+export * from './permits.js';

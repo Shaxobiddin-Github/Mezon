@@ -137,6 +137,8 @@ export const CourierPage: React.FC<{
   const done = doneKinds(state);
   const closed = o.status === 'done' || o.status === 'cancelled';
   const cashDue = o.paymentMethod === undefined || o.paymentMethod === 'cash';
+  // Stage 8: 18+ goods are handed over only after the courier checked a document.
+  const ageCheck = view.ageCheckRequired === true && (o.minAge ?? null) !== null;
 
   return (
     <main className="mx-auto flex max-w-md flex-col gap-3 p-4" data-testid="courier-page">
@@ -244,10 +246,23 @@ export const CourierPage: React.FC<{
               </button>
             </div>
           )}
+          {ageCheck && (
+            <button
+              type="button"
+              className="btn btn-soft"
+              disabled={done.has('age_checked')}
+              data-testid="courier-age"
+              onClick={() => press('age_checked')}
+            >
+              {done.has('age_checked')
+                ? t('courier.ageDone')
+                : t('courier.age', { age: String(o.minAge ?? 18) })}
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-primary"
-            disabled={done.has('delivered')}
+            disabled={done.has('delivered') || (ageCheck && !done.has('age_checked'))}
             data-testid="courier-delivered"
             onClick={() => press('delivered')}
           >

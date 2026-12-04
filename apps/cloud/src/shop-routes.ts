@@ -15,6 +15,7 @@ import {
   type ShopOrderDto,
 } from '@mezon/contracts';
 import type {
+  CloudPermitStore,
   CloudBusinessStore,
   CloudShopStore,
   CloudTelegramStore,
@@ -29,6 +30,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { SettingsService } from './settings/settings-service.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
+import { LICENCE_SETTINGS } from './licence-settings.js';
 
 const SetOptionAvailableSchema = z.strictObject({ available: z.boolean() });
 
@@ -44,6 +46,7 @@ const ERROR_STATUS: Partial<Record<string, number>> = {
   OPTION_NOT_AVAILABLE: 409,
   SHOP_CLOSED: 400,
   WEIGHT_OVER_LIMIT: 409,
+  LICENCE_REQUIRED: 400,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -72,6 +75,7 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     pickedUpAtMs: o.pickedUpAtMs === null ? null : o.pickedUpAtMs.toString(),
     deliveredAtMs: o.deliveredAtMs === null ? null : o.deliveredAtMs.toString(),
     cashCollected: o.cashCollectedTiyin === null ? null : o.cashCollectedTiyin.toString(),
+    minAge: o.minAge,
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
@@ -200,6 +204,8 @@ export function registerShopRoutes(
       reply: FastifyReply,
     ) => Promise<{ readonly organizationId: UuidV7; readonly storeId: UuidV7 } | null>;
     /** Stage 7: whether the shop takes bookings online (the page shows the link). */
+    /** Stage 8: the merchant's trade permits (licensed goods are sold online only with one). */
+    readonly permits?: CloudPermitStore;
     readonly bookingAvailable?: (shop: {
       readonly organizationId: UuidV7;
       readonly storeId: string;
@@ -219,6 +225,7 @@ export function registerShopRoutes(
         deliveryFreeFromTiyin: BigInt(SHOP_SETTINGS.deliveryFreeFromTiyin.defaultValue),
         deliveryZones: SHOP_SETTINGS.deliveryZones.defaultValue,
         paymentMethods: SHOP_SETTINGS.paymentMethods.defaultValue,
+        licence: undefined,
       };
     }
     let regionId: string | null = null;
@@ -241,6 +248,9 @@ export function registerShopRoutes(
       deliveryFreeFrom,
       deliveryZones,
       paymentMethods,
+      onlineKinds,
+      deliveryKinds,
+      permitRequired,
     ] = await Promise.all([
       s.get(SHOP_SETTINGS.fulfilmentModes, ctx),
       s.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
@@ -250,7 +260,19 @@ export function registerShopRoutes(
       s.get(SHOP_SETTINGS.deliveryFreeFromTiyin, ctx),
       s.get(SHOP_SETTINGS.deliveryZones, ctx),
       s.get(SHOP_SETTINGS.paymentMethods, ctx),
+      s.get(LICENCE_SETTINGS.onlineKinds, ctx),
+      s.get(LICENCE_SETTINGS.deliveryKinds, ctx),
+      s.get(LICENCE_SETTINGS.permitRequired, ctx),
     ]);
+    // Stage 8: a licensed kind is sold online where the platform allows it, and (when required)
+    // only while the merchant has a permit of that kind in force for this branch.
+    const inForce =
+      permitRequired && o.permits
+        ? await o.permits.kindsInForce(shop.organizationId, shop.storeId, o.clock.nowMs())
+        : null;
+    const sellableKinds = onlineKinds.filter((k) =>
+      permitRequired ? (inForce?.has(k) ?? false) : true,
+    );
     return {
       fulfilmentModes,
       minOrderTotalTiyin: BigInt(minTotal),
@@ -260,6 +282,7 @@ export function registerShopRoutes(
       deliveryFreeFromTiyin: BigInt(deliveryFreeFrom),
       deliveryZones,
       paymentMethods,
+      licence: { sellableKinds, deliverableKinds: deliveryKinds },
     };
   };
 
@@ -392,6 +415,7 @@ export function registerShopRoutes(
       const rules = await shopRules(shop);
       const products = await o.store.listProducts(shop.organizationId, shop.storeId, true, {
         allowPrescription: rules.prescriptionOnline,
+        licenceKinds: rules.licence?.sellableKinds ?? null,
       });
       const menus = await o.store.getMenus(shop.organizationId);
       const hours = await openingHours(shop);
@@ -438,7 +462,11 @@ export function registerShopRoutes(
           qtyStep: p.rules.qtyStep?.toString() ?? null,
           minQty: p.rules.minQty?.toString() ?? null,
           approxWeight: p.rules.approxWeight,
-          deliveryAllowed: p.rules.deliveryAllowed,
+          deliveryAllowed:
+            p.rules.deliveryAllowed &&
+            (p.rules.licenceKind === null ||
+              rules.licence === undefined ||
+              rules.licence.deliverableKinds.includes(p.rules.licenceKind)),
           prescriptionRequired: p.rules.prescriptionRequired,
         })),
       };
@@ -530,6 +558,7 @@ export function registerShopRoutes(
           ageConfirmed: d.ageConfirmed === true,
           requireAgeConfirmation: rules.ageConfirmationRequired,
           allowPrescription: rules.prescriptionOnline,
+          ...(rules.licence ? { licence: rules.licence } : {}),
         });
       } catch (err) {
         return fail(reply, err);
@@ -739,6 +768,7 @@ export function registerShopRoutes(
         allowPrescription: true,
         ignoreServedHours: true,
         channel: 'cabinet',
+        ...(rules.licence ? { licence: rules.licence } : {}),
       });
       req.log.info(
         { event: 'shop.cabinet_order', orderId: order.id, userId: req.user!.sub },
@@ -924,10 +954,18 @@ export function registerShopRoutes(
   const courierView = async (shop: { organizationId: UuidV7 }, id: UuidV7, order: ShopOrderRow) => {
     const settings = await o.store.getShop(shop.organizationId);
     const events = await o.store.listCourierEvents(shop.organizationId, id);
+    const ageCheck =
+      order.minAge !== null &&
+      settings !== null &&
+      (await branchSetting(LICENCE_SETTINGS.courierAgeCheck, {
+        organizationId: shop.organizationId,
+        storeId: settings.storeId,
+      }));
     return {
       order: toShopOrderDto(order),
       shopTitle: settings?.title ?? '',
       shopPhone: settings?.phone ?? null,
+      ageCheckRequired: ageCheck,
       events: events.map((e) => ({
         id: e.id,
         kind: e.kind,
