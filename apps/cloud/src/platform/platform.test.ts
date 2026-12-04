@@ -732,8 +732,8 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
       "SELECT details_json, target_org_id FROM platform_audit_log WHERE action = 'user.sessions_revoke'",
     );
     expect(journal).toHaveLength(1);
-    expect(journal[0]!.target_org_id).toBe(orgB);
-    expect(JSON.parse(journal[0]!.details_json)).toEqual({
+    expect(journal[0].target_org_id).toBe(orgB);
+    expect(JSON.parse(journal[0].details_json)).toEqual({
       reason: 'Telefon yoʻqolgan',
       revoked: 2,
     });
