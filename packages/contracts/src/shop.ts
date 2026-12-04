@@ -174,6 +174,8 @@ export const PlaceShopOrderRequestSchema = z.strictObject({
 export type PlaceShopOrderRequestDto = z.infer<typeof PlaceShopOrderRequestSchema>;
 
 export const ShopOrderLineDtoSchema = z.object({
+  /** Line id (to enter its weighed quantity). */
+  id: z.string().optional(),
   productId: z.string(),
   name: z.string(),
   unit: z.string(),
@@ -184,6 +186,9 @@ export const ShopOrderLineDtoSchema = z.object({
   options: z
     .array(z.object({ name: z.string(), price: DecimalString, productId: z.string().nullable() }))
     .optional(),
+  /** Stage 6: what the shopper ordered, when `qty` is the weighed quantity. */
+  orderedQty: DecimalString.nullable().optional(),
+  weighed: z.boolean().optional(),
 });
 
 export const ShopOrderDtoSchema = z.object({
@@ -387,7 +392,7 @@ export const HubShopOrdersViewSchema = z.object({
     z.object({
       step: z.object({
         orderId: z.string(),
-        kind: z.enum(['status', 'courier']),
+        kind: z.enum(['status', 'courier', 'weights']),
         status: ShopOrderStatusSchema.optional(),
       }),
       code: z.string(),
@@ -397,3 +402,14 @@ export const HubShopOrdersViewSchema = z.object({
 });
 export type HubShopOrdersViewDto = z.infer<typeof HubShopOrdersViewSchema>;
 export type HubShopOrderDto = HubShopOrdersViewDto['orders'][number];
+
+/** Stage 6: the weighed quantities of an order's goods sold by measure. */
+export const WeighShopOrderRequestSchema = z.strictObject({
+  lines: z
+    .array(z.strictObject({ lineId: z.string().uuid(), qty: DecimalString }))
+    .min(1)
+    .max(50),
+  /** Staff asked the customer and they agreed to more than the allowed overweight. */
+  allowOver: z.boolean().optional(),
+});
+export type WeighShopOrderRequestDto = z.infer<typeof WeighShopOrderRequestSchema>;

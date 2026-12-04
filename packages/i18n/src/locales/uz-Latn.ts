@@ -1517,6 +1517,16 @@ export const UZ_LATN_MESSAGES = {
   'admin.kitchen.stopList': 'Stop-list',
   'admin.kitchen.stopHint':
     'Tugagan variantni bosing: u doʻkon sahifasida «tugagan» boʻlib koʻrinadi. Qayta bossangiz qaytadi.',
+  'admin.weigh.title': 'Tortilgan miqdor',
+  'admin.weigh.bad': 'Miqdorni raqam bilan yozing, masalan 1,25.',
+  'admin.weigh.ordered': 'buyurtma: {qty}',
+  'admin.weigh.over':
+    'Ruxsat etilganidan koʻp chiqdi. Xaridor rozi boʻlsa, belgilang va qayta saqlang.',
+  'admin.weigh.save': 'Saqlash va summani yangilash',
+  'shop.public.weighed': 'Tovar tortildi, summa yangilandi: {total}',
+  'shopOrders.weigh': 'Tortish',
+  'shopOrders.ordered': 'buyurtma: {qty}',
+  'shopOrders.allowOver': 'Koʻp chiqsa ham xaridor rozi',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

@@ -237,6 +237,17 @@ export const SHOP_SETTINGS = {
     scopes: ['region', 'organization', 'store'],
     merchantEditable: true,
   }),
+  weightMaxOverPercent: defineSetting({
+    key: 'shop.weight.max_over_percent',
+    group: GROUP,
+    title: 'Tortilgan tovar buyurtmadan necha foiz koʻp boʻlishi mumkin',
+    hint: "Masalan 1 kg buyurtma qilingan, 10% bo'lsa 1,1 kg gacha xaridordan so'ramasdan tortiladi. Undan ko'pga xodim xaridor roziligini belgilaydi. Kam tortilsa, summa kamayadi.",
+    schema: z.number().int().min(0).max(1000),
+    defaultValue: 10,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'percent',
+  }),
 } as const;
 
 export const shopSettingDefinitions = Object.values(SHOP_SETTINGS);

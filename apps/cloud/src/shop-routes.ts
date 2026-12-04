@@ -8,6 +8,7 @@ import {
   SetShopOrderCourierRequestSchema,
   PostShopCourierEventsRequestSchema,
   ShopProductMenuSchema,
+  WeighShopOrderRequestSchema,
   CreateCabinetShopOrderRequestSchema,
   SetShopProductsRequestSchema,
   ShopOrderStatusSchema,
@@ -42,6 +43,7 @@ const ERROR_STATUS: Partial<Record<string, number>> = {
   OPTIONS_INVALID: 400,
   OPTION_NOT_AVAILABLE: 409,
   SHOP_CLOSED: 400,
+  WEIGHT_OVER_LIMIT: 409,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -73,12 +75,16 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
+      id: l.id,
       productId: l.productId,
       name: l.name,
       unit: l.unit,
       qty: l.qtyMilli.toString(),
       price: l.priceTiyin.toString(),
       total: l.totalTiyin.toString(),
+      ...(l.weighedAtMs !== null
+        ? { weighed: true, orderedQty: (l.orderedQtyMilli ?? l.qtyMilli).toString() }
+        : {}),
       ...(l.options.length > 0
         ? {
             options: l.options.map((x) => ({
@@ -789,6 +795,42 @@ export function registerShopRoutes(
     },
   );
 
+  // ---- stage 6: goods sold by measure are weighed before hand-over ----
+
+  const weighLines = (raw: readonly { lineId: string; qty: string }[]) =>
+    raw.map((l) => ({ lineId: l.lineId, qtyMilli: BigInt(l.qty) }));
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/shop/orders/:id/weights',
+    pre,
+    async (req, reply) => {
+      const id = uuid(req.params.id);
+      const body = WeighShopOrderRequestSchema.safeParse(req.body);
+      if (id === null || !body.success) return bad(reply);
+      const shop = await o.store.getShop(req.user!.org);
+      if (shop === null) {
+        return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
+      }
+      const maxOver = await branchSetting(SHOP_SETTINGS.weightMaxOverPercent, {
+        organizationId: req.user!.org,
+        storeId: shop.storeId,
+      });
+      try {
+        const order = await o.store.weighOrderLines({
+          organizationId: req.user!.org,
+          orderId: id,
+          weights: weighLines(body.data.lines),
+          maxOverPercent: maxOver,
+          allowOver: body.data.allowOver === true,
+          nowMs: o.clock.nowMs(),
+        });
+        return { order: toShopOrderDto(order) };
+      } catch (err) {
+        return fail(reply, err);
+      }
+    },
+  );
+
   // ---- stage 5: menu cards (modifiers, served hours, preparation) and the kitchen stop list ----
 
   const menuDto = (m: ShopProductMenuRow) => ({
@@ -1040,6 +1082,35 @@ export function registerShopRoutes(
             nowMs: o.clock.nowMs(),
           });
           return { order: toShopOrderDto(order), courierPath: link?.path ?? null };
+        } catch (err) {
+          return fail(reply, err);
+        }
+      },
+    );
+
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/devices/shop-orders/:id/weights',
+      async (req, reply) => {
+        const device = await requireDevice(req, reply);
+        if (device === null) return reply;
+        const id = uuid(req.params.id);
+        const body = WeighShopOrderRequestSchema.safeParse(req.body);
+        if (id === null || !body.success) return bad(reply);
+        const maxOver = await branchSetting(SHOP_SETTINGS.weightMaxOverPercent, {
+          organizationId: device.organizationId,
+          storeId: device.storeId,
+        });
+        try {
+          const order = await o.store.weighOrderLines({
+            organizationId: device.organizationId,
+            orderId: id,
+            weights: weighLines(body.data.lines),
+            maxOverPercent: maxOver,
+            allowOver: body.data.allowOver === true,
+            storeId: device.storeId,
+            nowMs: o.clock.nowMs(),
+          });
+          return { order: toShopOrderDto(order) };
         } catch (err) {
           return fail(reply, err);
         }

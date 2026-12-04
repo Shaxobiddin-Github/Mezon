@@ -1,6 +1,6 @@
 import type { HubShopOrderDto } from '@mezon/contracts';
 import { describe, expect, it } from 'vitest';
-import { nextSteps, sortShopOrders } from './ShopOrdersPage.js';
+import { nextSteps, sortShopOrders, weightToMilli } from './ShopOrdersPage.js';
 
 const o = (
   id: string,
@@ -37,5 +37,12 @@ describe('shop orders at the kassa', () => {
       o('3', 'accepted', '3'),
     ]);
     expect(sorted.map((x) => x.id)).toEqual(['3', '2', '1']);
+  });
+
+  it('reads a weight typed with a comma or a dot', () => {
+    expect(weightToMilli('1,25')).toBe('1250');
+    expect(weightToMilli('2')).toBe('2000');
+    expect(weightToMilli('0')).toBeNull();
+    expect(weightToMilli('abc')).toBeNull();
   });
 });

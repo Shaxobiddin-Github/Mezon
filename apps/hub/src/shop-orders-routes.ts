@@ -1,4 +1,5 @@
 import {
+  WeighShopOrderRequestSchema,
   SetShopOrderCourierRequestSchema,
   SetShopOrderStatusRequestSchema,
 } from '@mezon/contracts';
@@ -51,6 +52,21 @@ export function registerShopOrdersRoutes(
           body.courier === null
             ? null
             : { name: body.courier.name, phone: body.courier.phone ?? null },
+      });
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/shop-orders/:id/weights',
+    async (request): Promise<HubShopOrdersView> => {
+      const session = await authService.authenticate(request.headers.authorization);
+      authService.assertPermission(session, 'cart:write');
+      const body = WeighShopOrderRequestSchema.parse(request.body);
+      return service.enqueue({
+        orderId: request.params.id,
+        kind: 'weights',
+        weights: body.lines,
+        allowOver: body.allowOver === true,
       });
     },
   );

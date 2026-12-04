@@ -123,6 +123,9 @@ export const cloudShopOrderLines = cloudSchemaRegistry.defineTable(
     totalTiyin: pgBigint('total_tiyin').notNull(),
     /** Chosen modifiers [{groupId, optionId, name, priceTiyin, productId}]; included in price. */
     options: jsonb('options'),
+    /** What the shopper asked for, kept when staff enter the weighed quantity (stage 6). */
+    orderedQtyMilli: pgBigint('ordered_qty_milli'),
+    weighedAtMs: pgBigint('weighed_at_ms'),
   }),
   (self) => [
     index('idx_cloud_shop_order_lines_order').on(self.organizationId, self.orderId),

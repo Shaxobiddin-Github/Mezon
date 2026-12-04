@@ -25,6 +25,17 @@ export function sortShopOrders(orders: readonly HubShopOrderDto[]): HubShopOrder
 }
 
 const POLL_MS = 10_000;
+
+/** "1,25" or "1.25" kg → "1250" milli-units; null when not a positive number. */
+export function weightToMilli(text: string): string | null {
+  const v = text.trim().replace(',', '.');
+  if (!/^\d{1,6}(\.\d{1,3})?$/.test(v)) return null;
+  const [w = '0', f = ''] = v.split('.');
+  const milli = BigInt(w) * 1000n + BigInt(f.padEnd(3, '0'));
+  return milli > 0n ? milli.toString() : null;
+}
+
+const isMeasured = (unit: string) => unit !== 'dona' && unit !== 'qadoq';
 const STATUS_TONE: Record<Status, string> = {
   new: 'warning',
   accepted: 'info',
@@ -57,6 +68,9 @@ export function ShopOrdersPage(props: {
   const [courierFor, setCourierFor] = useState<string | null>(null);
   const [courierName, setCourierName] = useState('');
   const [courierPhone, setCourierPhone] = useState('');
+  const [weighFor, setWeighFor] = useState<string | null>(null);
+  const [weights, setWeights] = useState<Record<string, string>>({});
+  const [allowOver, setAllowOver] = useState(false);
 
   const load = useCallback(
     async (refresh = false) => {
@@ -96,6 +110,20 @@ export function ShopOrdersPage(props: {
         name.length < 2 ? null : { name, ...(phone.length > 0 ? { phone } : {}) },
       );
       setCourierFor(null);
+      return res;
+    });
+
+  const saveWeights = (o: HubShopOrderDto) =>
+    run(o.id, async () => {
+      const lines = o.lines.flatMap((l) => {
+        const qty = l.id ? weightToMilli(weights[l.id] ?? '') : null;
+        return l.id && qty ? [{ lineId: l.id, qty }] : [];
+      });
+      if (lines.length === 0) return undefined;
+      const res = await api.weighShopOrder(o.id, lines, allowOver);
+      setWeighFor(null);
+      setWeights({});
+      setAllowOver(false);
       return res;
     });
 
@@ -201,6 +229,9 @@ export function ShopOrdersPage(props: {
                     </span>
                     <span className="pos-muted">
                       {formatMilliToQtyString(l.qty)} {l.unit}
+                      {l.weighed && l.orderedQty
+                        ? ` (${t('shopOrders.ordered', { qty: formatMilliToQtyString(l.orderedQty) })})`
+                        : ''}
                     </span>
                     <span className="pos-num">{som(l.total)}</span>
                   </li>
@@ -230,6 +261,40 @@ export function ShopOrdersPage(props: {
                       aria-label={t('shopOrders.courierLink')}
                     />
                   )}
+                </div>
+              )}
+              {weighFor === o.id && (
+                <div className="pos-shop-order-courier-form" data-testid="shop-order-weigh">
+                  {o.lines
+                    .filter((l) => l.id && isMeasured(l.unit))
+                    .map((l) => (
+                      <input
+                        key={l.id}
+                        className="pos-input"
+                        inputMode="decimal"
+                        placeholder={`${l.name}, ${l.unit}`}
+                        value={weights[l.id ?? ''] ?? ''}
+                        onChange={(e) =>
+                          setWeights((w) => ({ ...w, [l.id ?? '']: e.target.value }))
+                        }
+                      />
+                    ))}
+                  <label className="pos-small">
+                    <input
+                      type="checkbox"
+                      checked={allowOver}
+                      onChange={(e) => setAllowOver(e.target.checked)}
+                    />{' '}
+                    {t('shopOrders.allowOver')}
+                  </label>
+                  <button
+                    type="button"
+                    className="pos-btn pos-btn-primary"
+                    disabled={busy === o.id}
+                    onClick={() => void saveWeights(o)}
+                  >
+                    {t('shopOrders.save')}
+                  </button>
                 </div>
               )}
               {courierFor === o.id && (
@@ -280,6 +345,16 @@ export function ShopOrdersPage(props: {
                     >
                       {t('shopOrders.toCart')}
                     </button>
+                    {o.lines.some((l) => l.id && isMeasured(l.unit)) && (
+                      <button
+                        type="button"
+                        className="pos-btn"
+                        data-testid={`shop-order-${o.orderNo}-weigh`}
+                        onClick={() => setWeighFor(weighFor === o.id ? null : o.id)}
+                      >
+                        {t('shopOrders.weigh')}
+                      </button>
+                    )}
                     {o.fulfilment === 'delivery' && (
                       <button
                         type="button"

@@ -290,6 +290,19 @@ export class AdminApiClient {
     );
   }
 
+  /** Stage 6: the weighed quantities of goods sold by measure (milli-units). */
+  async weighShopOrder(
+    id: string,
+    lines: readonly { lineId: string; qty: string }[],
+    allowOver = false,
+  ): Promise<{ order: ShopOrderDto }> {
+    return this.request(`/api/v1/admin/shop/orders/${encodeURIComponent(id)}/weights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lines, ...(allowOver ? { allowOver: true } : {}) }),
+    });
+  }
+
   async getShopOrders(status: 'open' | 'all' = 'open'): Promise<{ orders: ShopOrderDto[] }> {
     return this.request(`/api/v1/admin/shop/orders?status=${status}`);
   }

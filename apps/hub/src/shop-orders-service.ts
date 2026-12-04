@@ -13,9 +13,12 @@ import type { HubCloudService } from './cloud-service.js';
 export interface QueuedShopOrderStep {
   readonly id: string;
   readonly orderId: string;
-  readonly kind: 'status' | 'courier';
+  readonly kind: 'status' | 'courier' | 'weights';
   readonly status?: ShopOrderStatusDto;
   readonly courier?: { readonly name: string; readonly phone?: string | null } | null;
+  /** Weighed quantities (milli-units) of goods sold by measure. */
+  readonly weights?: readonly { readonly lineId: string; readonly qty: string }[];
+  readonly allowOver?: boolean;
   readonly createdAtMs: string;
   readonly attempts: number;
 }
@@ -206,11 +209,13 @@ export class HubShopOrdersService {
     let file = start;
     while (file.queue.length > 0) {
       const step = file.queue[0];
-      const path =
+      const path = `/api/v1/devices/shop-orders/${step.orderId}/${step.kind}`;
+      const payload =
         step.kind === 'status'
-          ? `/api/v1/devices/shop-orders/${step.orderId}/status`
-          : `/api/v1/devices/shop-orders/${step.orderId}/courier`;
-      const payload = step.kind === 'status' ? { status: step.status } : { courier: step.courier };
+          ? { status: step.status }
+          : step.kind === 'courier'
+            ? { courier: step.courier }
+            : { lines: step.weights ?? [], ...(step.allowOver ? { allowOver: true } : {}) };
       let res: Response;
       try {
         res = await this.fetchFn(`${conn.url}${path}`, {
@@ -291,6 +296,18 @@ export class HubShopOrdersService {
       let view: ShopOrderDto = o;
       for (const q of steps) {
         if (q.kind === 'status' && q.status) view = { ...view, status: q.status };
+        if (q.kind === 'weights') {
+          const w = new Map((q.weights ?? []).map((x) => [x.lineId, x.qty]));
+          view = {
+            ...view,
+            lines: view.lines.map((l) => {
+              const qty = l.id === undefined ? undefined : w.get(l.id);
+              return qty === undefined
+                ? l
+                : { ...l, qty, weighed: true, orderedQty: l.orderedQty ?? l.qty };
+            }),
+          };
+        }
         if (q.kind === 'courier') {
           view = {
             ...view,
@@ -313,7 +330,10 @@ export class HubShopOrdersService {
 
   /** Queues the cashier's step (kept if offline) and tries to send it at once. */
   async enqueue(
-    step: Pick<QueuedShopOrderStep, 'orderId' | 'kind' | 'status' | 'courier'>,
+    step: Pick<
+      QueuedShopOrderStep,
+      'orderId' | 'kind' | 'status' | 'courier' | 'weights' | 'allowOver'
+    >,
   ): Promise<HubShopOrdersView> {
     const file = this.read();
     if (!file.orders.some((o) => o.id === step.orderId)) {

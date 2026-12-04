@@ -1515,4 +1515,13 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'admin.kitchen.stopList': 'Стоп-лист',
   'admin.kitchen.stopHint':
     'Нажмите на закончившийся вариант: в магазине он станет «нет в наличии». Повторное нажатие вернёт его.',
+  'admin.weigh.title': 'Взвешено',
+  'admin.weigh.bad': 'Введите число, например 1,25.',
+  'admin.weigh.ordered': 'заказано: {qty}',
+  'admin.weigh.over': 'Больше допустимого. Если покупатель согласен, отметьте и сохраните ещё раз.',
+  'admin.weigh.save': 'Сохранить и пересчитать',
+  'shop.public.weighed': 'Товар взвешен, сумма обновлена: {total}',
+  'shopOrders.weigh': 'Взвесить',
+  'shopOrders.ordered': 'заказано: {qty}',
+  'shopOrders.allowOver': 'Покупатель согласен на перевес',
 };
