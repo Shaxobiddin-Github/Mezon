@@ -48,7 +48,8 @@ export interface PaidQrPayment {
   readonly isTestDriver: boolean;
 }
 
-export type PosSection = 'dashboard' | 'sale' | 'receipts' | 'products' | 'staff' | 'settings';
+export type PosSection =
+  'dashboard' | 'sale' | 'receipts' | 'products' | 'receivings' | 'staff' | 'settings';
 
 export type PosModal =
   | 'none'

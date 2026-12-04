@@ -196,6 +196,23 @@ import {
   UpdateUserRequestSchema,
   type UserResponseDto,
   UserResponseSchema,
+  CreateReceivingDraftRequestSchema,
+  CreateSupplierPaymentRequestSchema,
+  CreateSupplierRequestSchema,
+  type PostReceivingResponseDto,
+  PostReceivingResponseSchema,
+  type ReceivingDraftResponseDto,
+  ReceivingDraftResponseSchema,
+  type ReceivingDto,
+  ReceivingDtoSchema,
+  type ReceivingListResponseDto,
+  ReceivingListResponseSchema,
+  type SupplierLedgerMutationResponseDto,
+  SupplierLedgerMutationResponseSchema,
+  type SupplierListResponseDto,
+  SupplierListResponseSchema,
+  type SupplierMutationResponseDto,
+  SupplierMutationResponseSchema,
 } from '@mezon/contracts';
 import {
   type HubCloudStatusDto,
@@ -442,6 +459,91 @@ export class HubApiClient {
       method: 'DELETE',
       path: `/users/${encodeURIComponent(userId)}`,
       responseSchema: DeleteUserResponseSchema,
+    });
+  }
+
+  // --- C33: suppliers and goods receiving ---
+
+  async listSuppliers(query?: {
+    readonly q?: string;
+    readonly includeInactive?: boolean;
+    readonly limit?: number;
+  }): Promise<SupplierListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/suppliers',
+      query: {
+        q: query?.q !== undefined && query.q.trim() !== '' ? query.q.trim() : undefined,
+        includeInactive: query?.includeInactive,
+        limit: query?.limit ?? 100,
+      },
+      responseSchema: SupplierListResponseSchema,
+    });
+  }
+
+  async createSupplier(
+    input: z.input<typeof CreateSupplierRequestSchema>,
+  ): Promise<SupplierMutationResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/suppliers',
+      body: CreateSupplierRequestSchema.parse(input),
+      responseSchema: SupplierMutationResponseSchema,
+    });
+  }
+
+  async paySupplier(
+    supplierId: string,
+    input: z.input<typeof CreateSupplierPaymentRequestSchema>,
+  ): Promise<SupplierLedgerMutationResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/suppliers/${encodeURIComponent(supplierId)}/payments`,
+      body: CreateSupplierPaymentRequestSchema.parse(input),
+      responseSchema: SupplierLedgerMutationResponseSchema,
+    });
+  }
+
+  async listReceivings(query?: {
+    readonly limit?: number;
+    readonly offset?: number;
+  }): Promise<ReceivingListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/receivings',
+      query: { limit: query?.limit ?? 50, offset: query?.offset },
+      responseSchema: ReceivingListResponseSchema,
+    });
+  }
+
+  async getReceiving(receivingId: string): Promise<ReceivingDto> {
+    return this.request({
+      method: 'GET',
+      path: `/receivings/${encodeURIComponent(receivingId)}`,
+      responseSchema: ReceivingDtoSchema,
+    });
+  }
+
+  async createReceivingDraft(
+    input: z.input<typeof CreateReceivingDraftRequestSchema>,
+  ): Promise<ReceivingDraftResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/receiving-drafts',
+      body: CreateReceivingDraftRequestSchema.parse(input),
+      responseSchema: ReceivingDraftResponseSchema,
+    });
+  }
+
+  async postReceivingDraft(
+    draftId: string,
+    clientRequestId: string,
+  ): Promise<PostReceivingResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/receiving-drafts/${encodeURIComponent(draftId)}/post`,
+      body: { clientRequestId },
+      responseSchema: PostReceivingResponseSchema,
     });
   }
 
