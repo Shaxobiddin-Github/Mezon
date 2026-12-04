@@ -45,6 +45,8 @@ const PlaceBody = z.strictObject({
   dropLandmark: Text(300).optional(),
   goodsTotalTiyin: Tiyin,
   weightG: z.number().int().min(0).max(10_000_000).optional(),
+  floor: z.number().int().min(0).max(200).optional(),
+  urgent: z.boolean().optional(),
   /** The merchant offers free delivery for this order. */
   merchantPays: z.boolean().optional(),
   paymentMethod: z.enum(['cash', 'payme', 'click']).optional(),
@@ -226,6 +228,8 @@ export function registerDeliveryOrderRoutes(
         dropLandmark: body.data.dropLandmark,
         goodsTotalTiyin: BigInt(body.data.goodsTotalTiyin),
         weightG: body.data.weightG,
+        floor: body.data.floor,
+        urgent: body.data.urgent,
         merchantPays: body.data.merchantPays,
         paymentMethod: body.data.paymentMethod,
       });

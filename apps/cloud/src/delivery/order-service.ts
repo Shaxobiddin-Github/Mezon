@@ -60,6 +60,9 @@ export interface PlaceDeliveryOrderInput {
   readonly goodsTotalTiyin: bigint;
   readonly weightG?: number | null;
   readonly errand?: boolean;
+  /** The floor the goods are carried up to, and a rush order: both may carry a surcharge. */
+  readonly floor?: number | null;
+  readonly urgent?: boolean;
   /** The merchant offers free delivery for this order. */
   readonly merchantPays?: boolean;
   /** A price a dispatcher named, for an address without a map point or beyond the last tier. */
@@ -141,6 +144,7 @@ export class DeliveryOrderService {
       loadDeliveryPricingRules(this.o.settings, context),
     ]);
 
+    const nowMs = this.o.clock.nowMs();
     let distanceM: number | null = null;
     let feeTiyin: bigint | null = null;
     let customerFeeTiyin: bigint | null = null;
@@ -155,6 +159,10 @@ export class DeliveryOrderService {
           errand: input.errand,
           byOperator: input.source === 'operator',
           merchantPays: input.merchantPays,
+          kind: input.kind ?? 'goods',
+          floor: input.floor,
+          urgent: input.urgent,
+          nowMs: Number(nowMs),
         },
         pricing,
       );
@@ -174,7 +182,6 @@ export class DeliveryOrderService {
       customerFeeTiyin = input.merchantPays === true ? 0n : named;
     }
 
-    const nowMs = this.o.clock.nowMs();
     const placed = await this.o.store.createOrder({
       organizationId: input.organizationId,
       storeId: input.storeId,
