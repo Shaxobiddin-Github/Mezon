@@ -37,6 +37,7 @@ import {
   CloudEventStore,
   CloudSettingsStore,
   CloudShopStore,
+  CloudBookingStore,
   IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
@@ -69,6 +70,7 @@ import { registerBusinessRoutes } from './business/business-routes.js';
 import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
+import { registerBookingRoutes } from './booking-routes.js';
 import { SHOP_SETTINGS } from './shop-settings.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
 import {
@@ -1206,8 +1208,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     }
   }
   // V2 / F5: online shop window (public) and its cabinet side.
+  const shopStore = new CloudShopStore(conn.pool, () => idGen.nextId());
+  const booking = registerBookingRoutes(app, {
+    store: new CloudBookingStore(conn.pool, () => idGen.nextId()),
+    shops: shopStore,
+    telegramStore,
+    telegramClient,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
+    settings,
+  });
   registerShopRoutes(app, {
-    store: new CloudShopStore(conn.pool, () => idGen.nextId()),
+    store: shopStore,
+    bookingAvailable: booking.bookingAvailable,
     telegramStore,
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),

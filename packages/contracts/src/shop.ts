@@ -137,6 +137,8 @@ export const PublicShopResponseSchema = z.object({
     openNow: z.boolean().optional(),
     /** Closed now but the shop takes orders for later. */
     acceptsWhenClosed: z.boolean().optional(),
+    /** Stage 7: the shop takes bookings online (the page shows the "Book" link). */
+    bookingEnabled: z.boolean().optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });

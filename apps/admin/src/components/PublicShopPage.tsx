@@ -446,6 +446,16 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
                       <span className="truncate">{shop.address}</span>
                     </span>
                   )}
+                  {shop.bookingEnabled && (
+                    <a
+                      href={`/bron/${slug}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1.5 font-semibold text-slate-900 hover:bg-amber-200"
+                      data-testid="shop-book"
+                    >
+                      <ShopIcon name="clock" className="h-3.5 w-3.5" />
+                      {t('shop.public.book')}
+                    </a>
+                  )}
                   {shop.phone && (
                     <a
                       href={telHref(shop.phone)}
