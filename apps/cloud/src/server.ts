@@ -35,6 +35,10 @@ import {
   CloudBusinessStore,
   CloudCabinetStore,
   CloudEventStore,
+  CloudDeliveryStore,
+  CloudDispatchStore,
+  CloudLedgerStore,
+  CloudPaymentStore,
   CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
@@ -101,6 +105,18 @@ import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
+import { DispatchService } from './delivery/dispatch-service.js';
+import { LedgerService } from './delivery/ledger.js';
+import { NoCourierService } from './delivery/no-courier.js';
+import { createOrderFlow } from './delivery/order-flow.js';
+import { registerDeliveryOrderRoutes } from './delivery/order-routes.js';
+import { DeliveryOrderService } from './delivery/order-service.js';
+import { checkoutLinkFor } from './payments/checkout.js';
+import { registerClickRoutes } from './payments/click-routes.js';
+import { ClickShopApi } from './payments/click-shop.js';
+import { PaymeMerchantApi } from './payments/payme-merchant.js';
+import { registerPaymeRoutes } from './payments/payme-routes.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
@@ -138,6 +154,8 @@ export interface BuildServerOptions {
   /** Phase 0 unified account: tests inject a sender and tighter limits. */
   readonly loginCodeSender?: LoginCodeSender;
   readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How often the courier search looks for offers that ran out; 0 switches the timer off. */
+  readonly dispatchTickMs?: number;
   /** How long resolved settings are cached; tests set 0 to see a change at once. */
   readonly settingsCacheTtlMs?: number;
   /**
@@ -1122,9 +1140,85 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
+  // Delivery price: one server-side answer for every client (off until the module is switched on).
+  registerDeliveryRoutes(app, { settings, clock });
+  const paymentStore = new CloudPaymentStore(conn.pool, () => idGen.nextId());
+  registerClickRoutes(app, { click: new ClickShopApi({ store: paymentStore, settings, clock }) });
+  // Payme calls each merchant's own address; silent until the merchant switches Payme on.
+  registerPaymeRoutes(app, {
+    payme: new PaymeMerchantApi({
+      store: paymentStore,
+      settings,
+      clock,
+    }),
+  });
+  // Delivery orders, the merchant's side. A placed order and each move start or end the courier
+  // search and write the cash journal. Everything refuses until the delivery module is on.
+  const businessStore = new CloudBusinessStore(conn.pool, () => idGen.nextId());
+  const deliveryStore = new CloudDeliveryStore(conn.pool, () => idGen.nextId());
+  const dispatchStore = new CloudDispatchStore(conn.pool, () => idGen.nextId());
+  const ledgerStore = new CloudLedgerStore(conn.pool, () => idGen.nextId());
+  const dispatch = new DispatchService({
+    store: dispatchStore,
+    orders: deliveryStore,
+    settings,
+    clock,
+  });
+  const deliveryOrders = new DeliveryOrderService({
+    store: deliveryStore,
+    settings,
+    clock,
+    isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    onMoved: createOrderFlow({
+      dispatch,
+      settings,
+      ledger: new LedgerService({ store: ledgerStore, settings, clock }),
+      onError: (err, step, order) =>
+        app.log.error(
+          { err, step, orderId: order.id, status: order.status },
+          'a step after a delivery order move failed',
+        ),
+    }),
+  });
+  const noCourier = new NoCourierService({
+    dispatches: dispatchStore,
+    orders: deliveryOrders,
+    ledger: ledgerStore,
+    settings,
+    clock,
+  });
+  registerDeliveryOrderRoutes(app, {
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    branches: businessStore,
+    orders: deliveryOrders,
+    payments: {
+      link: (order) => checkoutLinkFor(settings, order),
+      isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    },
+  });
+  // Delivery runs on a clock: an unanswered offer passes to the next courier.
+  const dispatchTickMs = options.dispatchTickMs ?? 5_000;
+  if (dispatchTickMs > 0) {
+    let ticking = false;
+    const timer = setInterval(() => {
+      if (ticking) return;
+      ticking = true;
+      // An order nobody accepted in time is cancelled by the same clock.
+      // So is an order nobody took within the limit.
+      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted(), noCourier.cancelUnserved()])
+        .catch((err: unknown) => app.log.error({ err }, 'delivery clock tick failed'))
+        .finally(() => {
+          ticking = false;
+        });
+    }, dispatchTickMs);
+    timer.unref();
+    app.addHook('onClose', () => {
+      clearInterval(timer);
+    });
+  }
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
-    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    store: businessStore,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
     onEvent: (e) => {
