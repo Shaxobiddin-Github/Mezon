@@ -24,6 +24,7 @@ import { nextUiSize, readUiSize, type UiSize, writeUiSize } from './utils/ui-siz
 import { DashboardPage } from './components/DashboardPage.js';
 import { ReceiptsPage } from './components/ReceiptsPage.js';
 import { SettingsPage } from './components/SettingsPage.js';
+import { StaffPage } from './components/StaffPage.js';
 import { TerminalModeSection, TerminalPairForm } from './components/ConnectionsPanels.js';
 import type { TerminalInfo } from './bridge.js';
 import {
@@ -1028,6 +1029,11 @@ export function App() {
                 />
               </div>
             )}
+            {section === 'staff' &&
+              user !== null &&
+              (user.role === 'owner' || user.role === 'manager') && (
+                <StaffPage api={api} role={user.role} selfId={user.id} onError={handleError} />
+              )}
             {section === 'settings' &&
               user !== null &&
               (user.role === 'owner' || user.role === 'manager') && (

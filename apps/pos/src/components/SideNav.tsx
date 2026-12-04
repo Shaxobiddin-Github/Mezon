@@ -53,6 +53,7 @@ export function SideNav(props: {
     ...(fiscalMode && isManager
       ? [{ key: 'fiscal' as const, label: t('nav.fiscal'), icon: 'fiscal' as const }]
       : []),
+    ...(isManager ? [{ key: 'staff' as const, label: t('nav.staff'), icon: 'user' as const }] : []),
     ...(isManager
       ? [{ key: 'settings' as const, label: t('nav.settings'), icon: 'settings' as const }]
       : []),

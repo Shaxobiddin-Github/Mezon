@@ -184,6 +184,20 @@ import {
   ExcelImportCommitResponseSchema,
 } from '@mezon/contracts';
 import {
+  type CreateUserRequestDto,
+  CreateUserRequestSchema,
+  DeleteUserResponseSchema,
+  type ListUsersResponseDto,
+  ListUsersResponseSchema,
+  ResetUserPinRequestSchema,
+  type UnlockUserResponseDto,
+  UnlockUserResponseSchema,
+  type UpdateUserRequestDto,
+  UpdateUserRequestSchema,
+  type UserResponseDto,
+  UserResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -374,6 +388,60 @@ export class HubApiClient {
       method: 'GET',
       path: '/auth/me',
       responseSchema: AuthMeResponseSchema,
+    });
+  }
+
+  // --- Staff (users) ---
+
+  async listUsers(): Promise<ListUsersResponseDto> {
+    return this.request({ method: 'GET', path: '/users', responseSchema: ListUsersResponseSchema });
+  }
+
+  async createUser(input: z.input<typeof CreateUserRequestSchema>): Promise<UserResponseDto> {
+    const body: CreateUserRequestDto = CreateUserRequestSchema.parse(input);
+    return this.request({
+      method: 'POST',
+      path: '/users',
+      body,
+      responseSchema: UserResponseSchema,
+    });
+  }
+
+  async updateUser(
+    userId: string,
+    input: z.input<typeof UpdateUserRequestSchema>,
+  ): Promise<UserResponseDto> {
+    const body: UpdateUserRequestDto = UpdateUserRequestSchema.parse(input);
+    return this.request({
+      method: 'PATCH',
+      path: `/users/${encodeURIComponent(userId)}`,
+      body,
+      responseSchema: UserResponseSchema,
+    });
+  }
+
+  async resetUserPin(userId: string, pin: string): Promise<{ readonly updated: true }> {
+    return this.request({
+      method: 'POST',
+      path: `/users/${encodeURIComponent(userId)}/pin`,
+      body: ResetUserPinRequestSchema.parse({ pin }),
+      responseSchema: z.object({ updated: z.literal(true) }),
+    });
+  }
+
+  async unlockUser(userId: string): Promise<UnlockUserResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/users/${encodeURIComponent(userId)}/unlock`,
+      responseSchema: UnlockUserResponseSchema,
+    });
+  }
+
+  async deleteUser(userId: string): Promise<{ readonly deleted: true }> {
+    return this.request({
+      method: 'DELETE',
+      path: `/users/${encodeURIComponent(userId)}`,
+      responseSchema: DeleteUserResponseSchema,
     });
   }
 
