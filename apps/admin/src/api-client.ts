@@ -264,6 +264,18 @@ export class AdminApiClient {
     return this.request(`/api/v1/admin/shop/orders?status=${status}`);
   }
 
+  /** The merchant's own courier for an order (null clears it). */
+  async setShopOrderCourier(
+    id: string,
+    courier: { name: string; phone: string | null } | null,
+  ): Promise<{ order: ShopOrderDto }> {
+    return this.request(`/api/v1/admin/shop/orders/${encodeURIComponent(id)}/courier`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courier }),
+    });
+  }
+
   async setShopOrderStatus(
     id: string,
     status: ShopOrderStatusDto,
@@ -283,6 +295,8 @@ export class AdminApiClient {
     address?: string;
     note?: string;
     lines: { productId: string; qty: string }[];
+    deliveryZone?: string;
+    paymentMethod?: 'cash' | 'card' | 'transfer';
   }): Promise<{ order: ShopOrderDto }> {
     return this.request('/api/v1/admin/shop/orders', {
       method: 'POST',

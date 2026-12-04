@@ -225,6 +225,7 @@ export {
   CloudShopStore,
   SHOP_ORDER_TRANSITIONS,
   type ShopFulfilment,
+  type ShopPaymentMethod,
   type ShopLookup,
   type ShopOrderLineRow,
   type ShopOrderRow,

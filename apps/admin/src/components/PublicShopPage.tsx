@@ -185,6 +185,10 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           ...(form.note.trim() ? { note: form.note.trim() } : {}),
           lines: lines.map((l) => ({ productId: l.product.id, qty: String(l.qty) })),
           ...(form.ageConfirmed ? { ageConfirmed: true } : {}),
+          ...(form.fulfilment === 'delivery' && form.deliveryZone
+            ? { deliveryZone: form.deliveryZone }
+            : {}),
+          ...(form.paymentMethod ? { paymentMethod: form.paymentMethod } : {}),
         }),
       });
       if (r.status === 409) {
@@ -192,15 +196,21 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
         return;
       }
       if (r.status === 400) {
-        const err = (await r.json().catch(() => ({}))) as { code?: string };
+        const err = (await r.json().catch(() => ({}))) as {
+          code?: string;
+          details?: { minTotal?: string };
+        };
         if (err.code === 'ORDER_BELOW_MINIMUM') {
-          setError(t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) }));
+          const amount = err.details?.minTotal ?? minOrderTotal.toString();
+          setError(t('shop.public.belowMinimum', { amount: formatSom(amount) }));
           return;
         }
         const ruleMessage: Record<string, string> = {
           AGE_CONFIRMATION_REQUIRED: t('shop.public.ageRequired'),
           DELIVERY_NOT_ALLOWED: t('shop.public.pickupOnly'),
           QTY_RULE_VIOLATION: t('shop.public.qtyRule'),
+          DELIVERY_ZONE_REQUIRED: t('shop.public.zoneRequired'),
+          PAYMENT_METHOD_NOT_OFFERED: t('shop.public.checkForm'),
         };
         if (err.code !== undefined && ruleMessage[err.code] !== undefined) {
           setError(ruleMessage[err.code]);
@@ -624,6 +634,12 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           fulfilmentModes={fulfilmentModes}
           minOrderTotal={minOrderTotal}
           ageConfirmationRequired={data?.shop.ageConfirmationRequired ?? true}
+          delivery={{
+            fee: BigInt(data?.shop.deliveryFee ?? '0'),
+            freeFrom: BigInt(data?.shop.deliveryFreeFrom ?? '0'),
+            zones: data?.shop.deliveryZones ?? [],
+          }}
+          paymentMethods={data?.shop.paymentMethods ?? ['cash']}
           sending={sending}
           error={error}
           onClose={closeCart}

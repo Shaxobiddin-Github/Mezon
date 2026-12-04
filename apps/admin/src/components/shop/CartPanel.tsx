@@ -1,4 +1,4 @@
-import type { PublicShopProductDto } from '@mezon/contracts';
+import type { PublicDeliveryZoneDto, PublicShopProductDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import React, { useState } from 'react';
 import { formatSom } from '../../utils/format.js';
@@ -24,6 +24,38 @@ export interface CheckoutForm {
   readonly note: string;
   /** The shopper ticked "I am old enough" (asked only when the cart has age-limited goods). */
   readonly ageConfirmed?: boolean;
+  /** Delivery zone id (when the merchant has zones). */
+  readonly deliveryZone?: string;
+  readonly paymentMethod?: 'cash' | 'card' | 'transfer';
+}
+
+export interface DeliveryRules {
+  /** Fee without zones and the goods total from which delivery is free (0 = never), tiyin. */
+  readonly fee: bigint;
+  readonly freeFrom: bigint;
+  readonly zones: readonly PublicDeliveryZoneDto[];
+}
+
+/** Fee and minimum in force for the chosen way and zone (zone values win where set). */
+export function deliveryQuote(
+  rules: DeliveryRules,
+  form: Pick<CheckoutForm, 'fulfilment' | 'deliveryZone'>,
+  goodsTotal: bigint,
+  shopMinimum: bigint,
+): { readonly fee: bigint; readonly minimum: bigint; readonly zoneMissing: boolean } {
+  if (form.fulfilment !== 'delivery') return { fee: 0n, minimum: shopMinimum, zoneMissing: false };
+  let fee = rules.fee;
+  let freeFrom = rules.freeFrom;
+  let minimum = shopMinimum;
+  if (rules.zones.length > 0) {
+    const zone = rules.zones.find((z) => z.id === form.deliveryZone);
+    if (zone === undefined) return { fee: 0n, minimum, zoneMissing: true };
+    fee = BigInt(zone.fee);
+    if (BigInt(zone.freeFrom) > 0n) freeFrom = BigInt(zone.freeFrom);
+    if (BigInt(zone.minOrder) > minimum) minimum = BigInt(zone.minOrder);
+  }
+  if (freeFrom > 0n && goodsTotal >= freeFrom) fee = 0n;
+  return { fee, minimum, zoneMissing: false };
 }
 
 /** C33: the cart (lines, quantities, total) and, on the next step, the order form. */
@@ -37,6 +69,9 @@ export const CartPanel: React.FC<{
   readonly minOrderTotal?: bigint;
   /** Age-limited goods need the shopper's tick (merchant setting, on by default). */
   readonly ageConfirmationRequired?: boolean;
+  readonly delivery?: DeliveryRules;
+  /** Payment methods the merchant takes at hand-over. */
+  readonly paymentMethods?: readonly ('cash' | 'card' | 'transfer')[];
   readonly sending: boolean;
   readonly error: string | null;
   readonly onClose: () => void;
@@ -52,6 +87,8 @@ export const CartPanel: React.FC<{
   fulfilmentModes = ['pickup', 'delivery'],
   minOrderTotal = 0n,
   ageConfirmationRequired = true,
+  delivery = { fee: 0n, freeFrom: 0n, zones: [] },
+  paymentMethods = ['cash'],
   sending,
   error,
   onClose,
@@ -70,17 +107,21 @@ export const CartPanel: React.FC<{
   const nameBad = form.name.trim().length < 2;
   const phoneBad = !isValidPhone(form.phone);
   const addressBad = form.fulfilment === 'delivery' && form.address.trim().length < 3;
-  const belowMinimum = total < minOrderTotal;
+  const quote = deliveryQuote(delivery, form, total, minOrderTotal);
+  const belowMinimum = total < quote.minimum;
+  const zoneBad = quote.zoneMissing;
+  const payment = form.paymentMethod ?? paymentMethods[0] ?? 'cash';
   const pickupOnly = pickupOnlyLines(lines);
   const deliveryBad = form.fulfilment === 'delivery' && pickupOnly.length > 0;
   const minAge = ageConfirmationRequired ? cartMinAge(lines) : null;
   const ageBad = minAge !== null && form.ageConfirmed !== true;
-  const invalid = nameBad || phoneBad || addressBad || belowMinimum || deliveryBad || ageBad;
+  const invalid =
+    nameBad || phoneBad || addressBad || belowMinimum || deliveryBad || ageBad || zoneBad;
   const count = lines.length;
 
   const place = () => {
     setTouched(true);
-    if (!invalid) onPlace(form);
+    if (!invalid) onPlace({ ...form, paymentMethod: payment });
   };
 
   const fieldClass = (bad: boolean) =>
@@ -299,6 +340,49 @@ export const CartPanel: React.FC<{
                   )}
                 </div>
               )}
+              {form.fulfilment === 'delivery' && delivery.zones.length > 0 && (
+                <div>
+                  <select
+                    className={fieldClass(zoneBad)}
+                    value={form.deliveryZone ?? ''}
+                    data-testid="shop-zone"
+                    onChange={(e) => set('deliveryZone', e.target.value || undefined)}
+                  >
+                    <option value="">{t('shop.public.zonePick')}</option>
+                    {delivery.zones.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.name} · {BigInt(z.fee) > 0n ? formatSom(z.fee) : t('shop.public.free')}
+                      </option>
+                    ))}
+                  </select>
+                  {touched && zoneBad && (
+                    <p className="mt-1 text-xs text-red-600">{t('shop.public.zoneRequired')}</p>
+                  )}
+                </div>
+              )}
+              {paymentMethods.length > 0 && (
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-bold text-slate-900">{t('shop.public.payment')}</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {paymentMethods.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={payment === m}
+                        data-testid={`shop-pay-${m}`}
+                        onClick={() => set('paymentMethod', m)}
+                        className={`rounded-xl px-3 py-2 text-sm font-semibold ring-1 ${
+                          payment === m
+                            ? 'bg-indigo-50 text-indigo-700 ring-2 ring-indigo-500'
+                            : 'bg-white text-slate-700 ring-slate-200'
+                        }`}
+                      >
+                        {t(`shop.public.pay.${m}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <textarea
                 className={fieldClass(false)}
                 rows={2}
@@ -333,6 +417,17 @@ export const CartPanel: React.FC<{
                     <span className="shrink-0 tabular-nums">{formatSom(l.total.toString())}</span>
                   </li>
                 ))}
+                {form.fulfilment === 'delivery' && !zoneBad && (
+                  <li
+                    className="flex justify-between gap-3 text-slate-600"
+                    data-testid="shop-delivery-fee"
+                  >
+                    <span>{t('shop.public.deliveryFee')}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {quote.fee > 0n ? formatSom(quote.fee.toString()) : t('shop.public.free')}
+                    </span>
+                  </li>
+                )}
               </ul>
             </section>
           </div>
@@ -344,7 +439,7 @@ export const CartPanel: React.FC<{
           <div className="flex items-baseline justify-between">
             <span className="text-sm text-slate-500">{t('shop.public.total')}</span>
             <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-              {formatSom(total.toString())}
+              {formatSom((total + quote.fee).toString())}
             </span>
           </div>
           {belowMinimum && (
@@ -352,7 +447,7 @@ export const CartPanel: React.FC<{
               className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"
               data-testid="shop-below-minimum"
             >
-              {t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) })}
+              {t('shop.public.belowMinimum', { amount: formatSom(quote.minimum.toString()) })}
             </p>
           )}
           {error && (

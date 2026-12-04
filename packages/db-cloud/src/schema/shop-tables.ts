@@ -66,6 +66,17 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     accessTokenHash: text('access_token_hash').notNull(),
     /** Where the order came from: the public shop or staff in the cabinet (phone order). */
     channel: text('channel').notNull().default('online'),
+    /** Delivery fee included in `total_tiyin` (0 for pickup or free delivery). */
+    deliveryFeeTiyin: pgBigint('delivery_fee_tiyin')
+      .notNull()
+      .default(sql`0`),
+    /** The merchant's delivery zone the shopper chose (its id in the setting), if any. */
+    deliveryZone: text('delivery_zone'),
+    /** How the customer pays at hand-over: cash, card (terminal) or transfer. */
+    paymentMethod: text('payment_method').notNull().default('cash'),
+    /** The merchant's own courier for this order (name and phone), set in the cabinet. */
+    courierName: text('courier_name'),
+    courierPhone: text('courier_phone'),
   }),
   (self) => [
     uniqueIndex('uidx_cloud_shop_orders_no').on(self.organizationId, self.shopId, self.orderNo),
@@ -77,6 +88,11 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     ),
     check('chk_cloud_shop_orders_total', sql`${self.totalTiyin} >= 0`),
     check('chk_cloud_shop_orders_channel', sql`${self.channel} IN ('online', 'cabinet')`),
+    check('chk_cloud_shop_orders_delivery_fee', sql`${self.deliveryFeeTiyin} >= 0`),
+    check(
+      'chk_cloud_shop_orders_payment_method',
+      sql`${self.paymentMethod} IN ('cash', 'card', 'transfer')`,
+    ),
     check('chk_cloud_shop_orders_phone', sql`${self.customerPhone} ~ '^\\+?[0-9]{9,15}$'`),
   ],
 );

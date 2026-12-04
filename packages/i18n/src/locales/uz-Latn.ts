@@ -1384,6 +1384,18 @@ export const UZ_LATN_MESSAGES = {
   'admin.phoneOrder.submit': 'Buyurtmani yaratish',
   'admin.phoneOrder.fill': 'Mijoz ismi, telefoni va kamida bitta tovar kerak',
   'admin.phoneOrder.tag': 'Telefon',
+  'shop.public.zonePick': 'Yetkazish hududini tanlang',
+  'shop.public.zoneRequired': 'Yetkazish hududini tanlang',
+  'shop.public.free': 'bepul',
+  'shop.public.payment': 'Toʻlov usuli',
+  'shop.public.pay.cash': 'Naqd',
+  'shop.public.pay.card': 'Karta (terminal)',
+  'shop.public.pay.transfer': 'Oʻtkazma',
+  'shop.public.deliveryFee': 'Yetkazib berish',
+  'shop.public.courier': 'Buyurtmani {name} olib boradi',
+  'admin.courier.name': 'Kuryer ismi',
+  'admin.courier.phone': 'Kuryer telefoni',
+  'admin.courier.save': 'Kuryerni biriktirish',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

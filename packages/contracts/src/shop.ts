@@ -16,6 +16,17 @@ export const ShopSlugSchema = z
 export const ShopOrderStatusSchema = z.enum(['new', 'accepted', 'ready', 'done', 'cancelled']);
 export type ShopOrderStatusDto = z.infer<typeof ShopOrderStatusSchema>;
 export const ShopFulfilmentSchema = z.enum(['pickup', 'delivery']);
+export const ShopPaymentMethodSchema = z.enum(['cash', 'card', 'transfer']);
+
+/** A delivery zone of the merchant's own couriers, as the shopper sees it (tiyin). */
+export const PublicDeliveryZoneSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  fee: DecimalString,
+  freeFrom: DecimalString,
+  minOrder: DecimalString,
+});
+export type PublicDeliveryZoneDto = z.infer<typeof PublicDeliveryZoneSchema>;
 
 export const PublicShopProductSchema = z.object({
   id: z.string(),
@@ -50,6 +61,13 @@ export const PublicShopResponseSchema = z.object({
     minOrderTotal: DecimalString.optional(),
     /** Age-limited goods need the shopper's "I am old enough" tick (merchant setting). */
     ageConfirmationRequired: z.boolean().optional(),
+    /** Delivery price without zones, and the goods total from which delivery is free ("0" = never). */
+    deliveryFee: DecimalString.optional(),
+    deliveryFreeFrom: DecimalString.optional(),
+    /** The merchant's zones; when present the shopper picks one for delivery. */
+    deliveryZones: z.array(PublicDeliveryZoneSchema).optional(),
+    /** How the shopper may pay at hand-over. */
+    paymentMethods: z.array(ShopPaymentMethodSchema).min(1).optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });
@@ -73,6 +91,9 @@ export const PlaceShopOrderRequestSchema = z.strictObject({
     .max(50),
   /** The shopper ticked "I am old enough" (needed when the cart has age-limited goods). */
   ageConfirmed: z.boolean().optional(),
+  /** Delivery zone id (required for delivery when the merchant has zones). */
+  deliveryZone: z.string().max(40).optional(),
+  paymentMethod: ShopPaymentMethodSchema.optional(),
 });
 export type PlaceShopOrderRequestDto = z.infer<typeof PlaceShopOrderRequestSchema>;
 
@@ -97,6 +118,13 @@ export const ShopOrderDtoSchema = z.object({
   total: DecimalString,
   /** "online" (public shop) or "cabinet" (staff took it by phone). */
   channel: z.enum(['online', 'cabinet']).optional(),
+  /** Delivery fee included in `total`. */
+  deliveryFee: DecimalString.optional(),
+  deliveryZone: z.string().nullable().optional(),
+  paymentMethod: ShopPaymentMethodSchema.optional(),
+  /** The merchant's own courier (shown to the customer once assigned). */
+  courierName: z.string().nullable().optional(),
+  courierPhone: z.string().nullable().optional(),
   createdAtMs: DecimalString,
   updatedAtMs: DecimalString,
   lines: z.array(ShopOrderLineDtoSchema),
@@ -170,7 +198,20 @@ export const CreateCabinetShopOrderRequestSchema = z.strictObject({
     .array(z.strictObject({ productId: z.string().uuid(), qty: DecimalString }))
     .min(1)
     .max(50),
+  deliveryZone: z.string().max(40).optional(),
+  paymentMethod: ShopPaymentMethodSchema.optional(),
 });
 export type CreateCabinetShopOrderRequestDto = z.infer<typeof CreateCabinetShopOrderRequestSchema>;
+
+/** The merchant's own courier for an order; null clears it. */
+export const SetShopOrderCourierRequestSchema = z.strictObject({
+  courier: z
+    .strictObject({
+      name: z.string().trim().min(2).max(80),
+      phone: ShopPhoneSchema.nullable().optional(),
+    })
+    .nullable(),
+});
+export type SetShopOrderCourierRequestDto = z.infer<typeof SetShopOrderCourierRequestSchema>;
 
 export const SetShopOrderStatusRequestSchema = z.strictObject({ status: ShopOrderStatusSchema });
