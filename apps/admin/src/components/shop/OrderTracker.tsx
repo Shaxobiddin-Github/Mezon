@@ -75,6 +75,22 @@ export const OrderTracker: React.FC<{
             })}
           </ol>
         )}
+        {order.courierName && !closed && (
+          <p
+            className="mt-4 rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900"
+            data-testid="shop-courier"
+          >
+            {t('shop.public.courier', { name: order.courierName })}
+            {order.courierPhone && (
+              <>
+                {' · '}
+                <a className="font-semibold underline" href={`tel:${order.courierPhone}`}>
+                  {order.courierPhone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-2">
           {shopPhone && (
             <a

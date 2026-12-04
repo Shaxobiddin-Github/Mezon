@@ -2,6 +2,20 @@ import { z } from 'zod';
 import { defineSetting } from './settings/registry.js';
 
 const GROUP = "Onlayn do'kon";
+const DELIVERY = 'Yetkazib berish';
+
+/** One delivery zone of the merchant's own couriers. */
+const DeliveryZoneSchema = z.strictObject({
+  /** Short stable code, e.g. "markaz". */
+  id: z.string().regex(/^[a-z0-9_-]{1,40}$/),
+  name: z.string().trim().min(1).max(60),
+  feeTiyin: z.number().int().min(0).max(10_000_000_000),
+  /** Free delivery from this goods total; 0 = never free (the shop-wide rule applies). */
+  freeFromTiyin: z.number().int().min(0).max(100_000_000_000).default(0),
+  /** Smallest goods total for this zone; 0 = the shop minimum. */
+  minOrderTiyin: z.number().int().min(0).max(100_000_000_000).default(0),
+});
+export type DeliveryZone = z.infer<typeof DeliveryZoneSchema>;
 
 /**
  * Online shop rules the merchant chooses (per organization or per branch). The platform may
@@ -52,6 +66,55 @@ export const SHOP_SETTINGS = {
     defaultValue: false,
     scopes: ['region', 'organization', 'store'],
     merchantEditable: true,
+  }),
+  deliveryFeeTiyin: defineSetting({
+    key: 'shop.delivery.fee_tiyin',
+    group: DELIVERY,
+    title: 'Yetkazib berish narxi',
+    hint: "Zonalar kiritilmagan bo'lsa, har bir yetkazishga shu narx qo'shiladi. 0 bo'lsa bepul.",
+    schema: z.number().int().min(0).max(10_000_000_000),
+    defaultValue: 0,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'money',
+  }),
+  deliveryFreeFromTiyin: defineSetting({
+    key: 'shop.delivery.free_from_tiyin',
+    group: DELIVERY,
+    title: 'Shu summadan yetkazish bepul',
+    hint: "Savatdagi tovarlar summasi shunga yetsa, yetkazish haqi olinmaydi. 0 bo'lsa bu qoida yo'q.",
+    schema: z.number().int().min(0).max(100_000_000_000),
+    defaultValue: 0,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    unit: 'money',
+  }),
+  deliveryZones: defineSetting<DeliveryZone[]>({
+    key: 'shop.delivery.zones',
+    group: DELIVERY,
+    title: 'Yetkazish zonalari',
+    hint: "Har bir zona: id (lotin harflarda), nomi, narxi (feeTiyin), bepul chegarasi (freeFromTiyin) va eng kam summa (minOrderTiyin). Ro'yxat bo'sh bo'lsa, bitta umumiy narx ishlaydi.",
+    schema: z
+      .array(DeliveryZoneSchema)
+      .max(50)
+      .refine((a) => new Set(a.map((z) => z.id)).size === a.length, 'Zone ids must be unique'),
+    defaultValue: [],
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  paymentMethods: defineSetting<('cash' | 'card' | 'transfer')[]>({
+    key: 'shop.payment.methods',
+    group: GROUP,
+    title: "Qabul qilinadigan to'lov usullari",
+    hint: "Xaridor buyurtmada shulardan birini tanlaydi va topshirishda to'laydi.",
+    schema: z
+      .array(z.enum(['cash', 'card', 'transfer']))
+      .min(1)
+      .refine((a) => new Set(a).size === a.length, 'No duplicates'),
+    defaultValue: ['cash', 'card'],
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+    options: { cash: 'Naqd', card: 'Karta (terminal)', transfer: "O'tkazma" },
   }),
   stockDeductOn: defineSetting<'accepted' | 'ready' | 'done' | 'never'>({
     key: 'shop.orders.stock_deduct_on',

@@ -998,6 +998,11 @@ export {
   AdminShopOrdersResponseSchema,
   SetShopOrderStatusRequestSchema,
   CreateCabinetShopOrderRequestSchema,
+  SetShopOrderCourierRequestSchema,
+  type SetShopOrderCourierRequestDto,
+  ShopPaymentMethodSchema,
+  PublicDeliveryZoneSchema,
+  type PublicDeliveryZoneDto,
   type CreateCabinetShopOrderRequestDto,
 } from './shop.js';
 

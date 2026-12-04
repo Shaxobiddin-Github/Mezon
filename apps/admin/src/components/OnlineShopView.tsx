@@ -43,6 +43,51 @@ const EMPTY: AdminShopSettingsDto = {
   isEnabled: true,
 };
 
+/** The merchant's own courier for a delivery order (name and optional phone). */
+const CourierField: React.FC<{
+  readonly order: ShopOrderDto;
+  readonly onSaved: (o: ShopOrderDto) => void;
+  readonly onError: (message: string) => void;
+}> = ({ order, onSaved, onError }) => {
+  const [name, setName] = useState(order.courierName ?? '');
+  const [phone, setPhone] = useState(order.courierPhone ?? '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const res = await adminApi.setShopOrderCourier(
+        order.id,
+        name.trim() ? { name: name.trim(), phone: phone.trim() || null } : null,
+      );
+      onSaved(res.order);
+    } catch (err) {
+      onError(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="courier-field">
+      <input
+        className="w-36 rounded-lg border border-slate-200 px-2 py-1 text-base"
+        placeholder={t('admin.courier.name')}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <input
+        className="w-40 rounded-lg border border-slate-200 px-2 py-1 text-base"
+        placeholder={t('admin.courier.phone')}
+        inputMode="tel"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+      />
+      <button type="button" className="btn btn-soft" disabled={busy} onClick={() => void save()}>
+        {t('admin.courier.save')}
+      </button>
+    </div>
+  );
+};
+
 /**
  * V2 / F5 cabinet page "Onlayn do'kon": the shop link (with a QR to print), which products are on
  * sale online, and the orders customers placed.
@@ -328,6 +373,12 @@ export const OnlineShopView: React.FC = () => {
                     ? `${t('admin.shop.delivery')}: ${o.address ?? ''}`
                     : t('admin.shop.pickup')}
                   {o.note && <div className="mt-1 text-slate-500">{o.note}</div>}
+                  <div className="mt-1 text-xs text-slate-500">
+                    {o.paymentMethod && t(`shop.public.pay.${o.paymentMethod}`)}
+                    {o.deliveryFee && BigInt(o.deliveryFee) > 0n
+                      ? ` · ${t('shop.public.deliveryFee')}: ${formatSom(o.deliveryFee)}`
+                      : ''}
+                  </div>
                 </div>
                 <ul className="space-y-0.5 text-sm text-slate-600">
                   {o.lines.map((l) => (
@@ -339,6 +390,15 @@ export const OnlineShopView: React.FC = () => {
                     </li>
                   ))}
                 </ul>
+                {o.fulfilment === 'delivery' && NEXT[o.status].length > 0 && (
+                  <CourierField
+                    order={o}
+                    onSaved={(next) =>
+                      setOrders((prev) => prev.map((x) => (x.id === next.id ? next : x)))
+                    }
+                    onError={setError}
+                  />
+                )}
                 {NEXT[o.status].length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {NEXT[o.status].map((s) => (

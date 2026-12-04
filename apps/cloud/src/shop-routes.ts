@@ -5,6 +5,7 @@ import {
   type PublicShopResponseDto,
   SaveAdminShopRequestSchema,
   SetShopOrderStatusRequestSchema,
+  SetShopOrderCourierRequestSchema,
   CreateCabinetShopOrderRequestSchema,
   SetShopProductsRequestSchema,
   ShopOrderStatusSchema,
@@ -50,6 +51,11 @@ export function toShopOrderDto(o: ShopOrderRow): ShopOrderDto {
     status: o.status,
     total: o.totalTiyin.toString(),
     channel: o.channel,
+    deliveryFee: o.deliveryFeeTiyin.toString(),
+    deliveryZone: o.deliveryZone,
+    paymentMethod: o.paymentMethod,
+    courierName: o.courierName,
+    courierPhone: o.courierPhone,
     createdAtMs: o.createdAtMs.toString(),
     updatedAtMs: o.updatedAtMs.toString(),
     lines: o.lines.map((l) => ({
@@ -96,9 +102,16 @@ export function formatNewOrderMessage(shopTitle: string, o: ShopOrderRow): strin
     `${o.customerName}, ${o.customerPhone}`,
     o.fulfilment === 'delivery' ? `Yetkazib berish: ${o.address ?? ''}` : 'Olib ketadi',
     lines,
-    `Jami: ${som(o.totalTiyin)} soʻm`,
+    ...(o.deliveryFeeTiyin > 0n ? [`Yetkazish: ${som(o.deliveryFeeTiyin)} soʻm`] : []),
+    `Jami: ${som(o.totalTiyin)} soʻm · ${PAYMENT_LABEL[o.paymentMethod]}`,
   ].join('\n');
 }
+
+const PAYMENT_LABEL: Record<ShopOrderRow['paymentMethod'], string> = {
+  cash: 'naqd',
+  card: 'karta',
+  transfer: 'oʻtkazma',
+};
 
 /**
  * V2 / F5 online shop:
@@ -140,6 +153,10 @@ export function registerShopRoutes(
         minOrderTotalTiyin: BigInt(SHOP_SETTINGS.minOrderTotalTiyin.defaultValue),
         ageConfirmationRequired: SHOP_SETTINGS.ageConfirmationRequired.defaultValue,
         prescriptionOnline: SHOP_SETTINGS.prescriptionOnline.defaultValue,
+        deliveryFeeTiyin: BigInt(SHOP_SETTINGS.deliveryFeeTiyin.defaultValue),
+        deliveryFreeFromTiyin: BigInt(SHOP_SETTINGS.deliveryFreeFromTiyin.defaultValue),
+        deliveryZones: SHOP_SETTINGS.deliveryZones.defaultValue,
+        paymentMethods: SHOP_SETTINGS.paymentMethods.defaultValue,
       };
     }
     let regionId: string | null = null;
@@ -152,18 +169,76 @@ export function registerShopRoutes(
       }
     }
     const ctx = { organizationId: shop.organizationId, storeId: shop.storeId, regionId };
-    const [fulfilmentModes, minTotal, ageConfirmationRequired, prescriptionOnline] =
-      await Promise.all([
-        o.settings.get(SHOP_SETTINGS.fulfilmentModes, ctx),
-        o.settings.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
-        o.settings.get(SHOP_SETTINGS.ageConfirmationRequired, ctx),
-        o.settings.get(SHOP_SETTINGS.prescriptionOnline, ctx),
-      ]);
+    const s = o.settings;
+    const [
+      fulfilmentModes,
+      minTotal,
+      ageConfirmationRequired,
+      prescriptionOnline,
+      deliveryFee,
+      deliveryFreeFrom,
+      deliveryZones,
+      paymentMethods,
+    ] = await Promise.all([
+      s.get(SHOP_SETTINGS.fulfilmentModes, ctx),
+      s.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
+      s.get(SHOP_SETTINGS.ageConfirmationRequired, ctx),
+      s.get(SHOP_SETTINGS.prescriptionOnline, ctx),
+      s.get(SHOP_SETTINGS.deliveryFeeTiyin, ctx),
+      s.get(SHOP_SETTINGS.deliveryFreeFromTiyin, ctx),
+      s.get(SHOP_SETTINGS.deliveryZones, ctx),
+      s.get(SHOP_SETTINGS.paymentMethods, ctx),
+    ]);
     return {
       fulfilmentModes,
       minOrderTotalTiyin: BigInt(minTotal),
       ageConfirmationRequired,
       prescriptionOnline,
+      deliveryFeeTiyin: BigInt(deliveryFee),
+      deliveryFreeFromTiyin: BigInt(deliveryFreeFrom),
+      deliveryZones,
+      paymentMethods,
+    };
+  };
+
+  type ShopRules = Awaited<ReturnType<typeof shopRules>>;
+
+  /**
+   * Delivery terms of an order: the zone's fee, free-from and minimum (or the shop-wide fee
+   * without zones), and the minimum goods total in force. A string is the error code to answer.
+   */
+  const deliveryTerms = (
+    rules: ShopRules,
+    fulfilment: 'pickup' | 'delivery',
+    zoneId: string | undefined,
+  ):
+    | {
+        readonly delivery?: { feeTiyin: bigint; freeFromTiyin: bigint; zone: string | null };
+        readonly minTotalTiyin: bigint;
+      }
+    | 'DELIVERY_ZONE_REQUIRED' => {
+    if (fulfilment !== 'delivery') return { minTotalTiyin: rules.minOrderTotalTiyin };
+    if (rules.deliveryZones.length === 0) {
+      return {
+        delivery: {
+          feeTiyin: rules.deliveryFeeTiyin,
+          freeFromTiyin: rules.deliveryFreeFromTiyin,
+          zone: null,
+        },
+        minTotalTiyin: rules.minOrderTotalTiyin,
+      };
+    }
+    const zone = rules.deliveryZones.find((z) => z.id === zoneId);
+    if (zone === undefined) return 'DELIVERY_ZONE_REQUIRED';
+    const zoneMin = BigInt(zone.minOrderTiyin);
+    return {
+      delivery: {
+        feeTiyin: BigInt(zone.feeTiyin),
+        freeFromTiyin:
+          zone.freeFromTiyin > 0 ? BigInt(zone.freeFromTiyin) : rules.deliveryFreeFromTiyin,
+        zone: zone.id,
+      },
+      minTotalTiyin: zoneMin > rules.minOrderTotalTiyin ? zoneMin : rules.minOrderTotalTiyin,
     };
   };
   const fail = (reply: FastifyReply, err: unknown) => {
@@ -177,6 +252,23 @@ export function registerShopRoutes(
     }
     throw err;
   };
+  const ruleError = (
+    reply: FastifyReply,
+    code: 'DELIVERY_ZONE_REQUIRED' | 'PAYMENT_METHOD_NOT_OFFERED',
+    rules: ShopRules,
+  ) =>
+    reply.code(400).send({
+      error: code,
+      code,
+      message:
+        code === 'DELIVERY_ZONE_REQUIRED'
+          ? 'Choose one of the delivery zones'
+          : 'This shop does not take this payment method',
+      details:
+        code === 'DELIVERY_ZONE_REQUIRED'
+          ? { zones: rules.deliveryZones.map((z) => z.id) }
+          : { offered: rules.paymentMethods },
+    });
   const bad = (reply: FastifyReply, message = 'Validation Error') =>
     reply.code(400).send({ error: 'VALIDATION_ERROR', code: 'VALIDATION_ERROR', message });
   const uuid = (raw: string): UuidV7 | null => {
@@ -213,6 +305,16 @@ export function registerShopRoutes(
           fulfilmentModes: [...rules.fulfilmentModes],
           minOrderTotal: rules.minOrderTotalTiyin.toString(),
           ageConfirmationRequired: rules.ageConfirmationRequired,
+          deliveryFee: rules.deliveryFeeTiyin.toString(),
+          deliveryFreeFrom: rules.deliveryFreeFromTiyin.toString(),
+          deliveryZones: rules.deliveryZones.map((z) => ({
+            id: z.id,
+            name: z.name,
+            fee: String(z.feeTiyin),
+            freeFrom: String(z.freeFromTiyin),
+            minOrder: String(z.minOrderTiyin),
+          })),
+          paymentMethods: [...rules.paymentMethods],
         },
         products: products.map((p) => ({
           id: p.productId,
@@ -282,6 +384,12 @@ export function registerShopRoutes(
       if (d.fulfilment === 'delivery' && (d.address ?? '').length < 5) {
         return bad(reply, 'Address is required for delivery');
       }
+      const terms = deliveryTerms(rules, d.fulfilment, d.deliveryZone);
+      if (terms === 'DELIVERY_ZONE_REQUIRED') return ruleError(reply, terms, rules);
+      const paymentMethod = d.paymentMethod ?? rules.paymentMethods[0] ?? 'cash';
+      if (!rules.paymentMethods.includes(paymentMethod)) {
+        return ruleError(reply, 'PAYMENT_METHOD_NOT_OFFERED', rules);
+      }
       const lines: { productId: UuidV7; qtyMilli: bigint }[] = [];
       for (const l of d.lines) {
         const id = uuid(l.productId);
@@ -302,7 +410,9 @@ export function registerShopRoutes(
           lines,
           accessTokenHash: sha256(accessToken),
           nowMs: o.clock.nowMs(),
-          minTotalTiyin: rules.minOrderTotalTiyin,
+          minTotalTiyin: terms.minTotalTiyin,
+          ...(terms.delivery ? { delivery: terms.delivery } : {}),
+          paymentMethod,
           ageConfirmed: d.ageConfirmed === true,
           requireAgeConfirmation: rules.ageConfirmationRequired,
           allowPrescription: rules.prescriptionOnline,
@@ -479,6 +589,10 @@ export function registerShopRoutes(
     if (settings === null) {
       return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
     }
+    const rules = await shopRules({ organizationId: org, storeId: settings.storeId });
+    const terms = deliveryTerms(rules, d.fulfilment, d.deliveryZone);
+    if (terms === 'DELIVERY_ZONE_REQUIRED') return ruleError(reply, terms, rules);
+    const paymentMethod = d.paymentMethod ?? rules.paymentMethods[0] ?? 'cash';
     const lines: { productId: UuidV7; qtyMilli: bigint }[] = [];
     for (const l of d.lines) {
       const id = uuid(l.productId);
@@ -489,6 +603,8 @@ export function registerShopRoutes(
     try {
       const order = await o.store.placeOrder({
         shop: { organizationId: org, storeId: settings.storeId, shopId: settings.id },
+        ...(terms.delivery ? { delivery: terms.delivery } : {}),
+        paymentMethod,
         customerName: d.customerName,
         customerPhone: d.customerPhone,
         fulfilment: d.fulfilment,
@@ -511,6 +627,29 @@ export function registerShopRoutes(
       return fail(reply, err);
     }
   });
+
+  // The merchant's own courier for an order: the customer sees the name and phone.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/shop/orders/:id/courier',
+    pre,
+    async (req, reply) => {
+      const id = uuid(req.params.id);
+      const body = SetShopOrderCourierRequestSchema.safeParse(req.body);
+      if (id === null || !body.success) return bad(reply);
+      const c = body.data.courier;
+      try {
+        const order = await o.store.setOrderCourier({
+          organizationId: req.user!.org,
+          orderId: id,
+          courier: c === null ? null : { name: c.name, phone: c.phone ?? null },
+          nowMs: o.clock.nowMs(),
+        });
+        return { order: toShopOrderDto(order) };
+      } catch (err) {
+        return fail(reply, err);
+      }
+    },
+  );
 
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/shop/orders/:id/status',

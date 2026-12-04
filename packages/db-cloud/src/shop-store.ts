@@ -11,6 +11,7 @@ import { withPgTenantContext } from './connection.js';
 
 export type ShopOrderStatus = 'new' | 'accepted' | 'ready' | 'done' | 'cancelled';
 export type ShopFulfilment = 'pickup' | 'delivery';
+export type ShopPaymentMethod = 'cash' | 'card' | 'transfer';
 
 export interface ShopSettings {
   readonly id: string;
@@ -100,6 +101,11 @@ export interface ShopOrderRow {
   readonly status: ShopOrderStatus;
   readonly totalTiyin: bigint;
   readonly channel: 'online' | 'cabinet';
+  readonly deliveryFeeTiyin: bigint;
+  readonly deliveryZone: string | null;
+  readonly paymentMethod: ShopPaymentMethod;
+  readonly courierName: string | null;
+  readonly courierPhone: string | null;
   readonly createdAtMs: bigint;
   readonly updatedAtMs: bigint;
   readonly lines: readonly ShopOrderLineRow[];
@@ -372,6 +378,13 @@ export class CloudShopStore {
     readonly allowPrescription?: boolean;
     /** Staff entered it in the cabinet (phone order); default the public shop. */
     readonly channel?: 'online' | 'cabinet';
+    /** Delivery: the fee (tiyin), waived when the goods total reaches `freeFromTiyin` (> 0). */
+    readonly delivery?: {
+      readonly feeTiyin: bigint;
+      readonly freeFromTiyin: bigint;
+      readonly zone: string | null;
+    };
+    readonly paymentMethod?: ShopPaymentMethod;
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -467,6 +480,11 @@ export class CloudShopStore {
           details: { minTotal: minTotal.toString(), total: total.toString() },
         });
       }
+      const delivery = params.fulfilment === 'delivery' ? params.delivery : undefined;
+      const deliveryFee =
+        delivery === undefined || (delivery.freeFromTiyin > 0n && total >= delivery.freeFromTiyin)
+          ? 0n
+          : delivery.feeTiyin;
       const no = await client.query<{ n: number }>(
         `UPDATE cloud_shops SET next_order_no = next_order_no + 1, updated_at_ms = $3
           WHERE organization_id = $1 AND id = $2 AND is_enabled
@@ -479,8 +497,10 @@ export class CloudShopStore {
       await client.query(
         `INSERT INTO cloud_shop_orders (id, organization_id, created_at_ms, updated_at_ms, shop_id,
                 store_id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
-                total_tiyin, access_token_hash, channel)
-         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14)`,
+                total_tiyin, access_token_hash, channel, delivery_fee_tiyin, delivery_zone,
+                payment_method)
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'new', $12, $13, $14, $15, $16,
+                 $17)`,
         [
           orderId,
           orgId,
@@ -493,9 +513,12 @@ export class CloudShopStore {
           params.fulfilment,
           params.address,
           params.note,
-          total,
+          total + deliveryFee,
           params.accessTokenHash,
           params.channel ?? 'online',
+          deliveryFee,
+          delivery?.zone ?? null,
+          params.paymentMethod ?? 'cash',
         ],
       );
       for (const l of lines) {
@@ -561,6 +584,36 @@ export class CloudShopStore {
         if (o) out.push(o);
       }
       return out;
+    });
+  }
+
+  /** The merchant's own courier for an open order (null clears it). */
+  async setOrderCourier(params: {
+    readonly organizationId: UuidV7;
+    readonly orderId: UuidV7;
+    readonly courier: { readonly name: string; readonly phone: string | null } | null;
+    readonly nowMs: UnixMs;
+  }): Promise<ShopOrderRow> {
+    return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      const upd = await client.query(
+        `UPDATE cloud_shop_orders SET courier_name = $3, courier_phone = $4, updated_at_ms = $5
+          WHERE organization_id = $1 AND id = $2 AND status IN ('new', 'accepted', 'ready')`,
+        [
+          params.organizationId,
+          params.orderId,
+          params.courier?.name ?? null,
+          params.courier?.phone ?? null,
+          params.nowMs,
+        ],
+      );
+      if (upd.rowCount !== 1) {
+        const cur = await readOrder(client, params.organizationId, params.orderId);
+        if (!cur) throw new DomainError('ORDER_NOT_FOUND', 'Order not found');
+        throw new DomainError('ORDER_INVALID_TRANSITION', 'The order is already closed');
+      }
+      const next = await readOrder(client, params.organizationId, params.orderId);
+      if (!next) throw new Error('order vanished');
+      return next;
     });
   }
 
@@ -643,11 +696,17 @@ async function readOrder(
     status: ShopOrderStatus;
     total_tiyin: string;
     channel: 'online' | 'cabinet';
+    delivery_fee_tiyin: string;
+    delivery_zone: string | null;
+    payment_method: ShopPaymentMethod;
+    courier_name: string | null;
+    courier_phone: string | null;
     created_at_ms: string;
     updated_at_ms: string;
   }>(
     `SELECT id, order_no, customer_name, customer_phone, fulfilment, address, note, status,
-            total_tiyin, channel, created_at_ms, updated_at_ms
+            total_tiyin, channel, delivery_fee_tiyin, delivery_zone, payment_method, courier_name,
+            courier_phone, created_at_ms, updated_at_ms
        FROM cloud_shop_orders WHERE organization_id = $1 AND id = $2`,
     [organizationId, orderId],
   );
@@ -676,6 +735,11 @@ async function readOrder(
     status: o.status,
     totalTiyin: BigInt(o.total_tiyin),
     channel: o.channel,
+    deliveryFeeTiyin: BigInt(o.delivery_fee_tiyin),
+    deliveryZone: o.delivery_zone,
+    paymentMethod: o.payment_method,
+    courierName: o.courier_name,
+    courierPhone: o.courier_phone,
     createdAtMs: BigInt(o.created_at_ms),
     updatedAtMs: BigInt(o.updated_at_ms),
     lines: lines.rows.map((l) => ({

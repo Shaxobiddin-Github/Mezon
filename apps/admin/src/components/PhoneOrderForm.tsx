@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AdminShopProductDto, ShopOrderDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
 import { adminApi } from '../api-client.js';
@@ -24,7 +24,42 @@ export const PhoneOrderForm: React.FC<{
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<{ productId: string; qty: string }[]>([]);
   const [pick, setPick] = useState('');
+  const [zones, setZones] = useState<{ id: string; name: string }[]>([]);
+  const [zone, setZone] = useState('');
+  const [methods, setMethods] = useState<('cash' | 'card' | 'transfer')[]>(['cash']);
+  const [payment, setPayment] = useState<'cash' | 'card' | 'transfer'>('cash');
   const [busy, setBusy] = useState(false);
+
+  // The merchant's delivery zones and payment methods (organization values in force).
+  useEffect(() => {
+    adminApi
+      .getMerchantSettings(null)
+      .then(({ settings }) => {
+        const value = (key: string) => settings.find((s) => s.key === key)?.value;
+        const z = value('shop.delivery.zones');
+        if (Array.isArray(z)) {
+          setZones(
+            z.flatMap((x: unknown) =>
+              typeof x === 'object' && x !== null && 'id' in x && 'name' in x
+                ? [{ id: String(x.id), name: String(x.name) }]
+                : [],
+            ),
+          );
+        }
+        const m = value('shop.payment.methods');
+        if (Array.isArray(m) && m.length > 0) {
+          const list = m.filter(
+            (x): x is 'cash' | 'card' | 'transfer' =>
+              x === 'cash' || x === 'card' || x === 'transfer',
+          );
+          if (list.length > 0) {
+            setMethods(list);
+            setPayment(list[0]);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const onSale = products.filter((p) => p.isPublished);
   const byId = new Map(products.map((p) => [p.productId, p]));
@@ -51,6 +86,8 @@ export const PhoneOrderForm: React.FC<{
         customerPhone: phone,
         fulfilment,
         ...(fulfilment === 'delivery' ? { address: address.trim() } : {}),
+        ...(fulfilment === 'delivery' && zone ? { deliveryZone: zone } : {}),
+        paymentMethod: payment,
         ...(note.trim() ? { note: note.trim() } : {}),
         lines: out,
       });
@@ -106,6 +143,39 @@ export const PhoneOrderForm: React.FC<{
           value={address}
           onChange={(e) => setAddress(e.target.value)}
         />
+      )}
+      {fulfilment === 'delivery' && zones.length > 0 && (
+        <select
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          value={zone}
+          onChange={(e) => setZone(e.target.value)}
+        >
+          <option value="">{t('shop.public.zonePick')}</option>
+          {zones.map((z) => (
+            <option key={z.id} value={z.id}>
+              {z.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {methods.length > 1 && (
+        <div className="flex flex-wrap gap-2">
+          {methods.map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={payment === m}
+              className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+                payment === m
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white text-slate-700 ring-1 ring-slate-200'
+              }`}
+              onClick={() => setPayment(m)}
+            >
+              {t(`shop.public.pay.${m}`)}
+            </button>
+          ))}
+        </div>
       )}
       <div className="flex flex-wrap gap-2">
         <select

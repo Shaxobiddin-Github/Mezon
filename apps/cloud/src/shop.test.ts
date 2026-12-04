@@ -865,4 +865,96 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     });
     expect(refused.statusCode).toBe(409);
   });
+
+  it('own delivery: fee, free-from, zones with minimum, payment methods and the courier', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const setting = async (key: string, value: unknown) => {
+      const r = await call('PUT', `/api/v1/admin/settings/${key}`, { value }, h);
+      expect(r.statusCode, r.payload).toBe(200);
+    };
+    const place = async (extra: Record<string, unknown>, qty = '2000') => {
+      const r = await server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: order([{ productId: productA, qty }], {
+          fulfilment: 'delivery',
+          address: 'Yunusobod 4-kvartal',
+          ...extra,
+        }),
+        remoteAddress: '10.20.30.42',
+      });
+      return {
+        status: r.statusCode,
+        body: JSON.parse(r.payload) as {
+          code?: string;
+          accessToken?: string;
+          order?: { id: string; total: string; deliveryFee?: string; paymentMethod?: string };
+        },
+      };
+    };
+    await setting('shop.delivery.fee_tiyin', 1_500_000);
+    const shop = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+      shop: { deliveryFee?: string; paymentMethods?: string[]; deliveryZones?: unknown[] };
+    };
+    expect(shop.shop).toMatchObject({
+      deliveryFee: '1500000',
+      paymentMethods: ['cash', 'card'],
+      deliveryZones: [],
+    });
+
+    const first = await place({});
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body.order).toMatchObject({
+      total: '3500000',
+      deliveryFee: '1500000',
+      paymentMethod: 'cash',
+    });
+    expect((await place({ paymentMethod: 'transfer' })).body.code).toBe(
+      'PAYMENT_METHOD_NOT_OFFERED',
+    );
+
+    await setting('shop.delivery.zones', [
+      {
+        id: 'markaz',
+        name: 'Markaz',
+        feeTiyin: 1_000_000,
+        freeFromTiyin: 0,
+        minOrderTiyin: 3_000_000,
+      },
+    ]);
+    expect((await place({})).body.code).toBe('DELIVERY_ZONE_REQUIRED');
+    expect((await place({ deliveryZone: 'markaz' })).body.code).toBe('ORDER_BELOW_MINIMUM');
+    const zoned = await place({ deliveryZone: 'markaz', paymentMethod: 'card' }, '3000');
+    expect(zoned.status, JSON.stringify(zoned.body)).toBe(201);
+    expect(zoned.body.order).toMatchObject({ total: '4000000', deliveryFee: '1000000' });
+
+    await setting('shop.delivery.free_from_tiyin', 3_000_000);
+    const free = await place({ deliveryZone: 'markaz' }, '3000');
+    expect(free.body.order).toMatchObject({ total: '3000000', deliveryFee: '0' });
+
+    // The merchant's own courier: the customer sees who brings the order.
+    const orderId = free.body.order!.id;
+    const assigned = await call(
+      'POST',
+      `/api/v1/admin/shop/orders/${orderId}/courier`,
+      { courier: { name: 'Jasur', phone: '+998 93 222 11 00' } },
+      h,
+    );
+    expect(assigned.statusCode, assigned.payload).toBe(200);
+    const tracked = await call(
+      'GET',
+      `/api/v1/public/shops/non-uyi/orders/${orderId}?t=${free.body.accessToken ?? ''}`,
+    );
+    expect(JSON.parse(tracked.payload)).toMatchObject({
+      order: { courierName: 'Jasur', courierPhone: '+998932221100' },
+    });
+
+    for (const key of [
+      'shop.delivery.fee_tiyin',
+      'shop.delivery.free_from_tiyin',
+      'shop.delivery.zones',
+    ]) {
+      await setting(key, null);
+    }
+  });
 });
