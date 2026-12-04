@@ -34,6 +34,7 @@ import {
   CloudAuthStore,
   CloudBusinessStore,
   CloudCabinetStore,
+  CloudCatalogControlStore,
   CloudEventStore,
   CloudSettingsStore,
   CloudShopStore,
@@ -66,6 +67,7 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { registerCatalogControlRoutes } from './catalog/catalog-control-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -1141,6 +1143,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         void events.record(PLATFORM_EVENTS.branchHoursSaved, {}, at);
       }
     },
+  });
+  // Catalog control (12.5): forbidden category, missing photo or price, fiscal code format.
+  registerCatalogControlRoutes(app, {
+    store: new CloudCatalogControlStore(conn.pool),
+    settings,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
   });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
