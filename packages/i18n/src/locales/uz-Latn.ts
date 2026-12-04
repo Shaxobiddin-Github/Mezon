@@ -1477,6 +1477,11 @@ export const UZ_LATN_MESSAGES = {
   'platform.device.lastSeen': 'oxirgi aloqa: {when}',
   'platform.device.confirmBlock': '"{name}" kassasi bloklanadi va bulut bilan almasha olmaydi.',
   'platform.device.confirmUnblock': '"{name}" kassasi blokdan chiqariladi.',
+  'platform.user.sessions': 'Ochiq sessiyalar: {count}. Oxirgi kirish: {time}',
+  'platform.user.noSessions': 'Ochiq sessiya yoʻq',
+  'platform.user.endSessions': 'Sessiyalarni yopish',
+  'platform.user.confirmSessions':
+    '{name} barcha qurilmalarda tizimdan chiqarilsinmi? Parol oʻzgarmaydi, u qayta kirishi kerak boʻladi.',
   'platform.user.reset': 'Parolni yangilash',
   'platform.user.resetDone': '{name} uchun yangi vaqtinchalik parol',
   'platform.user.confirmReset':

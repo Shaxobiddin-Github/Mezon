@@ -192,6 +192,7 @@ const SUPPORT_ROUTES: ReadonlySet<string> = new Set([
   '/api/v1/platform/organizations/:id/users/:userId/block',
   '/api/v1/platform/organizations/:id/users/:userId/unblock',
   '/api/v1/platform/organizations/:id/users/:userId/reset-password',
+  '/api/v1/platform/organizations/:id/users/:userId/sessions/revoke',
   '/api/v1/platform/organizations/:id/devices/:deviceId/block',
   '/api/v1/platform/organizations/:id/devices/:deviceId/unblock',
 ]);
@@ -870,7 +871,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       const nowMs = clock.nowMs();
       const [stores, users, devices, status, usage, invoices] = await Promise.all([
         store.listStores(orgId),
-        store.listUsers({ organizationId: orgId, limit: 200, offset: 0 }),
+        store.listUsers({ organizationId: orgId, limit: 200, offset: 0, nowMs }),
         store.listDevices(orgId),
         o.licenceService.getStatus(orgId, nowMs),
         o.licenceService.getUsage(orgId),
@@ -892,6 +893,8 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
           status: u.status,
           lockedUntilMs: ms(u.lockedUntilMs),
           createdAtMs: Number(u.createdAtMs),
+          activeSessions: u.activeSessions,
+          lastSessionAtMs: ms(u.lastSessionAtMs),
         })),
         devices: devices.map((d) => ({ ...d, lastSeenAtMs: Number(d.lastSeenAtMs) })),
         licence: {
@@ -1108,6 +1111,7 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       ...(q.data.search ? { search: q.data.search } : {}),
       limit: q.data.limit,
       offset: q.data.offset,
+      nowMs: clock.nowMs(),
     });
     return reply.code(200).send({
       users: rows.map((u) => ({
@@ -1120,6 +1124,8 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
         status: u.status,
         lockedUntilMs: ms(u.lockedUntilMs),
         createdAtMs: Number(u.createdAtMs),
+        activeSessions: u.activeSessions,
+        lastSessionAtMs: ms(u.lastSessionAtMs),
       })),
     });
   });
@@ -1145,6 +1151,32 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       );
       return reply.code(200).send({ id: userId, status });
     };
+
+  /**
+   * Signs a cabinet user out everywhere (a lost phone, a shared computer): every sign-in that could
+   * still be continued is ended, the password and the account stay as they are.
+   */
+  app.post<{ Params: { id: string; userId: string } }>(
+    '/api/v1/platform/organizations/:id/users/:userId/sessions/revoke',
+    guarded,
+    async (req, reply) => {
+      const orgId = uuid(req.params.id);
+      const userId = uuid(req.params.userId);
+      const body = ReasonBody.safeParse(req.body);
+      if (orgId === null || userId === null || !body.success) return badRequest(reply);
+      const revoked = await store.revokeUserSessions(orgId, userId, clock.nowMs());
+      if (revoked === null) return notFound(reply);
+      await audit(
+        req,
+        actorOf(req),
+        'user.sessions_revoke',
+        'ok',
+        { orgId, type: 'user', id: userId },
+        { reason: body.data.reason, revoked },
+      );
+      return reply.code(200).send({ id: userId, revoked });
+    },
+  );
 
   app.post<{ Params: { id: string; userId: string } }>(
     '/api/v1/platform/organizations/:id/users/:userId/block',

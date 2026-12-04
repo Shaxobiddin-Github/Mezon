@@ -225,10 +225,33 @@ const OrganizationDetail: React.FC<{
               <p className="text-xs text-slate-500">
                 {u.login ?? '—'} · {label('platform.role', u.role)}
               </p>
+              <p className="text-xs text-slate-500">
+                {u.activeSessions === 0
+                  ? t('platform.user.noSessions')
+                  : t('platform.user.sessions', {
+                      count: u.activeSessions,
+                      time: formatMs(u.lastSessionAtMs),
+                    })}
+              </p>
             </div>
             <StatusBadge status={u.status} />
             {can('support') && (
               <>
+                {u.activeSessions !== 0 && (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-indigo-700"
+                    onClick={() => {
+                      const reason = askReason(
+                        t('platform.user.confirmSessions', { name: u.username }),
+                      );
+                      if (reason)
+                        void run(() => platformApi.revokeUserSessions(org.id, u.id, reason));
+                    }}
+                  >
+                    {t('platform.user.endSessions')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="text-xs font-semibold text-indigo-700"

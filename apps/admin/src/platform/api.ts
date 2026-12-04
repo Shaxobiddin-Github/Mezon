@@ -175,6 +175,8 @@ export interface PlatformUser {
   readonly status: string;
   readonly lockedUntilMs: number | null;
   readonly createdAtMs: number;
+  readonly activeSessions: number;
+  readonly lastSessionAtMs: number | null;
 }
 
 export interface PlatformDevice {
@@ -596,6 +598,13 @@ export class PlatformApiClient {
   listUsers(search: string): Promise<{ users: PlatformUser[] }> {
     const qs = search ? `?search=${encodeURIComponent(search)}` : '';
     return this.request(`/api/v1/platform/users${qs}`);
+  }
+
+  revokeUserSessions(orgId: string, userId: string, reason: string) {
+    return this.post<{ revoked: number }>(
+      `/api/v1/platform/organizations/${orgId}/users/${userId}/sessions/revoke`,
+      { reason },
+    );
   }
 
   setUserBlocked(orgId: string, userId: string, blocked: boolean, reason: string) {

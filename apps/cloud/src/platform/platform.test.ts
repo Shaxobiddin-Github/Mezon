@@ -680,6 +680,65 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
   });
 
+  it('ends every cabinet sign-in of one user without touching the password', async () => {
+    const token = await platformToken();
+    type Users = {
+      users: Array<{ id: string; activeSessions: number; lastSessionAtMs: number | null }>;
+    };
+    const sessionsOf = async () =>
+      json<Users>(await call('GET', '/api/v1/platform/users?search=plat_b', token)).users.find(
+        (u) => u.id === ownerB,
+      )!;
+    await q('UPDATE cloud_refresh_tokens SET revoked_at_ms = 1 WHERE user_id = $1', [ownerB]);
+    expect(await sessionsOf()).toMatchObject({ activeSessions: 0, lastSessionAtMs: null });
+    const first = await cabinetLogin('plat_b@guzar.uz', ownerPassword);
+    const second = await cabinetLogin('plat_b@guzar.uz', ownerPassword);
+    expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+    const before = await sessionsOf();
+    expect(before.activeSessions).toBe(2);
+    expect(before.lastSessionAtMs).toBe(Number(nowMs));
+    const detail = json<Users>(await call('GET', `/api/v1/platform/organizations/${orgB}`, token));
+    expect(detail.users.find((u) => u.id === ownerB)!.activeSessions).toBe(2);
+
+    const url = `/api/v1/platform/organizations/${orgB}/users/${ownerB}/sessions/revoke`;
+    expect((await call('POST', url, token, {})).statusCode).toBe(400);
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/v1/platform/organizations/${orgA}/users/${ownerB}/sessions/revoke`,
+          token,
+          { reason: 'boshqa tashkilot' },
+        )
+      ).statusCode,
+    ).toBe(404);
+    const res = await call('POST', url, token, { reason: 'Telefon yoʻqolgan' });
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(json<{ revoked: number }>(res).revoked).toBe(2);
+    expect((await sessionsOf()).activeSessions).toBe(0);
+    // The old sign-in cannot be continued; the password still works.
+    const cookie = first.cookies.find((c) => c.value.length > 20);
+    if (cookie) {
+      const refreshed = await server.inject({
+        method: 'POST',
+        url: '/api/v1/admin/auth/refresh',
+        headers: { 'x-mezon-admin': '1' },
+        cookies: { [cookie.name]: cookie.value },
+      });
+      expect(refreshed.statusCode).toBe(401);
+    }
+    expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
+    const journal = await q<{ details_json: string; target_org_id: string }>(
+      "SELECT details_json, target_org_id FROM platform_audit_log WHERE action = 'user.sessions_revoke'",
+    );
+    expect(journal).toHaveLength(1);
+    expect(journal[0]!.target_org_id).toBe(orgB);
+    expect(JSON.parse(journal[0]!.details_json)).toEqual({
+      reason: 'Telefon yoʻqolgan',
+      revoked: 2,
+    });
+  });
+
   it('dangerous actions need a code typed within the last 5 minutes', async () => {
     const token = await platformToken();
     const url = `/api/v1/platform/organizations/${orgB}/users/${ownerB}`;

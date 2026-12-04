@@ -116,6 +116,10 @@ export interface PlatformUserRow {
   readonly status: string;
   readonly lockedUntilMs: bigint | null;
   readonly createdAtMs: bigint;
+  /** Cabinet sign-ins that can still be continued (not revoked, not expired). */
+  readonly activeSessions: number;
+  /** When the newest of those sign-ins was made or last renewed. */
+  readonly lastSessionAtMs: bigint | null;
 }
 
 export interface PlatformStoreRow {
@@ -1151,6 +1155,7 @@ export class PlatformStore {
     readonly search?: string;
     readonly limit: number;
     readonly offset: number;
+    readonly nowMs: UnixMs;
   }): Promise<PlatformUserRow[]> {
     const limit = Math.min(Math.max(params.limit, 1), 200);
     const search = params.search?.trim() ?? '';
@@ -1164,13 +1169,22 @@ export class PlatformStore {
       status: string;
       locked_until_ms: string | bigint | null;
       created_at_ms: string | bigint;
+      active_sessions: string;
+      last_session_at_ms: string | bigint | null;
     }>(
       `SELECT u.id, u.organization_id, o.name AS organization_name, u.username, i.login, u.role,
-              u.status, u.locked_until_ms, u.created_at_ms
+              u.status, u.locked_until_ms, u.created_at_ms,
+              coalesce(s.active_sessions, 0)::text AS active_sessions, s.last_session_at_ms
          FROM cloud_users u
          JOIN cloud_organizations o ON o.id = u.organization_id
          LEFT JOIN cloud_login_identities i
            ON i.user_id = u.id::text AND i.org_id = u.organization_id::text
+         LEFT JOIN LATERAL (
+           SELECT count(*) AS active_sessions, max(t.created_at_ms) AS last_session_at_ms
+             FROM cloud_refresh_tokens t
+            WHERE t.organization_id = u.organization_id AND t.user_id = u.id::text
+              AND t.revoked_at_ms IS NULL AND t.expires_at_ms > $6
+         ) s ON true
         WHERE ($1::uuid IS NULL OR u.organization_id = $1)
           AND ($2 = '' OR lower(u.username) LIKE $3 ESCAPE '\\' OR i.login LIKE $3 ESCAPE '\\')
         ORDER BY o.name, u.username, u.id
@@ -1181,6 +1195,7 @@ export class PlatformStore {
         likePattern(search),
         limit,
         Math.max(params.offset, 0),
+        String(params.nowMs),
       ],
     );
     return res.rows.map((r) => ({
@@ -1193,7 +1208,34 @@ export class PlatformStore {
       status: r.status,
       lockedUntilMs: bigOrNull(r.locked_until_ms),
       createdAtMs: big(r.created_at_ms),
+      activeSessions: Number(r.active_sessions),
+      lastSessionAtMs: bigOrNull(r.last_session_at_ms),
     }));
+  }
+
+  /**
+   * Ends every cabinet sign-in of one user: they sign in again with their password. The account
+   * itself is untouched. Returns how many sign-ins were ended, or `null` when there is no such user.
+   */
+  async revokeUserSessions(
+    organizationId: UuidV7,
+    userId: UuidV7,
+    nowMs: UnixMs,
+  ): Promise<number | null> {
+    return inTransaction(this.pool, async (client) => {
+      const cur = await client.query(
+        'SELECT 1 FROM cloud_users WHERE organization_id = $1 AND id = $2',
+        [organizationId, userId],
+      );
+      if ((cur.rowCount ?? 0) === 0) return null;
+      const res = await client.query(
+        `UPDATE cloud_refresh_tokens SET revoked_at_ms = $3, updated_at_ms = $3
+          WHERE organization_id = $1 AND user_id = $2 AND revoked_at_ms IS NULL
+            AND expires_at_ms > $3`,
+        [organizationId, userId, String(nowMs)],
+      );
+      return res.rowCount ?? 0;
+    });
   }
 
   async getUser(

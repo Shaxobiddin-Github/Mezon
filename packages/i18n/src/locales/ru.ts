@@ -1472,6 +1472,11 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'platform.device.confirmBlock':
     'Касса «{name}» будет заблокирована и не сможет обмениваться с облаком.',
   'platform.device.confirmUnblock': 'Касса «{name}» будет разблокирована.',
+  'platform.user.sessions': 'Открытых сессий: {count}. Последний вход: {time}',
+  'platform.user.noSessions': 'Открытых сессий нет',
+  'platform.user.endSessions': 'Закрыть сессии',
+  'platform.user.confirmSessions':
+    'Вывести {name} из системы на всех устройствах? Пароль не меняется, нужно будет войти заново.',
   'platform.user.reset': 'Сбросить пароль',
   'platform.user.resetDone': 'Новый временный пароль для {name}',
   'platform.user.confirmReset':
