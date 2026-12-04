@@ -25,6 +25,7 @@ import { DashboardPage } from './components/DashboardPage.js';
 import { ReceiptsPage } from './components/ReceiptsPage.js';
 import { SettingsPage } from './components/SettingsPage.js';
 import { ReceivingsPage } from './components/ReceivingsPage.js';
+import { ReportsPage } from './components/ReportsPage.js';
 import { StaffPage } from './components/StaffPage.js';
 import { StockPage } from './components/StockPage.js';
 import { TerminalModeSection, TerminalPairForm } from './components/ConnectionsPanels.js';
@@ -1037,6 +1038,11 @@ export function App() {
             {section === 'stock' && (user?.role === 'owner' || user?.role === 'manager') && (
               <StockPage api={api} onError={handleError} />
             )}
+            {section === 'reports' &&
+              user !== null &&
+              (user.role === 'owner' || user.role === 'manager') && (
+                <ReportsPage api={api} role={user.role} onError={handleError} />
+              )}
             {section === 'staff' &&
               user !== null &&
               (user.role === 'owner' || user.role === 'manager') && (

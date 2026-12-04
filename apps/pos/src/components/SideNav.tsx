@@ -53,6 +53,9 @@ export function SideNav(props: {
     ...(isManager
       ? [{ key: 'stock' as const, label: t('nav.stock'), icon: 'stack' as const }]
       : []),
+    ...(isManager
+      ? [{ key: 'reports' as const, label: t('nav.reports'), icon: 'list' as const }]
+      : []),
     { key: 'shift', label: t('nav.shift'), hint: 'F8', icon: 'shift' },
   ];
   const admin: NavItem[] = [

@@ -237,12 +237,41 @@ import {
   UpdatePrinterSettingsRequestSchema,
 } from '@mezon/contracts';
 import {
+  CloseBusinessDayRequestSchema,
+  type CloseBusinessDayResponseDto,
+  CloseBusinessDayResponseSchema,
+  type DayCloseListResponseDto,
+  DayCloseListResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
 } from '@mezon/contracts';
 import { z } from 'zod';
 import { normalizeLoopbackHubBaseUrl } from '../bridge.js';
+
+/** C36: GET /audit and /audit/verify (hub-local shapes, owner only). */
+const AuditListSchema = z.object({
+  entries: z.array(
+    z.object({
+      seq: z.string(),
+      eventType: z.string(),
+      actorUserId: z.string().nullable(),
+      entity: z.string(),
+      entityId: z.string().nullable(),
+      details: z.record(z.string(), z.unknown()),
+      createdAtMs: z.string(),
+    }),
+  ),
+});
+export type AuditListDto = z.infer<typeof AuditListSchema>;
+const AuditVerifySchema = z.object({
+  ok: z.boolean(),
+  checked: z.number(),
+  firstBrokenSeq: z.string().nullable(),
+});
+export type AuditVerifyDto = z.infer<typeof AuditVerifySchema>;
 
 export class HubApiError extends Error {
   readonly status: number;
@@ -633,6 +662,105 @@ export class HubApiClient {
       responseSchema: z.object({ count: z.object({ id: z.string() }).passthrough() }),
     });
     return { cancelled: true };
+  }
+
+  // --- C36: reports section (day close, Excel, overdue debtors, audit) ---
+
+  async listDayCloses(query?: { readonly limit?: number }): Promise<DayCloseListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/day-closes',
+      query: { limit: query?.limit ?? 30 },
+      responseSchema: DayCloseListResponseSchema,
+    });
+  }
+
+  async closeBusinessDay(
+    input: z.input<typeof CloseBusinessDayRequestSchema>,
+  ): Promise<CloseBusinessDayResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/day-closes',
+      body: CloseBusinessDayRequestSchema.parse(input),
+      responseSchema: CloseBusinessDayResponseSchema,
+    });
+  }
+
+  async listOverdueCustomers(): Promise<CustomerListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/customers/overdue',
+      query: { limit: 100 },
+      responseSchema: CustomerListResponseSchema,
+    });
+  }
+
+  async listAudit(limit = 200): Promise<AuditListDto> {
+    return this.request({
+      method: 'GET',
+      path: '/audit',
+      query: { limit },
+      responseSchema: AuditListSchema,
+    });
+  }
+
+  async verifyAudit(): Promise<AuditVerifyDto> {
+    return this.request({
+      method: 'GET',
+      path: '/audit/verify',
+      responseSchema: AuditVerifySchema,
+    });
+  }
+
+  /** An Excel (or any file) report as a Blob, with the session token; JSON errors as usual. */
+  async downloadFile(
+    path: string,
+    query?: Readonly<Record<string, string | undefined>>,
+  ): Promise<Blob> {
+    const rawBaseUrl = this.getBaseUrl();
+    if (!rawBaseUrl) {
+      throw new HubApiError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: 'Hub base URL is not ready',
+        isNetworkError: true,
+      });
+    }
+    const url = new URL(path, normalizeLoopbackHubBaseUrl(rawBaseUrl));
+    for (const [key, val] of Object.entries(query ?? {})) {
+      if (val !== undefined) url.searchParams.set(key, val);
+    }
+    const token = this.getToken();
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    } catch (err) {
+      throw new HubApiError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: err instanceof Error ? err.message : 'Network error',
+        isNetworkError: true,
+      });
+    }
+    if (!response.ok) {
+      let raw: unknown = null;
+      try {
+        raw = await response.json();
+      } catch {
+        raw = null;
+      }
+      const parsed = ApiErrorEnvelopeSchema.safeParse(raw);
+      throw new HubApiError({
+        status: response.status,
+        code: parsed.success ? parsed.data.error.code : `HTTP_${String(response.status)}`,
+        message: parsed.success
+          ? parsed.data.error.message
+          : `HTTP error ${String(response.status)}`,
+      });
+    }
+    return response.blob();
   }
 
   // --- Shifts & Cash Moves ---
