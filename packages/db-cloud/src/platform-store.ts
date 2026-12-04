@@ -169,6 +169,21 @@ export interface PlatformAttention {
   readonly failedStaffLogins: number;
 }
 
+/** A `platform_shifts` row as the driver returns it. */
+interface ShiftSqlRow {
+  id: string;
+  admin_id: string;
+  started_at_ms: string | bigint;
+  ended_at_ms: string | bigint | null;
+  ended_by: 'self' | 'superadmin' | null;
+  break_started_at_ms: string | bigint | null;
+  break_total_ms: string | bigint;
+  break_count: number;
+  last_activity_at_ms: string | bigint;
+  idle_marks: number;
+  idle_total_ms: string | bigint;
+}
+
 const big = (v: string | number | bigint): bigint => BigInt(v);
 const bigOrNull = (v: string | number | bigint | null): bigint | null =>
   v === null ? null : BigInt(v);
@@ -662,19 +677,7 @@ export class PlatformStore {
   private static readonly SHIFT_COLUMNS = `id, admin_id, started_at_ms, ended_at_ms, ended_by,
     break_started_at_ms, break_total_ms, break_count, last_activity_at_ms, idle_marks, idle_total_ms`;
 
-  private static mapShift(r: {
-    id: string;
-    admin_id: string;
-    started_at_ms: string | bigint;
-    ended_at_ms: string | bigint | null;
-    ended_by: 'self' | 'superadmin' | null;
-    break_started_at_ms: string | bigint | null;
-    break_total_ms: string | bigint;
-    break_count: number;
-    last_activity_at_ms: string | bigint;
-    idle_marks: number;
-    idle_total_ms: string | bigint;
-  }): PlatformShiftRow {
+  private static mapShift(r: ShiftSqlRow): PlatformShiftRow {
     return {
       id: r.id as UuidV7,
       adminId: r.admin_id as UuidV7,
@@ -691,7 +694,7 @@ export class PlatformStore {
   }
 
   async getOpenShift(adminId: UuidV7): Promise<PlatformShiftRow | null> {
-    const res = await this.pool.query(
+    const res = await this.pool.query<ShiftSqlRow>(
       `SELECT ${PlatformStore.SHIFT_COLUMNS} FROM platform_shifts
         WHERE admin_id = $1 AND ended_at_ms IS NULL`,
       [adminId],
@@ -702,7 +705,7 @@ export class PlatformStore {
 
   /** Opens a shift. Null when the staff member already has one open (one at a time). */
   async startShift(adminId: UuidV7, nowMs: UnixMs): Promise<PlatformShiftRow | null> {
-    const res = await this.pool.query(
+    const res = await this.pool.query<ShiftSqlRow>(
       `INSERT INTO platform_shifts (id, created_at_ms, updated_at_ms, admin_id, started_at_ms,
          last_activity_at_ms)
        VALUES ($1, $2, $2, $3, $2, $2)
@@ -724,14 +727,14 @@ export class PlatformStore {
     nowMs: UnixMs,
   ): Promise<PlatformShiftRow | null> {
     const res = onBreak
-      ? await this.pool.query(
+      ? await this.pool.query<ShiftSqlRow>(
           `UPDATE platform_shifts
               SET break_started_at_ms = $2, break_count = break_count + 1, updated_at_ms = $2
             WHERE admin_id = $1 AND ended_at_ms IS NULL AND break_started_at_ms IS NULL
         RETURNING ${PlatformStore.SHIFT_COLUMNS}`,
           [adminId, String(nowMs)],
         )
-      : await this.pool.query(
+      : await this.pool.query<ShiftSqlRow>(
           `UPDATE platform_shifts
               SET break_total_ms = break_total_ms + GREATEST($2::bigint - break_started_at_ms, 0),
                   break_started_at_ms = NULL, last_activity_at_ms = $2, updated_at_ms = $2
@@ -749,7 +752,7 @@ export class PlatformStore {
     endedBy: 'self' | 'superadmin',
     nowMs: UnixMs,
   ): Promise<PlatformShiftRow | null> {
-    const res = await this.pool.query(
+    const res = await this.pool.query<ShiftSqlRow>(
       `UPDATE platform_shifts
           SET ended_at_ms = $2, ended_by = $3, updated_at_ms = $2,
               break_total_ms = break_total_ms
@@ -775,7 +778,7 @@ export class PlatformStore {
     readonly idleMs: number;
     readonly minGapMs: number;
   }): Promise<void> {
-    await this.pool.query(
+    await this.pool.query<ShiftSqlRow>(
       `UPDATE platform_shifts
           SET idle_marks = idle_marks
                 + CASE WHEN $2::bigint - last_activity_at_ms > $3::bigint THEN 1 ELSE 0 END,
@@ -794,7 +797,7 @@ export class PlatformStore {
     readonly fromMs: bigint;
     readonly toMs: bigint;
   }): Promise<PlatformShiftRow[]> {
-    const res = await this.pool.query(
+    const res = await this.pool.query<ShiftSqlRow>(
       `SELECT ${PlatformStore.SHIFT_COLUMNS} FROM platform_shifts
         WHERE started_at_ms >= $1 AND started_at_ms < $2
         ORDER BY started_at_ms DESC, id DESC
