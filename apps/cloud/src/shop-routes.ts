@@ -199,6 +199,12 @@ export function registerShopRoutes(
       req: FastifyRequest,
       reply: FastifyReply,
     ) => Promise<{ readonly organizationId: UuidV7; readonly storeId: UuidV7 } | null>;
+    /** Stage 7: whether the shop takes bookings online (the page shows the link). */
+    readonly bookingAvailable?: (shop: {
+      readonly organizationId: UuidV7;
+      readonly storeId: string;
+      readonly shopId: string;
+    }) => Promise<boolean>;
   },
 ): void {
   /** The shop's rules in force: the branch's own value, else the organization's, else default. */
@@ -414,6 +420,7 @@ export function registerShopRoutes(
           openToMin: hours.to,
           openNow: inServedHours(hours.from, hours.to, minute),
           acceptsWhenClosed: hours.acceptsWhenClosed,
+          bookingEnabled: o.bookingAvailable ? await o.bookingAvailable(shop) : false,
         },
         products: products.map((p) => ({
           ...menuFields(menus.get(p.productId), minute),

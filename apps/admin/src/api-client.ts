@@ -1,4 +1,12 @@
 import type {
+  BookingDto,
+  BookingResourceDto,
+  BookingServiceDto,
+  BookingSetupResponseDto,
+  BookingStatusDto,
+  CreateCabinetBookingRequestDto,
+  SaveBookingResourceRequestDto,
+  SaveBookingServiceRequestDto,
   AdminShopProductDto,
   AdminShopSettingsDto,
   SaveAdminShopRequestDto,
@@ -262,6 +270,51 @@ export class AdminApiClient {
   }
 
   /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  // ---- stage 7: services and booking ----
+  async getBookingSetup(): Promise<BookingSetupResponseDto> {
+    return this.request('/api/v1/admin/booking/setup');
+  }
+
+  async saveBookingResource(
+    body: SaveBookingResourceRequestDto,
+  ): Promise<{ resource: BookingResourceDto }> {
+    return this.request('/api/v1/admin/booking/resources', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async saveBookingService(
+    body: SaveBookingServiceRequestDto,
+  ): Promise<{ service: BookingServiceDto }> {
+    return this.request('/api/v1/admin/booking/services', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async getBookings(fromMs: number, toMs: number): Promise<{ bookings: BookingDto[] }> {
+    return this.request(`/api/v1/admin/bookings?from=${String(fromMs)}&to=${String(toMs)}`);
+  }
+
+  async createBooking(body: CreateCabinetBookingRequestDto): Promise<{ booking: BookingDto }> {
+    return this.request('/api/v1/admin/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async setBookingStatus(id: string, status: BookingStatusDto): Promise<{ booking: BookingDto }> {
+    return this.request(`/api/v1/admin/bookings/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  }
+
   async getShopMenus(): Promise<{ menus: (ShopProductMenuDto & { productId: string })[] }> {
     return this.request('/api/v1/admin/shop/menus');
   }

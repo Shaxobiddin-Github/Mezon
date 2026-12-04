@@ -197,6 +197,13 @@
       "when": 1796388515354,
       "tag": "0027_shop_weighed_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796389512503,
+      "tag": "0028_booking",
+      "breakpoints": true
     }
   ]
 }
