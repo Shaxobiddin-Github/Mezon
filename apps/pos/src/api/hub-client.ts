@@ -244,6 +244,14 @@ import {
   DayCloseListResponseSchema,
 } from '@mezon/contracts';
 import {
+  CreateOutboundStockMoveRequestSchema,
+  type CreateStockMovesResponseDto,
+  CreateStockMovesResponseSchema,
+  CreateSupplierReturnRequestSchema,
+  type CreateSupplierReturnResponseDto,
+  CreateSupplierReturnResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
@@ -761,6 +769,31 @@ export class HubApiClient {
       });
     }
     return response.blob();
+  }
+
+  // --- C37: write-offs and supplier returns ---
+
+  async writeOffStock(
+    input: z.input<typeof CreateOutboundStockMoveRequestSchema>,
+  ): Promise<CreateStockMovesResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/stock/moves/out',
+      body: CreateOutboundStockMoveRequestSchema.parse(input),
+      responseSchema: CreateStockMovesResponseSchema,
+    });
+  }
+
+  async createSupplierReturn(
+    receivingId: string,
+    input: z.input<typeof CreateSupplierReturnRequestSchema>,
+  ): Promise<CreateSupplierReturnResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/receivings/${encodeURIComponent(receivingId)}/returns`,
+      body: CreateSupplierReturnRequestSchema.parse(input),
+      responseSchema: CreateSupplierReturnResponseSchema,
+    });
   }
 
   // --- Shifts & Cash Moves ---

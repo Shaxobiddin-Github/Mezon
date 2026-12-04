@@ -11,6 +11,7 @@ import type { HubApiClient } from '../api/hub-client.js';
 import { generateBrowserUuidV7 } from '../utils/browser-uuid.js';
 import { describeHubError } from '../utils/error-text.js';
 import { type ReceivingRow, planReceiving } from '../utils/receiving-plan.js';
+import { planSupplierReturn } from '../utils/stock-out.js';
 import { Icon } from './Icon.js';
 
 type Tab = 'receivings' | 'suppliers';
@@ -118,7 +119,15 @@ export function ReceivingsPage(props: {
         />
       )}
       {tab === 'receivings' && !creating && (
-        <ReceivingList api={api} suppliers={suppliers} onError={onError} />
+        <ReceivingList
+          api={api}
+          suppliers={suppliers}
+          onError={onError}
+          onReturned={(message) => {
+            setNotice(message);
+            void loadSuppliers();
+          }}
+        />
       )}
       {tab === 'suppliers' && (
         <SupplierList
@@ -138,8 +147,10 @@ function ReceivingList(props: {
   readonly api: HubApiClient;
   readonly suppliers: readonly SupplierSummaryDto[];
   readonly onError: (err: unknown) => void;
+  readonly onReturned: (message: string) => void;
 }) {
-  const { api, suppliers, onError } = props;
+  const { api, suppliers, onError, onReturned } = props;
+  const [returning, setReturning] = useState(false);
   const [items, setItems] = useState<readonly ReceivingListItemDto[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [detail, setDetail] = useState<ReceivingDto | null>(null);
@@ -159,6 +170,7 @@ function ReceivingList(props: {
   }, [api, onError]);
 
   const open = async (id: string) => {
+    setReturning(false);
     try {
       setDetail(await api.getReceiving(id));
     } catch (err) {
@@ -253,6 +265,29 @@ function ReceivingList(props: {
                 {t('kirim.col.total')}: {som(detail.knownCostTotal)}
               </strong>
             </p>
+            {returning ? (
+              <SupplierReturnForm
+                api={api}
+                receiving={detail}
+                onCancel={() => setReturning(false)}
+                onDone={(message) => {
+                  setReturning(false);
+                  onReturned(message);
+                  void open(detail.id);
+                }}
+              />
+            ) : (
+              detail.lines.some((l) => BigInt(l.qty) > BigInt(l.returnedQty)) && (
+                <button
+                  type="button"
+                  className="pos-btn"
+                  data-testid="kirim-return-btn"
+                  onClick={() => setReturning(true)}
+                >
+                  {t('qaytarish.open')}
+                </button>
+              )
+            )}
           </div>
         )}
       </div>
@@ -893,5 +928,118 @@ function PayDialog(props: {
         />
       </Field>
     </Dialog>
+  );
+}
+
+function SupplierReturnForm(props: {
+  readonly api: HubApiClient;
+  readonly receiving: ReceivingDto;
+  readonly onCancel: () => void;
+  readonly onDone: (message: string) => void;
+}) {
+  const { api, receiving } = props;
+  const [inputs, setInputs] = useState<Readonly<Record<string, string>>>({});
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [requestId] = useState(() => generateBrowserUuidV7());
+
+  const submit = async () => {
+    const plan = planSupplierReturn(
+      receiving.lines.map((l) => ({
+        receivingLineId: l.id,
+        productName: l.productName,
+        unit: l.unit,
+        qty: BigInt(l.qty),
+        returnedQty: BigInt(l.returnedQty),
+        input: inputs[l.id] ?? '',
+      })),
+    );
+    if (!plan.ok) {
+      setError(`${t(plan.error)}${plan.productName ? ` (${plan.productName})` : ''}`);
+      return;
+    }
+    if (reason.trim() === '') {
+      setError(t('qaytarish.err.reason'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.createSupplierReturn(receiving.id, {
+        clientRequestId: requestId,
+        reason: reason.trim(),
+        items: plan.items.map((i) => ({ receivingLineId: i.receivingLineId, qty: i.qty })),
+      });
+      props.onDone(
+        t('qaytarish.done', {
+          code: res.supplierReturn.returnCode,
+          total: som(res.supplierReturn.totalReturnCost),
+        }),
+      );
+    } catch (err) {
+      setError(describeHubError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div data-testid="kirim-return-form">
+      <h4>{t('qaytarish.title')}</h4>
+      <table className="pos-table">
+        <tbody>
+          {receiving.lines.map((l) => {
+            const left = BigInt(l.qty) - BigInt(l.returnedQty);
+            return (
+              <tr key={l.id}>
+                <td>{l.productName}</td>
+                <td className="pos-muted pos-small">
+                  {t('qaytarish.left')}: {formatMilliToQtyString(left)}
+                </td>
+                <td>
+                  <input
+                    className="pos-input"
+                    inputMode="decimal"
+                    aria-label={t('kirim.col.qty')}
+                    data-testid={`kirim-return-qty-${l.productName}`}
+                    disabled={left <= 0n}
+                    value={inputs[l.id] ?? ''}
+                    onChange={(e) => setInputs((prev) => ({ ...prev, [l.id]: e.target.value }))}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <input
+        className="pos-input"
+        placeholder={t('qaytarish.reason')}
+        data-testid="kirim-return-reason"
+        maxLength={500}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && (
+        <p className="pos-form-error" role="alert" data-testid="kirim-return-error">
+          {error}
+        </p>
+      )}
+      <div className="pos-detail-actions">
+        <button type="button" className="pos-btn" onClick={props.onCancel}>
+          {t('common.cancel')}
+        </button>
+        <button
+          type="button"
+          className="pos-btn pos-btn-primary"
+          disabled={busy}
+          data-testid="kirim-return-submit"
+          onClick={() => void submit()}
+        >
+          {t('qaytarish.submit')}
+        </button>
+      </div>
+    </div>
   );
 }

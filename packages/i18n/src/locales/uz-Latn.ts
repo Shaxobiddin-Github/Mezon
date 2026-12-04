@@ -1533,6 +1533,32 @@ export const UZ_LATN_MESSAGES = {
   'reports.audit.col.what': 'Nima qildi',
   'error.DAY_HAS_OPEN_SHIFTS': 'Bu kunda ochiq smena bor. Avval smenani yoping.',
   'error.DAY_ALREADY_CLOSED': 'Bu kun allaqachon yopilgan.',
+  // C37: write-offs and supplier returns
+  'ombor.tab.writeoff': 'Hisobdan chiqarish',
+  'chiqarish.intro':
+    'Buzilgan, singan, yoʻqolgan yoki oʻzingiz olgan tovarni sababi bilan ombordan chiqaring. Amal jurnalga yoziladi.',
+  'chiqarish.change': 'Boshqa tovar',
+  'chiqarish.reason': 'Sabab',
+  'chiqarish.reason.damaged': 'Buzilgan / muddati oʻtgan',
+  'chiqarish.reason.broken': 'Singan',
+  'chiqarish.reason.lost': 'Yoʻqolgan',
+  'chiqarish.reason.personal': 'Oʻzimiz uchun olindi',
+  'chiqarish.reason.adjustment': 'Hisob tuzatish',
+  'chiqarish.note': 'Izoh (ixtiyoriy)',
+  'chiqarish.submit': 'Hisobdan chiqarish',
+  'chiqarish.confirm': '{name}: {qty} hisobdan chiqarilsinmi?',
+  'chiqarish.done': '{name}: {qty} hisobdan chiqarildi.',
+  'chiqarish.err.product': 'Avval tovarni tanlang.',
+  'chiqarish.err.qty': 'Soni notoʻgʻri (dona tovar uchun butun son).',
+  'chiqarish.err.more': 'Bu qoldiqdan koʻp.',
+  'chiqarish.err.none': 'Qaytariladigan soni kiritilmadi.',
+  'qaytarish.open': 'Taʼminotchiga qaytarish',
+  'qaytarish.title': 'Taʼminotchiga qaytarish',
+  'qaytarish.left': 'Qaytarsa boʻladi',
+  'qaytarish.reason': 'Sabab (masalan: sifatsiz, muddati oʻtgan)',
+  'qaytarish.submit': 'Qaytarish',
+  'qaytarish.done': '{code} qaytarildi: {total}. Taʼminotchiga qarzimiz shuncha kamaydi.',
+  'qaytarish.err.reason': 'Qaytarish sababini yozing.',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

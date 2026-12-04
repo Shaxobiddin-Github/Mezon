@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { HubApiClient } from '../api/hub-client.js';
 import { describeHubError } from '../utils/error-text.js';
 import { type CountRow, countDiffMilli, planInventoryCount } from '../utils/inventory-plan.js';
+import { WRITE_OFF_REASONS, type WriteOffReason, planWriteOff } from '../utils/stock-out.js';
 import { Icon } from './Icon.js';
 
-type Tab = 'balances' | 'count';
+type Tab = 'balances' | 'count' | 'writeoff';
 
 const OPEN_COUNT_KEY = 'mezon.pos.openInventoryCount';
 const PATCH_CHUNK = 500;
@@ -92,7 +93,7 @@ export function StockPage(props: {
         </div>
         <div className="pos-toolbar-row">
           <div className="pos-segmented" role="tablist">
-            {(['balances', 'count'] as const).map((k) => (
+            {(['balances', 'count', 'writeoff'] as const).map((k) => (
               <button
                 key={k}
                 type="button"
@@ -116,6 +117,16 @@ export function StockPage(props: {
       )}
 
       {tab === 'balances' && <Balances balances={balances} values={values} loaded={loaded} />}
+      {tab === 'writeoff' && (
+        <WriteOff
+          api={api}
+          balances={balances}
+          onDone={(message) => {
+            setNotice(message);
+            void load();
+          }}
+        />
+      )}
       {tab === 'count' && (
         <InventoryCount
           api={api}
@@ -449,6 +460,167 @@ function InventoryCount(props: {
           {t('ombor.countFinish')}
         </button>
       </div>
+    </div>
+  );
+}
+
+function WriteOff(props: {
+  readonly api: HubApiClient;
+  readonly balances: readonly CashierStockBalanceDto[];
+  readonly onDone: (message: string) => void;
+}) {
+  const { api, balances, onDone } = props;
+  const [query, setQuery] = useState('');
+  const [productId, setProductId] = useState<string | null>(null);
+  const [qtyInput, setQtyInput] = useState('1');
+  const [reason, setReason] = useState<WriteOffReason>('damaged');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const product = balances.find((b) => b.productId === productId) ?? null;
+  const q = query.trim().toLowerCase();
+  const found =
+    q.length < 2 ? [] : balances.filter((b) => b.productName.toLowerCase().includes(q)).slice(0, 8);
+
+  const submit = async () => {
+    if (product === null) {
+      setError(t('chiqarish.err.product'));
+      return;
+    }
+    const plan = planWriteOff({
+      qty: qtyInput,
+      unit: product.unit,
+      onHandMilli: product.qtyOnHand === null ? null : BigInt(product.qtyOnHand),
+    });
+    if (!plan.ok) {
+      setError(t(plan.error));
+      return;
+    }
+    if (
+      !window.confirm(
+        t('chiqarish.confirm', {
+          qty: qty(plan.qtyMilli, product.unit),
+          name: product.productName,
+        }),
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.writeOffStock({
+        productId: product.productId,
+        reason,
+        qty: plan.qtyMilli.toString(),
+        policy: 'block',
+        note: note.trim() === '' ? null : note.trim(),
+      });
+      onDone(
+        t('chiqarish.done', { qty: qty(plan.qtyMilli, product.unit), name: product.productName }),
+      );
+      setProductId(null);
+      setQtyInput('1');
+      setNote('');
+    } catch (err) {
+      setError(describeHubError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="pos-card" data-testid="writeoff-panel">
+      <p className="pos-muted">{t('chiqarish.intro')}</p>
+      {product === null ? (
+        <>
+          <input
+            className="pos-input pos-input-search"
+            data-testid="writeoff-search"
+            placeholder={t('ombor.search')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="pos-toolbar-row">
+            {found.map((b) => (
+              <button
+                key={b.productId}
+                type="button"
+                className="pos-btn"
+                data-testid={`writeoff-pick-${b.productName}`}
+                onClick={() => {
+                  setProductId(b.productId);
+                  setQuery('');
+                  setError(null);
+                }}
+              >
+                {b.productName} · {qty(b.qtyOnHand, b.unit)}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            <strong data-testid="writeoff-product">{product.productName}</strong>{' '}
+            <span className="pos-muted">
+              ({t('ombor.col.qty')}: {qty(product.qtyOnHand, product.unit)})
+            </span>{' '}
+            <button
+              type="button"
+              className="pos-btn pos-btn-ghost"
+              onClick={() => setProductId(null)}
+            >
+              {t('chiqarish.change')}
+            </button>
+          </p>
+          <div className="pos-toolbar-row">
+            <input
+              className="pos-input"
+              inputMode="decimal"
+              aria-label={t('ombor.col.qty')}
+              data-testid="writeoff-qty"
+              value={qtyInput}
+              onChange={(e) => setQtyInput(e.target.value)}
+            />
+            <select
+              className="pos-input"
+              aria-label={t('chiqarish.reason')}
+              data-testid="writeoff-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value as WriteOffReason)}
+            >
+              {WRITE_OFF_REASONS.map((r) => (
+                <option key={r} value={r}>
+                  {t(`chiqarish.reason.${r}`)}
+                </option>
+              ))}
+            </select>
+            <input
+              className="pos-input"
+              placeholder={t('chiqarish.note')}
+              maxLength={250}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <button
+              type="button"
+              className="pos-btn pos-btn-primary"
+              disabled={busy}
+              data-testid="writeoff-submit"
+              onClick={() => void submit()}
+            >
+              {t('chiqarish.submit')}
+            </button>
+          </div>
+        </>
+      )}
+      {error && (
+        <p className="pos-form-error" role="alert" data-testid="writeoff-error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
