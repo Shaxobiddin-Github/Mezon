@@ -1,0 +1,275 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  VENDOR_OWNER
+  COURIER
+  ADMIN
+}
+
+enum VendorCategory {
+  FASTFOOD
+  RESTAURANT
+  CAFE
+  OSHXONA
+  SHOP
+}
+
+enum VehicleType {
+  WALK
+  BIKE
+  SCOOTER
+  CAR
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  HELD_IN_ESCROW
+  SETTLED
+  REFUNDED
+  FAILED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  WAITING_VENDOR
+  PREPARING
+  SEARCHING_COURIER
+  COURIER_ASSIGNED
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum WalletOwnerType {
+  PLATFORM_ESCROW
+  PLATFORM_REVENUE
+  EXTERNAL_PAYMENT_GATEWAY
+  VENDOR
+  COURIER
+  CUSTOMER
+}
+
+enum LedgerEntryType {
+  ONLINE_PAYMENT_HOLD
+  VENDOR_PAYOUT_CREDIT
+  COURIER_PAYOUT_CREDIT
+  PLATFORM_COMMISSION
+  CASH_ORDER_RECORD
+  REFUND
+  WITHDRAWAL
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  PAID
+  REJECTED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  phone        String   @unique
+  fullName     String
+  passwordHash String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  vendor         Vendor?
+  courier        Courier?
+  customerOrders Order[]  @relation("CustomerOrders")
+}
+
+model Vendor {
+  id             String         @id @default(cuid())
+  ownerId        String         @unique
+  owner          User           @relation(fields: [ownerId], references: [id])
+  name           String
+  category       VendorCategory
+  description    String?
+  logoUrl        String?
+  phone          String
+  addressText    String
+  lat            Float
+  lng            Float
+  isOpen         Boolean        @default(true)
+  isActive       Boolean        @default(true)
+  commissionRate Float          @default(0.0)
+  prepTimeAvgMin Int            @default(15)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  products Product[]
+  orders   Order[]
+
+  @@index([lat, lng])
+}
+
+model Product {
+  id           String   @id @default(cuid())
+  vendorId     String
+  vendor       Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  priceUzs     Int
+  imageUrl     String?
+  categoryName String   @default("Asosiy")
+  isAvailable  Boolean  @default(true)
+  weightGrams  Int      @default(300)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  orderItems OrderItem[]
+
+  @@index([vendorId, isAvailable])
+}
+
+model Courier {
+  id             String      @id @default(cuid())
+  userId         String      @unique
+  user           User        @relation(fields: [userId], references: [id])
+  vehicleType    VehicleType
+  vehicleModel   String?
+  plateNumber    String?
+  isOnline       Boolean     @default(false)
+  isVerified     Boolean     @default(true)
+  maxDistanceKm  Float
+  lastLat        Float?
+  lastLng        Float?
+  lastLocationAt DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  orders Order[] @relation("CourierOrders")
+}
+
+model PricingRule {
+  id                 String   @id @default(cuid())
+  city               String   @unique @default("Kattaqo'rg'on")
+  baseDistanceKm     Float    @default(5.0)
+  basePriceUzs       Int      @default(5000)
+  pricePerExtraKmUzs Int      @default(1500)
+  nightFeeUzs        Int      @default(0)
+  nightStartHour     Int      @default(22)
+  nightEndHour       Int      @default(6)
+  surgeMultiplier    Float    @default(1.0)
+  serviceFeeUzs      Int      @default(0)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Order {
+  id                    String        @id @default(cuid())
+  orderNumber           String        @unique
+  customerId            String
+  customer              User          @relation("CustomerOrders", fields: [customerId], references: [id])
+  vendorId              String
+  vendor                Vendor        @relation(fields: [vendorId], references: [id])
+  courierId             String?
+  courier               Courier?      @relation("CourierOrders", fields: [courierId], references: [id])
+  status                OrderStatus   @default(PENDING_PAYMENT)
+  paymentMethod         PaymentMethod
+  paymentStatus         PaymentStatus @default(PENDING)
+  itemsSubtotalUzs      Int
+  deliveryFeeUzs        Int
+  serviceFeeUzs         Int           @default(0)
+  platformCommissionUzs Int           @default(0)
+  totalUzs              Int
+  distanceMeters        Int
+  estimatedDurationSec  Int
+  routingSource         String        @default("FALLBACK")
+  routeGeometry         Json?
+  dropoffLat            Float
+  dropoffLng            Float
+  dropoffAddress        String
+  customerNote          String?
+  pickupPin             String
+  deliveryPin           String
+  prepTimeMin           Int?
+  acceptedAt            DateTime?
+  pickedUpAt            DateTime?
+  deliveredAt           DateTime?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  items         OrderItem[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([customerId, createdAt])
+  @@index([vendorId, status])
+  @@index([courierId, status])
+  @@index([status])
+}
+
+model OrderItem {
+  id                  String  @id @default(cuid())
+  orderId             String
+  order               Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId           String
+  product             Product @relation(fields: [productId], references: [id])
+  productNameSnapshot String
+  unitPriceUzs        Int
+  quantity            Int
+  lineTotalUzs        Int
+}
+
+model Wallet {
+  id        String          @id @default(cuid())
+  ownerType WalletOwnerType
+  ownerId   String
+  balanceUzs Int            @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  debitEntries  LedgerEntry[]       @relation("DebitWallet")
+  creditEntries LedgerEntry[]       @relation("CreditWallet")
+  withdrawals   WithdrawalRequest[]
+
+  @@unique([ownerType, ownerId])
+}
+
+model LedgerEntry {
+  id             String          @id @default(cuid())
+  orderId        String?
+  order          Order?          @relation(fields: [orderId], references: [id])
+  debitWalletId  String
+  debitWallet    Wallet          @relation("DebitWallet", fields: [debitWalletId], references: [id])
+  creditWalletId String
+  creditWallet   Wallet          @relation("CreditWallet", fields: [creditWalletId], references: [id])
+  amountUzs      Int
+  entryType      LedgerEntryType
+  description    String
+  idempotencyKey String          @unique
+  createdAt      DateTime        @default(now())
+
+  @@index([orderId])
+}
+
+model WithdrawalRequest {
+  id          String           @id @default(cuid())
+  walletId    String
+  wallet      Wallet           @relation(fields: [walletId], references: [id])
+  amountUzs   Int
+  destination String
+  status      WithdrawalStatus @default(PENDING)
+  note        String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}

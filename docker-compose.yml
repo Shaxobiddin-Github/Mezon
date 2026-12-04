@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: guzar_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: guzar_express
+      POSTGRES_USER: guzar
+      POSTGRES_PASSWORD: guzar_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guzar -d guzar_express"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: guzar_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    container_name: guzar_osrm
+    profiles: ["osrm"]
+    restart: unless-stopped
+    ports:
+      - "5050:5000"
+    volumes:
+      - ./osrm-data:/data
+    command: osrm-routed --algorithm mld /data/uzbekistan-latest.osrm
+
+volumes:
+  pgdata:
+  redisdata:

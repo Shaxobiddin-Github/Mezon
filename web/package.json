@@ -1,0 +1,15 @@
+{
+  "name": "guzar-web",
+  "private": true,
+  "workspaces": [
+    "admin-panel",
+    "vendor-panel"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev --workspace=admin-panel",
+    "dev:vendor": "npm run dev --workspace=vendor-panel",
+    "build:admin": "npm run build --workspace=admin-panel",
+    "build:vendor": "npm run build --workspace=vendor-panel",
+    "build": "npm run build:admin && npm run build:vendor"
+  }
+}

@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+build/
+**/build/
+apps/*/build/
+.next/
+**/.next/
+*.apk
+!releases/*.apk
+*.aab
+*.ipa
+
+# Environment files
+.env
+**/.env
+!.env.example
+!**/.env.example
+
+# OSRM heavy map data (downloaded locally via script)
+osrm-data/
+
+# Flutter / Dart / Gradle
+.dart_tool/
+**/.dart_tool/
+.packages
+.flutter-plugins
+**/.flutter-plugins
+.flutter-plugins-dependencies
+**/.flutter-plugins-dependencies
+.gradle/
+**/.gradle/
+android/.gradle/
+**/android/.gradle/
+**/ios/Pods/
+**/ios/.symlinks/
+
+# IDE & OS
+.DS_Store
+**/.DS_Store
+.idea/
+**/.idea/
+.vscode/
+*.log
+*.iml
+**/*.iml
