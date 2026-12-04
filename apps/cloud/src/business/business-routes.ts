@@ -12,6 +12,7 @@ import {
   LocalizedTextSchema,
   type MerchantProfileDto,
   SaveBranchRequestSchema,
+  SaveMerchantProfileRequestSchema,
 } from '@mezon/contracts';
 import type {
   BranchRow,
@@ -22,6 +23,8 @@ import type {
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { SettingsService } from '../settings/settings-service.js';
+import { MODULE_CATALOG } from './module-catalog.js';
 
 const BASE = `${API_V1_PREFIX}/business`;
 
@@ -37,12 +40,6 @@ export type BusinessEvent =
       readonly organizationId: string;
     };
 
-/** The cabinet picks a type and switches some of its modules on. */
-const SaveMerchantProfileRequestSchema = z.strictObject({
-  businessTypeKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
-  modules: z.array(BusinessModuleSchema).min(1).max(9),
-});
-
 const EMPTY_HOURS: BranchHoursDto = { weekly: [], special: [] };
 
 function parseJson<T>(raw: string | null, schema: z.ZodType<T>, fallback: T): T {
@@ -55,12 +52,14 @@ function parseJson<T>(raw: string | null, schema: z.ZodType<T>, fallback: T): T 
   }
 }
 
-function toBusinessTypeDto(row: BusinessTypeRow): BusinessTypeDto {
+export function toBusinessTypeDto(row: BusinessTypeRow): BusinessTypeDto {
   return {
     key: row.key,
     name: parseJson(row.nameJson, LocalizedTextSchema, { 'uz-Latn': row.key }),
     modules: parseJson(row.modulesJson, z.array(BusinessModuleSchema), []),
     requiredDocuments: parseJson(row.requiredDocumentsJson, z.array(z.string()), []),
+    settingsPreset: parseJson(row.settingsPresetJson, z.record(z.string(), z.unknown()), {}),
+    sortOrder: row.sortOrder,
     isActive: row.isActive,
   };
 }
@@ -117,6 +116,8 @@ export function registerBusinessRoutes(
     readonly clock: { nowMs(): UnixMs };
     /** Told about things worth counting; must not throw. */
     readonly onEvent?: (event: BusinessEvent) => void;
+    /** Stage 10: writes the chosen type's settings preset for the merchant. */
+    readonly settings?: SettingsService;
   },
 ): void {
   const pre = { preHandler: [o.requireAdminAuth] };
@@ -141,10 +142,42 @@ export function registerBusinessRoutes(
     }
   };
 
+  const applyPreset = async (
+    type: BusinessTypeDto,
+    organizationId: string,
+    userId: string,
+  ): Promise<string[]> => {
+    const settings = o.settings;
+    const entries = Object.entries(type.settingsPreset);
+    if (settings === undefined || entries.length === 0) return [];
+    const views = await settings.describeForMerchant({ organizationId });
+    const applied: string[] = [];
+    for (const [key, value] of entries) {
+      const view = views.find((v) => v.key === key);
+      if (view === undefined || view.organizationValue !== null) continue;
+      try {
+        await settings.set({
+          key,
+          scope: { kind: 'organization', id: organizationId },
+          value,
+          actor: { id: userId, name: `business type: ${type.key}` },
+          note: `Preset of business type ${type.key}`,
+        });
+        applied.push(key);
+      } catch {
+        // A preset the platform saved earlier may no longer fit the setting: skip it.
+      }
+    }
+    return applied;
+  };
+
   app.get(`${BASE}/types`, pre, async (_req, reply) => {
     const rows = await o.store.listBusinessTypes(true);
     return reply.send(
-      BusinessTypeListResponseSchema.parse({ businessTypes: rows.map(toBusinessTypeDto) }),
+      BusinessTypeListResponseSchema.parse({
+        businessTypes: rows.map(toBusinessTypeDto),
+        moduleCatalog: MODULE_CATALOG,
+      }),
     );
   });
 
@@ -169,7 +202,8 @@ export function registerBusinessRoutes(
         modules: foreign,
       });
     }
-    const existed = (await o.store.getMerchantProfile(req.user!.org)) !== null;
+    const before = await o.store.getMerchantProfile(req.user!.org);
+    const existed = before !== null;
     const saved = await o.store.saveMerchantProfile({
       organizationId: req.user!.org,
       businessTypeKey: type.key,
@@ -184,7 +218,12 @@ export function registerBusinessRoutes(
       businessTypeKey: type.key,
       isNew: !existed,
     });
-    return reply.send({ profile: toMerchantProfileDto(saved) });
+    // A new or changed type fills the merchant's settings it has not set itself.
+    const appliedSettings =
+      before?.businessTypeKey === type.key
+        ? []
+        : await applyPreset(type, req.user!.org, req.user!.sub);
+    return reply.send({ profile: toMerchantProfileDto(saved), appliedSettings });
   });
 
   app.get(`${BASE}/branches`, pre, async (req, reply) => {

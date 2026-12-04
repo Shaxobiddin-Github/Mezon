@@ -1,3 +1,8 @@
+import type {
+  BusinessModuleInfoDto,
+  BusinessTypeDto,
+  SaveBusinessTypeRequestDto,
+} from '@mezon/contracts';
 /**
  * Client of the platform superadmin API (`/api/v1/platform/*`). Deliberately separate from the
  * cabinet's client: another token, another refresh cookie, another CSRF header. The access token
@@ -19,6 +24,29 @@ export const PLATFORM_PATH = '/admin';
 
 export function isCodeRequired(err: unknown): boolean {
   return err instanceof PlatformApiError && err.code === 'TOTP_REQUIRED';
+}
+
+export interface PlatformSetting {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly hint: string | null;
+  readonly unit: string | null;
+  readonly options: Readonly<Record<string, string>> | null;
+  readonly merchantEditable: boolean;
+  readonly schema: unknown;
+  readonly scopes: readonly string[];
+  readonly defaultValue: unknown;
+  readonly value: unknown;
+  readonly source: string;
+  /** What the asked scope set itself (null when it has no override). */
+  readonly ownValue: unknown;
+  readonly editableHere: boolean;
+}
+
+export interface PlatformSettingsResponse {
+  readonly scope: { readonly kind: string; readonly id: string | null };
+  readonly settings: readonly PlatformSetting[];
 }
 
 export interface PlatformAdmin {
@@ -292,6 +320,36 @@ export class PlatformApiClient {
 
   importLicence(id: string, envelope: unknown): Promise<{ plan: string; imported: boolean }> {
     return this.post(`/api/v1/platform/organizations/${id}/licences`, { envelope });
+  }
+
+  // ---- stage 10: settings and business types ----
+  getSettings(organizationId?: string): Promise<PlatformSettingsResponse> {
+    const qs = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';
+    return this.request(`/api/v1/platform/settings${qs}`);
+  }
+
+  saveSetting(
+    key: string,
+    body: {
+      scope: { kind: 'platform' } | { kind: 'organization'; id: string };
+      value: unknown;
+      reason: string;
+    },
+  ): Promise<{ id: string; effectiveFromMs: number }> {
+    return this.post(`/api/v1/platform/settings/${encodeURIComponent(key)}`, body);
+  }
+
+  getBusinessTypes(): Promise<{
+    businessTypes: BusinessTypeDto[];
+    moduleCatalog: BusinessModuleInfoDto[];
+  }> {
+    return this.request('/api/v1/platform/business-types');
+  }
+
+  saveBusinessType(
+    body: SaveBusinessTypeRequestDto & { reason: string },
+  ): Promise<{ businessType: BusinessTypeDto }> {
+    return this.post('/api/v1/platform/business-types', body);
   }
 
   issueInvoice(id: string, period: string): Promise<{ issued: boolean }> {

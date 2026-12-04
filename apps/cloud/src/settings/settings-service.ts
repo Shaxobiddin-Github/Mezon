@@ -52,6 +52,13 @@ export interface SettingView {
   readonly key: string;
   readonly group: string;
   readonly title: string;
+  readonly hint: string | null;
+  readonly unit: string | null;
+  readonly options: Readonly<Record<string, string>> | null;
+  /** The merchant can change it in the cabinet too. */
+  readonly merchantEditable: boolean;
+  /** JSON Schema of the value, so a panel can draw the right control. */
+  readonly schema: unknown;
   readonly scopes: readonly SettingScopeKind[];
   readonly minNoticeDays: number | null;
   readonly defaultValue: unknown;
@@ -167,6 +174,11 @@ export class SettingsService {
         key: definition.key,
         group: definition.group,
         title: definition.title,
+        hint: definition.hint ?? null,
+        unit: definition.unit ?? null,
+        options: definition.options ?? null,
+        merchantEditable: definition.merchantEditable === true,
+        schema: settingJsonSchema(definition),
         scopes: definition.scopes,
         minNoticeDays: definition.minNoticeDays ?? null,
         defaultValue: definition.defaultValue,
@@ -188,6 +200,22 @@ export class SettingsService {
           })),
       };
     });
+  }
+
+  /**
+   * Stage 10: the overrides saved exactly at one scope that are in force now (key → value), so a
+   * panel can show what that scope set itself and offer to remove it.
+   */
+  async ownValues(scope: SettingScope): Promise<Map<string, unknown>> {
+    const snapshot = await this.current();
+    const atMs = BigInt(this.deps.clock.nowMs());
+    const out = new Map<string, unknown>();
+    for (const row of snapshot.settings) {
+      if (row.effectiveFromMs > atMs || !sameScope(row, scope)) continue;
+      if (row.valueJson === null) out.delete(row.key);
+      else out.set(row.key, safeJson(row.valueJson));
+    }
+    return out;
   }
 
   /**

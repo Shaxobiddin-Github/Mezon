@@ -7,6 +7,8 @@ export interface BusinessTypeRow {
   readonly nameJson: string;
   readonly modulesJson: string;
   readonly requiredDocumentsJson: string;
+  readonly settingsPresetJson: string;
+  readonly sortOrder: number;
   readonly isActive: boolean;
 }
 
@@ -127,6 +129,31 @@ async function readBranch(
   return res.rows[0] ? toBranchRow(res.rows[0]) : null;
 }
 
+interface BusinessTypeSqlRow {
+  key: string;
+  name_json: string;
+  modules_json: string;
+  required_documents_json: string;
+  settings_preset_json: string;
+  sort_order: number;
+  is_active: boolean;
+}
+
+const BUSINESS_TYPE_COLUMNS = `key, name_json, modules_json, required_documents_json,
+       settings_preset_json, sort_order, is_active`;
+
+function toBusinessTypeRow(r: BusinessTypeSqlRow): BusinessTypeRow {
+  return {
+    key: r.key,
+    nameJson: r.name_json,
+    modulesJson: r.modules_json,
+    requiredDocumentsJson: r.required_documents_json,
+    settingsPresetJson: r.settings_preset_json,
+    sortOrder: r.sort_order,
+    isActive: r.is_active,
+  };
+}
+
 /**
  * Phase 0 business core storage: business types (platform data, read-only here), the
  * organization's merchant profile, and the marketplace profile of each store. Everything that
@@ -139,24 +166,54 @@ export class CloudBusinessStore {
   ) {}
 
   async listBusinessTypes(onlyActive: boolean): Promise<BusinessTypeRow[]> {
-    const res = await this.pool.query<{
-      key: string;
-      name_json: string;
-      modules_json: string;
-      required_documents_json: string;
-      is_active: boolean;
-    }>(
-      `SELECT key, name_json, modules_json, required_documents_json, is_active
-         FROM business_types WHERE ($1::boolean = false OR is_active) ORDER BY created_at_ms, key`,
+    const res = await this.pool.query<BusinessTypeSqlRow>(
+      `SELECT ${BUSINESS_TYPE_COLUMNS}
+         FROM business_types WHERE ($1::boolean = false OR is_active)
+        ORDER BY sort_order, created_at_ms, key`,
       [onlyActive],
     );
-    return res.rows.map((r) => ({
-      key: r.key,
-      nameJson: r.name_json,
-      modulesJson: r.modules_json,
-      requiredDocumentsJson: r.required_documents_json,
-      isActive: r.is_active,
-    }));
+    return res.rows.map(toBusinessTypeRow);
+  }
+
+  /**
+   * Stage 10: creates or changes a business type by its key. Needs a pool whose role may write
+   * the table (the platform panel's `mezon_platform`); the cabinet's role only reads it.
+   */
+  async saveBusinessType(params: {
+    readonly key: string;
+    readonly nameJson: string;
+    readonly modulesJson: string;
+    readonly requiredDocumentsJson: string;
+    readonly settingsPresetJson: string;
+    readonly sortOrder: number;
+    readonly isActive: boolean;
+    readonly nowMs: UnixMs;
+  }): Promise<{ row: BusinessTypeRow; created: boolean }> {
+    const res = await this.pool.query<BusinessTypeSqlRow & { created: boolean }>(
+      `INSERT INTO business_types (id, created_at_ms, updated_at_ms, key, name_json, modules_json,
+              required_documents_json, settings_preset_json, sort_order, is_active)
+       VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (key) DO UPDATE SET
+              name_json = EXCLUDED.name_json, modules_json = EXCLUDED.modules_json,
+              required_documents_json = EXCLUDED.required_documents_json,
+              settings_preset_json = EXCLUDED.settings_preset_json,
+              sort_order = EXCLUDED.sort_order, is_active = EXCLUDED.is_active,
+              updated_at_ms = EXCLUDED.updated_at_ms
+       RETURNING ${BUSINESS_TYPE_COLUMNS}, (xmax = 0) AS created`,
+      [
+        this.nextId(),
+        params.nowMs,
+        params.key,
+        params.nameJson,
+        params.modulesJson,
+        params.requiredDocumentsJson,
+        params.settingsPresetJson,
+        params.sortOrder,
+        params.isActive,
+      ],
+    );
+    const row = res.rows[0];
+    return { row: toBusinessTypeRow(row), created: row.created };
   }
 
   async regionExists(regionId: string): Promise<boolean> {

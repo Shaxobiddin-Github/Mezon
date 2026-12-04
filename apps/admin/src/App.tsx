@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { t } from '@mezon/i18n';
 import { useAuthStore } from './state/auth.js';
 import { useLocaleStore } from './state/locale.js';
+import { hiddenTabs, useBusinessStore } from './state/business.js';
 import { type AdminTab, Navbar } from './components/Navbar.js';
 import { KitchenView } from './components/KitchenView.js';
 import { BookingView } from './components/BookingView.js';
@@ -21,6 +22,17 @@ export const App: React.FC = () => {
   const { isAuthenticated, isLoading, checkSession, impersonatedOrganization } = useAuthStore();
   const locale = useLocaleStore((s) => s.locale);
   const [currentTab, setCurrentTab] = useState<AdminTab>('dashboard');
+  const loadBusiness = useBusinessStore((s) => s.load);
+  const profile = useBusinessStore((s) => s.profile);
+  const catalog = useBusinessStore((s) => s.catalog);
+
+  // Stage 10: the business type decides which sections the menu shows.
+  useEffect(() => {
+    if (isAuthenticated) void loadBusiness();
+  }, [isAuthenticated, loadBusiness]);
+  useEffect(() => {
+    if (hiddenTabs(profile, catalog).has(currentTab)) setCurrentTab('dashboard');
+  }, [profile, catalog, currentTab]);
 
   useEffect(() => {
     void checkSession();

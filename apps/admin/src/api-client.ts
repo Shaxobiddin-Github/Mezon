@@ -1,4 +1,7 @@
 import type {
+  BusinessTypeListResponseDto,
+  MerchantProfileResponseDto,
+  SaveMerchantProfileRequestDto,
   B2bBuyersResponseDto,
   B2bCustomersResponseDto,
   SaveB2bBuyerRequestDto,
@@ -276,6 +279,25 @@ export class AdminApiClient {
   }
 
   /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  // ---- stage 10: business type and modules ----
+  async getBusinessTypes(): Promise<BusinessTypeListResponseDto> {
+    return this.request('/api/v1/business/types');
+  }
+
+  async getBusinessProfile(): Promise<MerchantProfileResponseDto> {
+    return this.request('/api/v1/business/profile');
+  }
+
+  async saveBusinessProfile(
+    body: SaveMerchantProfileRequestDto,
+  ): Promise<MerchantProfileResponseDto> {
+    return this.request('/api/v1/business/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
   // ---- stage 9: online B2B buyers ----
   async getB2bBuyers(): Promise<B2bBuyersResponseDto> {
     return this.request('/api/v1/admin/b2b/buyers');

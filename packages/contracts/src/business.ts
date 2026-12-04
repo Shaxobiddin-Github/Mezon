@@ -22,6 +22,13 @@ export const BusinessModuleSchema = z.enum([
   'delivery',
   'pickup',
   'custom_order',
+  // Stage 10: modules built in V2 stages 5–9 (each one is real code: a module without code would
+  // switch nothing on, so a new module still comes with a release; a new business TYPE does not).
+  'kitchen',
+  'weight_goods',
+  'own_couriers',
+  'b2b',
+  'licensed_goods',
 ]);
 export type BusinessModule = z.infer<typeof BusinessModuleSchema>;
 
@@ -33,6 +40,9 @@ export const BusinessTypeDtoSchema = z.object({
   modules: z.array(BusinessModuleSchema),
   /** Document kinds a merchant of this type must upload before approval. */
   requiredDocuments: z.array(z.string().min(1).max(60)),
+  /** Stage 10: merchant settings written when a merchant picks the type (keys it has not set). */
+  settingsPreset: z.record(z.string(), z.unknown()),
+  sortOrder: z.number().int(),
   isActive: z.boolean(),
 });
 export type BusinessTypeDto = z.infer<typeof BusinessTypeDtoSchema>;
@@ -40,8 +50,10 @@ export type BusinessTypeDto = z.infer<typeof BusinessTypeDtoSchema>;
 export const SaveBusinessTypeRequestSchema = z.strictObject({
   key: TemplateKeySchema,
   name: LocalizedTextSchema,
-  modules: z.array(BusinessModuleSchema).min(1).max(9),
+  modules: z.array(BusinessModuleSchema).min(1).max(BusinessModuleSchema.options.length),
   requiredDocuments: z.array(z.string().trim().min(1).max(60)).max(20),
+  settingsPreset: z.record(z.string().max(80), z.unknown()).optional(),
+  sortOrder: z.number().int().min(0).max(10_000).optional(),
   isActive: z.boolean(),
 });
 export type SaveBusinessTypeRequestDto = z.infer<typeof SaveBusinessTypeRequestSchema>;
@@ -172,6 +184,32 @@ export type SaveBranchRequestDto = z.infer<typeof SaveBranchRequestSchema>;
 
 export const BranchResponseSchema = z.object({ branch: BranchDtoSchema });
 export const BranchListResponseSchema = z.object({ branches: z.array(BranchDtoSchema) });
+/**
+ * Stage 10: what a module is, as the server describes it: its name and the cabinet sections it
+ * opens. The cabinet shows a section only when one of the merchant's modules opens it.
+ */
+export const BusinessModuleInfoSchema = z.object({
+  key: BusinessModuleSchema,
+  name: LocalizedTextSchema,
+  cabinetTabs: z.array(z.string()),
+});
+export type BusinessModuleInfoDto = z.infer<typeof BusinessModuleInfoSchema>;
+
 export const BusinessTypeListResponseSchema = z.object({
   businessTypes: z.array(BusinessTypeDtoSchema),
+  moduleCatalog: z.array(BusinessModuleInfoSchema).optional(),
 });
+export type BusinessTypeListResponseDto = z.infer<typeof BusinessTypeListResponseSchema>;
+
+export const MerchantProfileResponseSchema = z.object({
+  profile: MerchantProfileDtoSchema.nullable(),
+  /** Settings the chosen type wrote for the merchant on this save (keys). */
+  appliedSettings: z.array(z.string()).optional(),
+});
+export type MerchantProfileResponseDto = z.infer<typeof MerchantProfileResponseSchema>;
+
+export const SaveMerchantProfileRequestSchema = z.strictObject({
+  businessTypeKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
+  modules: z.array(BusinessModuleSchema).min(1).max(BusinessModuleSchema.options.length),
+});
+export type SaveMerchantProfileRequestDto = z.infer<typeof SaveMerchantProfileRequestSchema>;

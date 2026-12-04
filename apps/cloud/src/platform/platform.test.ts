@@ -675,6 +675,145 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     );
   });
 
+  it('stage 10: settings and business types are edited in the panel; a type fills the merchant settings', async () => {
+    const token = await platformToken();
+
+    // Every setting, with its value in force and where it comes from.
+    const list = await call('GET', '/api/v1/platform/settings', token);
+    expect(list.statusCode, list.payload).toBe(200);
+    type View = { key: string; value: unknown; source: string; ownValue: unknown };
+    const views = json<{ settings: View[] }>(list).settings;
+    expect(views.find((v) => v.key === 'licence.online_kinds')).toMatchObject({
+      value: [],
+      source: 'default',
+    });
+
+    // A platform-only setting changes from the panel (it needed the CLI before), with a reason.
+    const noReason = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
+      scope: { kind: 'platform' },
+      value: ['alcohol'],
+    });
+    expect(noReason.statusCode).toBe(400);
+    const bad = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
+      scope: { kind: 'platform' },
+      value: 'alcohol',
+      reason: 'Hududda ruxsat berildi',
+    });
+    expect(json<{ code: string }>(bad).code).toBe('SETTING_INVALID_VALUE');
+    const set = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
+      scope: { kind: 'platform' },
+      value: ['alcohol'],
+      reason: 'Hududda ruxsat berildi',
+    });
+    expect(set.statusCode, set.payload).toBe(200);
+    const after = json<{ settings: View[] }>(await call('GET', '/api/v1/platform/settings', token));
+    expect(after.settings.find((v) => v.key === 'licence.online_kinds')).toMatchObject({
+      value: ['alcohol'],
+      source: 'platform',
+      ownValue: ['alcohol'],
+    });
+    // An organization's own override, seen and removed.
+    expect(
+      (
+        await call('POST', '/api/v1/platform/settings/booking.slot_step_min', token, {
+          scope: { kind: 'organization', id: orgB },
+          value: 30,
+          reason: 'Sotuvchi soʻradi',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const forOrg = json<{ settings: View[] }>(
+      await call('GET', `/api/v1/platform/settings?organizationId=${orgB}`, token),
+    );
+    expect(forOrg.settings.find((v) => v.key === 'booking.slot_step_min')).toMatchObject({
+      value: 30,
+      source: 'organization',
+      ownValue: 30,
+    });
+
+    // A new business type without a release: modules from the catalog and a settings preset.
+    const types = json<{ businessTypes: { key: string }[]; moduleCatalog: { key: string }[] }>(
+      await call('GET', '/api/v1/platform/business-types', token),
+    );
+    expect(types.businessTypes.map((t) => t.key)).toContain('wholesale');
+    expect(types.moduleCatalog.map((m) => m.key)).toContain('b2b');
+    const typeBody = {
+      key: 'bakery',
+      name: { 'uz-Latn': 'Novvoyxona', ru: 'Пекарня' },
+      modules: ['goods_stock', 'prepared_food', 'kitchen', 'pickup'],
+      requiredDocuments: [],
+      settingsPreset: { 'shop.kitchen.show_new': true, 'booking.slot_step_min': 20 },
+      sortOrder: 15,
+      isActive: true,
+      reason: 'Yangi biznes turi',
+    };
+    const badPreset = await call('POST', '/api/v1/platform/business-types', token, {
+      ...typeBody,
+      settingsPreset: { 'licence.online_kinds': ['alcohol'], 'shop.kitchen.show_new': 'ha' },
+    });
+    expect(json<{ code: string; details: { keys: string[] } }>(badPreset)).toMatchObject({
+      code: 'PRESET_INVALID',
+      details: { keys: ['licence.online_kinds', 'shop.kitchen.show_new'] },
+    });
+    const created = await call('POST', '/api/v1/platform/business-types', token, typeBody);
+    expect(created.statusCode, created.payload).toBe(201);
+    const audit = await q<{ action: string }>(
+      `SELECT action FROM platform_audit_log WHERE target_id = 'bakery'`,
+    );
+    expect(audit.map((a) => a.action)).toEqual(['business_type.create']);
+
+    // The merchant picks it in the cabinet: the preset fills what the merchant has not set itself
+    // (booking.slot_step_min was set for this organization above, so it stays 30).
+    const cabinet = json<{ accessToken: string }>(
+      await cabinetLogin('plat_b@guzar.uz', ownerPassword),
+    ).accessToken;
+    const cabTypes = await call('GET', '/api/v1/business/types', cabinet);
+    expect(
+      json<{ businessTypes: { key: string }[] }>(cabTypes).businessTypes.map((t) => t.key),
+    ).toContain('bakery');
+    const pick = await server.inject({
+      method: 'PUT',
+      url: '/api/v1/business/profile',
+      headers: { authorization: `Bearer ${cabinet}` },
+      payload: { businessTypeKey: 'bakery', modules: ['goods_stock', 'kitchen'] },
+    });
+    expect(pick.statusCode, pick.payload).toBe(200);
+    expect(json<{ appliedSettings: string[] }>(pick).appliedSettings).toEqual([
+      'shop.kitchen.show_new',
+    ]);
+    const mine = json<{ settings: View[] }>(
+      await call('GET', `/api/v1/platform/settings?organizationId=${orgB}`, token),
+    );
+    expect(mine.settings.find((v) => v.key === 'shop.kitchen.show_new')).toMatchObject({
+      value: true,
+      source: 'organization',
+    });
+    expect(mine.settings.find((v) => v.key === 'booking.slot_step_min')?.value).toBe(30);
+    // A module the type does not have is refused.
+    const foreign = await server.inject({
+      method: 'PUT',
+      url: '/api/v1/business/profile',
+      headers: { authorization: `Bearer ${cabinet}` },
+      payload: { businessTypeKey: 'bakery', modules: ['b2b'] },
+    });
+    expect(foreign.statusCode).toBe(400);
+
+    // Switching the type off hides it from the cabinet list.
+    expect(
+      (
+        await call('POST', '/api/v1/platform/business-types', token, {
+          ...typeBody,
+          isActive: false,
+          reason: 'Vaqtincha yopildi',
+        })
+      ).statusCode,
+    ).toBe(200);
+    const cabTypes2 = json<{ businessTypes: { key: string }[] }>(
+      await call('GET', '/api/v1/business/types', cabinet),
+    );
+    expect(cabTypes2.businessTypes.map((t) => t.key)).not.toContain('bakery');
+  });
+
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {
     tick();
     for (let i = 0; i < 4; i += 1) {

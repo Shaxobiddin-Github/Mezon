@@ -33,6 +33,10 @@ const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   VALIDATION_ERROR: 'platform.error.validation',
   PLATFORM_IP_DENIED: 'platform.login.ipDenied',
   CONFIRM_CANCELLED: 'platform.confirm.cancelled',
+  PRESET_INVALID: 'platform.error.presetInvalid',
+  SETTING_INVALID_VALUE: 'platform.error.settingInvalid',
+  SETTING_NOTICE_TOO_SHORT: 'platform.error.settingNotice',
+  SETTING_SCOPE_NOT_ALLOWED: 'platform.error.settingScope',
 };
 
 export function describePlatformError(err: unknown): string {

@@ -218,6 +218,13 @@
       "when": 1796391063791,
       "tag": "0030_b2b_buyers",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796392142745,
+      "tag": "0031_business_types_platform",
+      "breakpoints": true
     }
   ]
 }
