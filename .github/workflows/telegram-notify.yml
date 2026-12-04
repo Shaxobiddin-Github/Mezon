@@ -1,0 +1,72 @@
+# Posts GitHub state changes to the team Telegram group: PR opened or ready, review requested,
+# review submitted, PR merged, CI failed. Only changes are posted, never a "still fine" message.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions), added by a repo admin:
+#   TELEGRAM_BOT_TOKEN   token of the bot that is a member of the group
+#   TELEGRAM_CHAT_ID     the group's chat id (-100... for a supergroup)
+# Without them the job does nothing and stays green.
+#
+# Titles and names come from users, so they reach the shell only through env variables,
+# never through ${{ }} inside the script (prevents script injection).
+name: Telegram notices
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, review_requested, closed]
+  pull_request_review:
+    types: [submitted]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
+    steps:
+      - name: Send
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          REVIEWER: ${{ github.event.requested_reviewer.login }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEW_USER: ${{ github.event.review.user.login }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          [ -n "$TG_TOKEN" ] && [ -n "$TG_CHAT" ] || { echo "Telegram secrets not set, skipping"; exit 0; }
+          pr="PR #$PR_NUMBER \"$PR_TITLE\""
+          text=""
+          case "$EVENT:$ACTION" in
+            pull_request:opened)
+              [ "$PR_DRAFT" = "true" ] || text="GitHub: $pr ochildi ($PR_AUTHOR). $PR_URL" ;;
+            pull_request:ready_for_review)
+              text="GitHub: $pr ko'rib chiqishga tayyor ($PR_AUTHOR). $PR_URL" ;;
+            pull_request:review_requested)
+              [ -n "$REVIEWER" ] && text="GitHub: $pr uchun $REVIEWER dan tasdiq so'raldi. $PR_URL" ;;
+            pull_request:closed)
+              [ "$PR_MERGED" = "true" ] && text="GitHub: $pr main ga qo'shildi. $PR_URL" ;;
+            pull_request_review:submitted)
+              case "$REVIEW_STATE" in
+                approved) text="GitHub: $pr tasdiqlandi ($REVIEW_USER). $PR_URL" ;;
+                changes_requested) text="GitHub: $pr ga o'zgartirish so'raldi ($REVIEW_USER). $PR_URL" ;;
+              esac ;;
+            workflow_run:completed)
+              text="GitHub: CI qizil, $RUN_BRANCH: $RUN_TITLE. $RUN_URL" ;;
+          esac
+          [ -n "$text" ] || exit 0
+          curl -sS -m 15 -o /dev/null -w "telegram %{http_code}\n" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${text}"

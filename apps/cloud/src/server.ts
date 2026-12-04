@@ -32,8 +32,12 @@ import {
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
+  CloudBusinessStore,
   CloudCabinetStore,
+  CloudEventStore,
+  CloudSettingsStore,
   CloudShopStore,
+  IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
   type CloudParkedEventRecord,
@@ -45,9 +49,15 @@ import {
   type CloudPgConnection,
   type VerifiedDeviceContext,
   assertNonSuperuserNonBypassRls,
+  PlatformStore,
+  assertPlatformRole,
+  createCloudPgPool,
 } from '@mezon/db-cloud';
 import { createRequireAdminAuth, registerAdminRoutes } from './admin-routes.js';
-import { isTelegramEnabled } from './config.js';
+import { isPlatformEnabled, isTelegramEnabled } from './config.js';
+import { OrgStatusGate } from './org-status-gate.js';
+import { PlatformJwtService } from './platform/platform-jwt.js';
+import { registerPlatformRoutes } from './platform/platform-routes.js';
 import { TelegramBotService } from './telegram/bot-service.js';
 import { TelegramScheduler } from './telegram/scheduler.js';
 import { registerTelegramRoutes } from './telegram-routes.js';
@@ -55,6 +65,7 @@ import { CloudLicenceService, PlanLimitError } from './licence-service.js';
 import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
+import { registerBusinessRoutes } from './business/business-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -84,7 +95,19 @@ import Fastify, {
 } from 'fastify';
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
+import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
+import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
+import { registerIdentityRoutes } from './identity/identity-routes.js';
+import { IdentityService } from './identity/identity-service.js';
+import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
+import { AccountTokenService } from './identity/tokens.js';
+import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
+import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
+import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
+import { SecretBox } from './settings/secret-box.js';
+import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
+import { ACCOUNT_LOCK_ATTEMPTS, LoginAttemptGuard, loginAttemptKey } from './login-guard.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -112,7 +135,19 @@ export interface BuildServerOptions {
   readonly clock?: { nowMs(): UnixMs };
   /** C27: fetch used to reach the cloud kassa's control channel (tests inject a fake). */
   readonly cloudKassaFetch?: typeof fetch;
+  /** Phase 0 unified account: tests inject a sender and tighter limits. */
+  readonly loginCodeSender?: LoginCodeSender;
+  readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How long resolved settings are cached; tests set 0 to see a change at once. */
+  readonly settingsCacheTtlMs?: number;
+  /**
+   * Platform superadmin panel: a pool connected as `mezon_platform` (tests inject one). Without it
+   * the pool is created from PLATFORM_DATABASE_URL; without that the panel's API does not exist.
+   */
+  readonly platformConn?: CloudPgConnection<Record<string, unknown>>;
 }
+
+class OrgBlockedError extends Error {}
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -158,10 +193,10 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
-  const licenceService = new CloudLicenceService(
-    licenceStore,
-    options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS,
-  );
+  const loginGuard = new LoginAttemptGuard();
+  const trustedLicenceKeys = options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS;
+  const licenceService = new CloudLicenceService(licenceStore, trustedLicenceKeys);
+  const orgGate = new OrgStatusGate(tenantStore);
 
   const app = Fastify({
     // Real client address behind Caddy: only the listed peers may set X-Forwarded-For. Without it
@@ -212,6 +247,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       } catch {
         // Leave req.user undefined; individual routes decide if auth is mandatory
       }
+    }
+  });
+
+  // A blocked organization's cabinet tokens stop working at once (not only when they expire).
+  // A superadmin who entered the organization (`imp`) keeps access, to be able to fix things.
+  app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
+    const user = req.user;
+    if (user && user.imp === undefined && !(await orgGate.isActive(user.org))) {
+      return reply.code(403).send({
+        error: 'Forbidden',
+        code: 'ORG_BLOCKED',
+        message: 'Organization is blocked',
+      });
     }
   });
 
@@ -274,7 +322,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Check progressive lockout
-      if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
+      // 5 wrong passwords lock this account for this client address only (login-guard.ts); the
+      // account-wide lock in the database is the backstop for guessing from many addresses.
+      const attemptKey = loginAttemptKey(lookup.userId, req.ip);
+      if (
+        loginGuard.isBlocked(attemptKey, Number(nowMs)) ||
+        (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs))
+      ) {
         return reply.code(429).send({
           error: 'Too Many Requests',
           message: 'Account temporarily locked due to failed attempts. Try again later.',
@@ -285,7 +339,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (!isValid) {
         const attempts = lookup.failedLoginAttempts + 1;
         const lockedUntilMs =
-          attempts >= 5 ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS)) : null;
+          attempts >= ACCOUNT_LOCK_ATTEMPTS
+            ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS))
+            : null;
 
         await authStore.recordLoginFailure({
           organizationId: lookup.organizationId,
@@ -295,7 +351,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           nowMs,
         });
 
-        if (attempts >= 5) {
+        if (loginGuard.recordFailure(attemptKey, Number(nowMs)) || lockedUntilMs !== null) {
           return reply.code(429).send({
             error: 'Too Many Requests',
             message: 'Account locked for 5 minutes due to 5 failed attempts.',
@@ -321,6 +377,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Successful login -> reset failure counter
+      loginGuard.reset(attemptKey);
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {
         await authStore.resetLoginFailure({
           organizationId: lookup.organizationId,
@@ -593,8 +650,20 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         void reply.code(401).send({ error: 'Unauthorized', message: 'Invalid device token' });
         throw new Error('DEVICE_AUTH_REQUIRED');
       }
+      if (!(await orgGate.isActive(verified.organizationId))) {
+        throw new OrgBlockedError();
+      }
       return { device: verified, token };
     } catch (err) {
+      if (err instanceof OrgBlockedError) {
+        // The till keeps selling offline; only the exchange with the cloud stops until unblocked.
+        void reply.code(403).send({
+          error: 'Forbidden',
+          code: 'ORG_BLOCKED',
+          message: 'Organization is blocked',
+        });
+        throw new Error('ORG_BLOCKED');
+      }
       if (err instanceof DomainError) {
         if (err.code === 'DEVICE_TOKEN_REUSE') {
           void reply.code(401).send({
@@ -1035,6 +1104,44 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       clock,
     }),
   });
+  // Phase 0 settings mechanism: every undecided number is a key with a default, overridable
+  // per platform, region or organization, with author and effective date.
+  const settings = new SettingsService({
+    store: new CloudSettingsStore(conn.pool, () => idGen.nextId()),
+    registry: createSettingsRegistry(),
+    clock,
+    secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
+    cacheTtlMs: options.settingsCacheTtlMs,
+  });
+  // Measurement events (active shop, sign-ins, ...). Recording never fails a request.
+  const events = new EventRecorder({
+    store: new CloudEventStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+    onError: (err, name) => app.log.warn({ err, event: name }, 'measurement event was not written'),
+  });
+  // What a client asks before sign-in: app version check and module switches.
+  registerRuntimeRoutes(app, { settings, clock });
+  // Phase 0 business core: business type, branch profile and working hours (cabinet side).
+  registerBusinessRoutes(app, {
+    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    clock,
+    onEvent: (e) => {
+      const at = { organizationId: e.organizationId };
+      if (e.name === 'merchant.profile_saved') {
+        void events.record(
+          PLATFORM_EVENTS.merchantProfileSaved,
+          { businessTypeKey: e.businessTypeKey, isNew: e.isNew },
+          at,
+        );
+      } else if (e.name === 'branch.profile_saved') {
+        void events.record(PLATFORM_EVENTS.branchProfileSaved, {}, at);
+      } else {
+        void events.record(PLATFORM_EVENTS.branchHoursSaved, {}, at);
+      }
+    },
+  });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
     config,
@@ -1047,6 +1154,42 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
+  // Platform superadmin panel: its own database role and pool, its own token secret and audience.
+  if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
+    const platformConn =
+      options.platformConn ??
+      createCloudPgPool({ connectionString: config.platformDatabaseUrl, max: 5 });
+    if (options.platformConn === undefined) {
+      app.addHook('onClose', async () => {
+        await platformConn.close();
+      });
+    }
+    let platformReady = false;
+    try {
+      await assertPlatformRole(platformConn.pool);
+      platformReady = true;
+    } catch (err) {
+      // A misconfigured panel must never stop the tills from syncing: the API starts without it.
+      app.log.error({ err }, 'Platform panel is OFF: its database connection failed the check');
+    }
+    if (platformReady) {
+      const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
+      registerPlatformRoutes(app, {
+        config,
+        platformSecret: config.platformJwtSecret,
+        platformJwt: new PlatformJwtService(config.platformJwtSecret),
+        store: new PlatformStore(platformConn.pool, idGen),
+        tenantStore: new CloudTenantStore(platformConn.pool),
+        licenceStore: platformLicenceStore,
+        licenceService: new CloudLicenceService(platformLicenceStore, trustedLicenceKeys),
+        trustedLicenceKeys,
+        cabinetJwt: jwtService,
+        idGen,
+        clock,
+        onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+      });
+    }
+  }
   // V2 / F5: online shop window (public) and its cabinet side.
   registerShopRoutes(app, {
     store: new CloudShopStore(conn.pool, () => idGen.nextId()),
@@ -1055,6 +1198,41 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
   });
+  // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
+  if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
+    const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
+    registerIdentityRoutes(app, {
+      policy: httpPolicy,
+      service: new IdentityService({
+        store: new IdentityStore(conn.pool),
+        tokens: new AccountTokenService(config.jwtSecret),
+        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+        // The numbers come from the settings mechanism; what a caller pinned down wins.
+        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+        loginCodeText: async ({ code, ttlSec, locale }) =>
+          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+            code,
+            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+            sender: await settings.get(MESSAGING_SETTINGS.senderName),
+          }),
+        onEvent: (e) => {
+          if (e.name === 'login_code.requested') {
+            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+          } else {
+            void events.record(
+              e.name === 'account.created'
+                ? PLATFORM_EVENTS.accountCreated
+                : PLATFORM_EVENTS.accountSignedIn,
+              { platform: e.platform },
+              { accountId: e.accountId, source: e.platform },
+            );
+          }
+        },
+        idGen,
+        clock,
+      }),
+    });
+  }
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
   const toParkedDto = (r: CloudParkedEventRecord): CloudParkedEventDto => ({
     id: parseUuidV7(r.id),
@@ -1127,6 +1305,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
       if (err instanceof DomainError && err.code === 'SYNC_CONFLICT_ALREADY_RESOLVED') {
         return reply.code(409).send({ error: 'Conflict', code: err.code, message: err.message });
+      }
+      if (err instanceof DomainError && err.code === 'AUTH_FORBIDDEN') {
+        return reply.code(403).send({ error: 'Forbidden', code: err.code, message: err.message });
       }
       throw err;
     }
