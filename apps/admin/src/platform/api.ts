@@ -128,6 +128,70 @@ export interface PlatformEnterResult {
 
 const CSRF_HEADERS = { 'X-Mezon-Platform': '1', Accept: 'application/json' };
 
+export interface PlatformTicket {
+  readonly id: string;
+  readonly code: string;
+  readonly typeKey: string;
+  readonly statusKey: string;
+  readonly statusCategory: 'open' | 'waiting' | 'closed';
+  readonly title: string;
+  readonly subjectType: string | null;
+  readonly subjectId: string | null;
+  readonly createdAtMs: number;
+  readonly lastActivityAtMs: number;
+  readonly resolvedAtMs: number | null;
+  readonly requester: {
+    readonly kind: 'customer' | 'merchant' | 'courier' | 'guest';
+    readonly accountId: string | null;
+    readonly name: string | null;
+    readonly phone: string | null;
+  };
+  readonly organizationId: string | null;
+  readonly assignee: { readonly id: string; readonly name: string | null } | null;
+  readonly sla: {
+    readonly firstResponseDueMs: number | null;
+    readonly firstRespondedAtMs: number | null;
+    readonly resolveDueMs: number | null;
+    readonly paused: boolean;
+    readonly firstResponseBreached: boolean;
+    readonly resolveBreached: boolean;
+  };
+}
+
+export interface PlatformTicketEvent {
+  readonly id: string;
+  readonly kind: string;
+  readonly actorKind: string;
+  readonly actorName: string | null;
+  readonly visibility: string;
+  readonly text: string | null;
+  readonly attachments: ReadonlyArray<{ readonly ref: string; readonly name?: string }>;
+  readonly meta: Readonly<Record<string, unknown>>;
+  readonly atMs: number;
+}
+
+export interface PlatformTicketCatalog {
+  readonly types: ReadonlyArray<{
+    readonly key: string;
+    readonly titleUz: string;
+    readonly titleRu: string;
+  }>;
+  readonly statuses: ReadonlyArray<{
+    readonly key: string;
+    readonly titleUz: string;
+    readonly titleRu: string;
+    readonly category: 'open' | 'waiting' | 'closed';
+  }>;
+}
+
+export interface PlatformTicketQuery {
+  readonly category?: 'open' | 'waiting' | 'closed';
+  readonly assignee?: 'me' | 'none';
+  readonly overdue?: boolean;
+  readonly search?: string;
+  readonly before?: number;
+}
+
 export class PlatformApiClient {
   private accessToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
@@ -329,6 +393,48 @@ export class PlatformApiClient {
       `/api/v1/platform/organizations/${orgId}/devices/${deviceId}/${blocked ? 'block' : 'unblock'}`,
       { reason },
     );
+  }
+
+  getTicketCatalog(): Promise<PlatformTicketCatalog> {
+    return this.request('/api/v1/platform/tickets/catalog');
+  }
+
+  listTickets(
+    query: PlatformTicketQuery,
+  ): Promise<{ tickets: PlatformTicket[]; nextBefore: number | null }> {
+    const q = new URLSearchParams({ limit: '50' });
+    if (query.category) q.set('category', query.category);
+    if (query.assignee) q.set('assignee', query.assignee);
+    if (query.overdue) q.set('overdue', 'true');
+    if (query.search) q.set('search', query.search);
+    if (query.before !== undefined) q.set('before', String(query.before));
+    return this.request(`/api/v1/platform/tickets?${q.toString()}`);
+  }
+
+  getTicket(id: string): Promise<{ ticket: PlatformTicket; events: PlatformTicketEvent[] }> {
+    return this.request(`/api/v1/platform/tickets/${id}`);
+  }
+
+  replyTicket(
+    id: string,
+    body: { text: string; internal: boolean; statusKey?: string },
+  ): Promise<{ ticket: PlatformTicket }> {
+    return this.post(`/api/v1/platform/tickets/${id}/reply`, body);
+  }
+
+  setTicketStatus(
+    id: string,
+    statusKey: string,
+    note?: string,
+  ): Promise<{ ticket: PlatformTicket }> {
+    return this.post(`/api/v1/platform/tickets/${id}/status`, {
+      statusKey,
+      ...(note ? { note } : {}),
+    });
+  }
+
+  assignTicket(id: string, assignee: 'me' | 'none'): Promise<{ ticket: PlatformTicket }> {
+    return this.post(`/api/v1/platform/tickets/${id}/assign`, { assignee });
   }
 
   listAudit(params: {
