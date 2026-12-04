@@ -3,6 +3,7 @@ import { t } from '@mezon/i18n';
 import { formatTiyinToSom, parseSomInputToTiyinString } from '@mezon/ui';
 import { type JsonSchema, type MerchantSetting, adminApi } from '../api-client.js';
 import { describeApiError } from '../utils/format.js';
+import { PermitsPanel } from './PermitsPanel.js';
 
 type Kind =
   | { readonly kind: 'boolean' }
@@ -297,6 +298,7 @@ export const SettingsView: React.FC = () => {
           ))}
         </section>
       ))}
+      <PermitsPanel />
     </div>
   );
 };

@@ -86,6 +86,8 @@ export const cloudShopOrders = cloudSchemaRegistry.defineTable(
     deliveredAtMs: pgBigint('delivered_at_ms'),
     /** Cash the courier says was collected from the customer. */
     cashCollectedTiyin: pgBigint('cash_collected_tiyin'),
+    /** Stage 8: the highest age limit among the goods (the courier checks a document). */
+    minAge: integer('min_age'),
   }),
   (self) => [
     uniqueIndex('uidx_cloud_shop_orders_no').on(self.organizationId, self.shopId, self.orderNo),
@@ -156,7 +158,7 @@ export const cloudShopCourierEvents = cloudSchemaRegistry.defineTable(
     index('idx_cloud_shop_courier_events_order').on(self.organizationId, self.orderId),
     check(
       'chk_cloud_shop_courier_events_kind',
-      sql`${self.kind} IN ('picked_up', 'delivered', 'failed', 'cash_collected')`,
+      sql`${self.kind} IN ('picked_up', 'delivered', 'failed', 'cash_collected', 'age_checked')`,
     ),
     check(
       'chk_cloud_shop_courier_events_amount',
@@ -176,7 +178,9 @@ export const cloudShopProductMenus = cloudSchemaRegistry.defineTable(
   (common) => ({
     ...common,
     productId: text('product_id').notNull(),
-    modifierGroups: jsonb('modifier_groups').notNull().default(sql`'[]'::jsonb`),
+    modifierGroups: jsonb('modifier_groups')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     availableFromMin: integer('available_from_min'),
     availableToMin: integer('available_to_min'),
     prepMinutes: integer('prep_minutes'),

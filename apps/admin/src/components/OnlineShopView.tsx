@@ -507,6 +507,11 @@ export const OnlineShopView: React.FC = () => {
                     ? `${t('admin.shop.delivery')}: ${o.address ?? ''}`
                     : t('admin.shop.pickup')}
                   {o.note && <div className="mt-1 text-slate-500">{o.note}</div>}
+                  {o.minAge != null && (
+                    <div className="mt-1 w-fit rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-red-700">
+                      {t('admin.permits.ageBadge', { age: String(o.minAge) })}
+                    </div>
+                  )}
                   <div className="mt-1 text-xs text-slate-500">
                     {o.paymentMethod && t(`shop.public.pay.${o.paymentMethod}`)}
                     {o.deliveryFee && BigInt(o.deliveryFee) > 0n

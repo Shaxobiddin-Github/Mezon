@@ -216,6 +216,11 @@ export function ShopOrdersPage(props: {
                 {o.paymentMethod ? ` · ${t(`shopOrders.pay.${o.paymentMethod}`)}` : ''}
               </div>
               {o.note && <div className="pos-small">«{o.note}»</div>}
+              {o.minAge != null && (
+                <div className="shop-order-age" data-testid="shop-order-age">
+                  {t('shopOrders.age', { age: String(o.minAge) })}
+                </div>
+              )}
               <ul className="pos-shop-order-lines">
                 {o.lines.map((l, i) => (
                   <li key={`${l.productId}-${String(i)}`}>

@@ -6,6 +6,7 @@ import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { shopSettingDefinitions } from '../shop-settings.js';
 import { bookingSettingDefinitions } from '../booking-settings.js';
+import { licenceSettingDefinitions } from '../licence-settings.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
@@ -154,6 +155,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...paymentSettingDefinitions(),
       ...(shopSettingDefinitions as readonly SettingDefinition<unknown>[]),
       ...(bookingSettingDefinitions as readonly SettingDefinition<unknown>[]),
+      ...(licenceSettingDefinitions as readonly SettingDefinition<unknown>[]),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS);

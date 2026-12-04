@@ -204,6 +204,13 @@
       "when": 1796389512503,
       "tag": "0028_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796390481691,
+      "tag": "0029_trade_permits",
+      "breakpoints": true
     }
   ]
 }

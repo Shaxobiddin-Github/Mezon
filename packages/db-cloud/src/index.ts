@@ -281,3 +281,4 @@ export {
   type SlotResource,
   type WeeklyHours,
 } from './booking-slots.js';
+export { CloudPermitStore, permitInForce, type TradePermitRow } from './permit-store.js';
