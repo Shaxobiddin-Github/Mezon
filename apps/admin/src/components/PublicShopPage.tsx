@@ -160,10 +160,12 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
   const closeThanks = useCallback(() => setThanks(null), []);
 
   const shopper = readJson<Shopper>('guzar.shopper', NO_SHOPPER);
+  const fulfilmentModes = data?.shop.fulfilmentModes ?? (['pickup', 'delivery'] as const);
+  const minOrderTotal = BigInt(data?.shop.minOrderTotal ?? '0');
   const initialForm: CheckoutForm = {
     name: shopper.name,
     phone: formatPhoneInput(shopper.phone),
-    fulfilment: 'pickup',
+    fulfilment: fulfilmentModes[0] ?? 'pickup',
     address: shopper.address,
     note: '',
   };
@@ -187,6 +189,13 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
       if (r.status === 409) {
         setError(t('shop.public.unavailable'));
         return;
+      }
+      if (r.status === 400) {
+        const err = (await r.json().catch(() => ({}))) as { code?: string };
+        if (err.code === 'ORDER_BELOW_MINIMUM') {
+          setError(t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) }));
+          return;
+        }
       }
       if (!r.ok) {
         setError(r.status === 429 ? t('shop.public.tooMany') : t('shop.public.checkForm'));
@@ -602,6 +611,8 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           lines={lines}
           total={total}
           initialForm={initialForm}
+          fulfilmentModes={fulfilmentModes}
+          minOrderTotal={minOrderTotal}
           sending={sending}
           error={error}
           onClose={closeCart}

@@ -1289,6 +1289,27 @@ export const UZ_LATN_MESSAGES = {
   'platform.audit.more': 'Avvalgilarini koʻrsatish',
   'platform.enter.banner':
     'Siz "{name}" kabinetida platforma maʼmuri sifatida ishlayapsiz. Har bir amal jurnalga yoziladi.',
+  'admin.nav.settings': 'Sozlamalar',
+  'admin.settings.title': 'Sozlamalar',
+  'admin.settings.subtitle':
+    'Biznesingiz qoidalari. Filial tanlansa, oʻsha filial uchun alohida qiymat qoʻyasiz.',
+  'admin.settings.scope': 'Qayer uchun',
+  'admin.settings.wholeBusiness': 'Butun biznes',
+  'admin.settings.loading': 'Yuklanmoqda...',
+  'admin.settings.save': 'Saqlash',
+  'admin.settings.useOrg': 'Biznes qiymatiga qaytarish',
+  'admin.settings.useDefault': 'Standart qiymatga qaytarish',
+  'admin.settings.enabled': 'Yoqilgan',
+  'admin.settings.yes': 'Ha',
+  'admin.settings.no': 'Yoʻq',
+  'admin.settings.source.store': 'Filial qiymati',
+  'admin.settings.source.organization': 'Biznes qiymati',
+  'admin.settings.source.platform': 'Standart',
+  'admin.settings.orgOnly': 'Bu sozlama faqat butun biznes uchun qoʻyiladi.',
+  'admin.settings.storeOnly': 'Bu sozlama faqat filial uchun qoʻyiladi: yuqorida filialni tanlang.',
+  'admin.settings.badNumber': 'Son notoʻgʻri',
+  'admin.settings.badJson': 'Qiymat notoʻgʻri yozilgan',
+  'shop.public.belowMinimum': 'Eng kam buyurtma: {amount}',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;
