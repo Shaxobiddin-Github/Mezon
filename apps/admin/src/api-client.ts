@@ -335,6 +335,25 @@ export class AdminApiClient {
     });
   }
 
+  /** The merchant's own settings; with a branch, the values in force there. */
+  async getMerchantSettings(storeId?: string | null): Promise<{ settings: MerchantSetting[] }> {
+    const q = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+    return this.request(`/api/v1/admin/settings${q}`);
+  }
+
+  /** Sets (or with `null` clears) the organization's or a branch's own value. */
+  async setMerchantSetting(
+    key: string,
+    value: unknown,
+    storeId?: string | null,
+  ): Promise<{ setting: MerchantSetting | null }> {
+    return this.request(`/api/v1/admin/settings/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value, ...(storeId ? { storeId } : {}) }),
+    });
+  }
+
   async getStores(): Promise<{ stores: { id: string; name: string; isActive: boolean }[] }> {
     return this.request('/api/v1/stores');
   }
@@ -435,6 +454,34 @@ export interface CabinetDevice {
   readonly appVersion: string;
   readonly status: string;
   readonly lastSeenAtMs: string;
+}
+
+/** One merchant setting as the cabinet shows it (see the cloud's merchant settings routes). */
+export interface MerchantSetting {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly hint: string | null;
+  readonly options: Readonly<Record<string, string>> | null;
+  readonly unit: 'money' | 'minutes' | 'meters' | 'percent' | 'count' | null;
+  readonly scopes: readonly ('organization' | 'store')[];
+  /** JSON Schema of the value. */
+  readonly schema: JsonSchema | null;
+  readonly defaultValue: unknown;
+  readonly value: unknown;
+  readonly source: 'platform' | 'region' | 'organization' | 'store' | 'default';
+  readonly organizationValue: unknown;
+  readonly storeValue: unknown;
+}
+
+export interface JsonSchema {
+  readonly type?: string | readonly string[];
+  readonly enum?: readonly unknown[];
+  readonly items?: JsonSchema;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly minItems?: number;
+  readonly anyOf?: readonly JsonSchema[];
 }
 
 export interface CabinetStaff {
