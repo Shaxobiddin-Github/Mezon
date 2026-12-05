@@ -124,6 +124,7 @@ export {
   productBarcodes,
   productPriceTiers,
   storeProductOverrides,
+  productSaleRules,
   loyaltyLedger,
   productImages,
   localProductFavorites,
@@ -254,6 +255,8 @@ export {
   type StoredPriceChangeRecord,
   type StoredPriceTierRecord,
   type StoredStoreOverrideRecord,
+  type StoredSaleRulesRecord,
+  validateSaleRuleValues,
   type StoredProductImageRecord,
   MAX_PRODUCT_IMAGE_BYTES,
   decodeProductImage,
@@ -659,3 +662,9 @@ export {
   isAvailableAtStore,
   readStoreOverridesSync,
 } from './store-price.js';
+export {
+  type ProductSaleRulesRow,
+  saleRuleValuesOf,
+  readSaleRulesSync,
+  readProductSaleRulesSync,
+} from './sale-rules-repo.js';

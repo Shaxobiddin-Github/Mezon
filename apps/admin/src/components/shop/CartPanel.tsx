@@ -3,7 +3,13 @@ import { t } from '@mezon/i18n';
 import React, { useState } from 'react';
 import { formatSom } from '../../utils/format.js';
 import { ProductPhoto, QtyStepper } from './ProductCard.js';
-import { type CartLine, formatPhoneInput, isValidPhone } from './shop-logic.js';
+import {
+  type CartLine,
+  cartMinAge,
+  formatPhoneInput,
+  isValidPhone,
+  pickupOnlyLines,
+} from './shop-logic.js';
 import { Sheet } from './Sheet.js';
 import { ShopIcon } from './ShopIcon.js';
 
@@ -16,6 +22,8 @@ export interface CheckoutForm {
   readonly fulfilment: 'pickup' | 'delivery';
   readonly address: string;
   readonly note: string;
+  /** The shopper ticked "I am old enough" (asked only when the cart has age-limited goods). */
+  readonly ageConfirmed?: boolean;
 }
 
 /** C33: the cart (lines, quantities, total) and, on the next step, the order form. */
@@ -27,6 +35,8 @@ export const CartPanel: React.FC<{
   readonly fulfilmentModes?: readonly ('pickup' | 'delivery')[];
   /** Smallest goods total in tiyin; 0 = none. */
   readonly minOrderTotal?: bigint;
+  /** Age-limited goods need the shopper's tick (merchant setting, on by default). */
+  readonly ageConfirmationRequired?: boolean;
   readonly sending: boolean;
   readonly error: string | null;
   readonly onClose: () => void;
@@ -41,6 +51,7 @@ export const CartPanel: React.FC<{
   initialForm,
   fulfilmentModes = ['pickup', 'delivery'],
   minOrderTotal = 0n,
+  ageConfirmationRequired = true,
   sending,
   error,
   onClose,
@@ -60,7 +71,11 @@ export const CartPanel: React.FC<{
   const phoneBad = !isValidPhone(form.phone);
   const addressBad = form.fulfilment === 'delivery' && form.address.trim().length < 3;
   const belowMinimum = total < minOrderTotal;
-  const invalid = nameBad || phoneBad || addressBad || belowMinimum;
+  const pickupOnly = pickupOnlyLines(lines);
+  const deliveryBad = form.fulfilment === 'delivery' && pickupOnly.length > 0;
+  const minAge = ageConfirmationRequired ? cartMinAge(lines) : null;
+  const ageBad = minAge !== null && form.ageConfirmed !== true;
+  const invalid = nameBad || phoneBad || addressBad || belowMinimum || deliveryBad || ageBad;
   const count = lines.length;
 
   const place = () => {
@@ -154,6 +169,11 @@ export const CartPanel: React.FC<{
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <div className="flex items-start gap-2">
                     <p className="line-clamp-2 flex-1 text-sm leading-snug text-slate-800">
+                      {l.product.minAge ? (
+                        <span className="mr-1 rounded bg-red-50 px-1 text-xs font-bold text-red-700">
+                          {l.product.minAge}+
+                        </span>
+                      ) : null}
                       {l.product.name}
                     </p>
                     <button
@@ -181,6 +201,12 @@ export const CartPanel: React.FC<{
                     <p className="text-xs font-semibold text-amber-600">
                       {t('shop.public.soldOut')}
                     </p>
+                  )}
+                  {l.product.approxWeight && (
+                    <p className="text-xs text-slate-500">{t('shop.public.approxWeight')}</p>
+                  )}
+                  {l.product.deliveryAllowed === false && (
+                    <p className="text-xs text-slate-500">{t('shop.public.pickupOnly')}</p>
                   )}
                 </div>
               </li>
@@ -248,6 +274,16 @@ export const CartPanel: React.FC<{
                   );
                 })}
               </div>
+              {deliveryBad && (
+                <p
+                  className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800"
+                  data-testid="shop-pickup-only"
+                >
+                  {t('shop.public.pickupOnlyItems', {
+                    names: pickupOnly.map((l) => l.product.name).join(', '),
+                  })}
+                </p>
+              )}
               {form.fulfilment === 'delivery' && (
                 <div>
                   <input
@@ -270,6 +306,22 @@ export const CartPanel: React.FC<{
                 value={form.note}
                 onChange={(e) => set('note', e.target.value)}
               />
+              {minAge !== null && (
+                <label
+                  className={`flex items-start gap-2 rounded-xl p-3 text-sm ${
+                    touched && ageBad ? 'bg-red-50 text-red-800' : 'bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5"
+                    checked={form.ageConfirmed === true}
+                    data-testid="shop-age-confirm"
+                    onChange={(e) => set('ageConfirmed', e.target.checked)}
+                  />
+                  {t('shop.public.ageConfirm', { age: String(minAge) })}
+                </label>
+              )}
             </section>
 
             <section className="space-y-2 rounded-2xl bg-slate-50 p-4">

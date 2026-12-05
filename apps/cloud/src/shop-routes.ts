@@ -26,6 +26,9 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 const ERROR_STATUS: Partial<Record<string, number>> = {
   ORDER_BELOW_MINIMUM: 400,
+  QTY_RULE_VIOLATION: 400,
+  AGE_CONFIRMATION_REQUIRED: 400,
+  DELIVERY_NOT_ALLOWED: 400,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -124,6 +127,8 @@ export function registerShopRoutes(
       return {
         fulfilmentModes: SHOP_SETTINGS.fulfilmentModes.defaultValue,
         minOrderTotalTiyin: BigInt(SHOP_SETTINGS.minOrderTotalTiyin.defaultValue),
+        ageConfirmationRequired: SHOP_SETTINGS.ageConfirmationRequired.defaultValue,
+        prescriptionOnline: SHOP_SETTINGS.prescriptionOnline.defaultValue,
       };
     }
     let regionId: string | null = null;
@@ -136,11 +141,19 @@ export function registerShopRoutes(
       }
     }
     const ctx = { organizationId: shop.organizationId, storeId: shop.storeId, regionId };
-    const [fulfilmentModes, minTotal] = await Promise.all([
-      o.settings.get(SHOP_SETTINGS.fulfilmentModes, ctx),
-      o.settings.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
-    ]);
-    return { fulfilmentModes, minOrderTotalTiyin: BigInt(minTotal) };
+    const [fulfilmentModes, minTotal, ageConfirmationRequired, prescriptionOnline] =
+      await Promise.all([
+        o.settings.get(SHOP_SETTINGS.fulfilmentModes, ctx),
+        o.settings.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
+        o.settings.get(SHOP_SETTINGS.ageConfirmationRequired, ctx),
+        o.settings.get(SHOP_SETTINGS.prescriptionOnline, ctx),
+      ]);
+    return {
+      fulfilmentModes,
+      minOrderTotalTiyin: BigInt(minTotal),
+      ageConfirmationRequired,
+      prescriptionOnline,
+    };
   };
   const fail = (reply: FastifyReply, err: unknown) => {
     if (err instanceof DomainError) {
@@ -175,8 +188,10 @@ export function registerShopRoutes(
       const settings = await o.store.getShop(shop.organizationId);
       if (settings === null)
         return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
-      const products = await o.store.listProducts(shop.organizationId, shop.storeId, true);
       const rules = await shopRules(shop);
+      const products = await o.store.listProducts(shop.organizationId, shop.storeId, true, {
+        allowPrescription: rules.prescriptionOnline,
+      });
       const body: PublicShopResponseDto = {
         shop: {
           slug: settings.slug,
@@ -186,6 +201,7 @@ export function registerShopRoutes(
           about: settings.about,
           fulfilmentModes: [...rules.fulfilmentModes],
           minOrderTotal: rules.minOrderTotalTiyin.toString(),
+          ageConfirmationRequired: rules.ageConfirmationRequired,
         },
         products: products.map((p) => ({
           id: p.productId,
@@ -198,6 +214,12 @@ export function registerShopRoutes(
             p.imageStamp !== null
               ? `/api/v1/public/shops/${settings.slug}/products/${p.productId}/image?v=${p.imageStamp}`
               : null,
+          minAge: p.rules.minAge,
+          qtyStep: p.rules.qtyStep?.toString() ?? null,
+          minQty: p.rules.minQty?.toString() ?? null,
+          approxWeight: p.rules.approxWeight,
+          deliveryAllowed: p.rules.deliveryAllowed,
+          prescriptionRequired: p.rules.prescriptionRequired,
         })),
       };
       void reply.header('cache-control', 'public, max-age=30');
@@ -270,6 +292,9 @@ export function registerShopRoutes(
           accessTokenHash: sha256(accessToken),
           nowMs: o.clock.nowMs(),
           minTotalTiyin: rules.minOrderTotalTiyin,
+          ageConfirmed: d.ageConfirmed === true,
+          requireAgeConfirmation: rules.ageConfirmationRequired,
+          allowPrescription: rules.prescriptionOnline,
         });
       } catch (err) {
         return fail(reply, err);

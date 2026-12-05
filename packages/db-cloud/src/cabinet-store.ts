@@ -83,6 +83,23 @@ export class CloudCabinetStore {
     });
   }
 
+  /** The live sale-rules row of a product as a sync payload, or null (no restriction). */
+  async loadSaleRulesRow(
+    organizationId: UuidV7,
+    productId: UuidV7,
+  ): Promise<SyncRowPayload | null> {
+    const map = columnMap('product_sale_rules');
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<Record<string, unknown>>(
+        `SELECT * FROM product_sale_rules
+          WHERE organization_id = $1 AND product_id = $2 AND deleted_at_ms IS NULL
+          LIMIT 1`,
+        [organizationId, productId],
+      );
+      return res.rows[0] ? toPayload(map, res.rows[0]) : null;
+    });
+  }
+
   /** Live variants of a product (id, name, own price) for the cabinet's branch price editor. */
   async listVariantRows(organizationId: UuidV7, productId: UuidV7): Promise<SyncRowPayload[]> {
     const map = columnMap('product_variants');

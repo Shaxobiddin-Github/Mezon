@@ -26,6 +26,14 @@ export const PublicShopProductSchema = z.object({
   available: z.boolean(),
   /** C21: photo URL path (relative to the API origin), null when the product has no photo. */
   image: z.string().nullable().optional(),
+  /** Sale rules: age limit (e.g. 18), quantity step and minimum in milli-units, weighed at
+   * hand-over (price is an estimate), pickup only, prescription goods. Absent = no restriction. */
+  minAge: z.number().int().nullable().optional(),
+  qtyStep: DecimalString.nullable().optional(),
+  minQty: DecimalString.nullable().optional(),
+  approxWeight: z.boolean().optional(),
+  deliveryAllowed: z.boolean().optional(),
+  prescriptionRequired: z.boolean().optional(),
 });
 export type PublicShopProductDto = z.infer<typeof PublicShopProductSchema>;
 
@@ -40,6 +48,8 @@ export const PublicShopResponseSchema = z.object({
     fulfilmentModes: z.array(ShopFulfilmentSchema).min(1).optional(),
     /** Smallest order total in tiyin; "0" = no minimum. */
     minOrderTotal: DecimalString.optional(),
+    /** Age-limited goods need the shopper's "I am old enough" tick (merchant setting). */
+    ageConfirmationRequired: z.boolean().optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });
@@ -61,6 +71,8 @@ export const PlaceShopOrderRequestSchema = z.strictObject({
     .array(z.strictObject({ productId: z.string().uuid(), qty: DecimalString }))
     .min(1)
     .max(50),
+  /** The shopper ticked "I am old enough" (needed when the cart has age-limited goods). */
+  ageConfirmed: z.boolean().optional(),
 });
 export type PlaceShopOrderRequestDto = z.infer<typeof PlaceShopOrderRequestSchema>;
 

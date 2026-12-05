@@ -33,6 +33,26 @@ export const SHOP_SETTINGS = {
     merchantEditable: true,
     unit: 'money',
   }),
+  ageConfirmationRequired: defineSetting({
+    key: 'shop.age.confirmation_required',
+    group: GROUP,
+    title: 'Yosh cheklovli tovarda xaridor yoshini tasdiqlasin',
+    hint: "Yoqilgan bo'lsa, 18+ kabi tovar bor savatda xaridor «yoshim yetadi» belgisini qo'yadi. Topshirishda hujjat baribir tekshiriladi.",
+    schema: z.boolean(),
+    defaultValue: true,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
+  prescriptionOnline: defineSetting({
+    key: 'shop.prescription.online_allowed',
+    group: GROUP,
+    title: 'Retseptli tovar onlayn sotilsin',
+    hint: "O'chiq bo'lsa, retsept talab qilinadigan tovarlar onlayn do'konda ko'rinmaydi, faqat kassada sotiladi.",
+    schema: z.boolean(),
+    defaultValue: false,
+    scopes: ['region', 'organization', 'store'],
+    merchantEditable: true,
+  }),
 } as const;
 
 export const shopSettingDefinitions = Object.values(SHOP_SETTINGS);

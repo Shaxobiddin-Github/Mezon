@@ -1,4 +1,11 @@
-import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
+import {
+  DomainError,
+  type ProductSaleRuleValues,
+  type UnixMs,
+  type UuidV7,
+  assertSaleQuantity,
+  parseUuidV7,
+} from '@mezon/domain';
 import type pg from 'pg';
 import { withPgTenantContext } from './connection.js';
 
@@ -16,6 +23,46 @@ export interface ShopSettings {
   readonly isEnabled: boolean;
 }
 
+interface SaleRuleColumns {
+  readonly min_age: number | null;
+  readonly prescription_required: boolean | null;
+  readonly online_sale_allowed: boolean | null;
+  readonly delivery_allowed: boolean | null;
+  readonly qty_step: string | null;
+  readonly min_qty: string | null;
+  readonly approx_weight: boolean | null;
+  readonly marking_required: boolean | null;
+  readonly licence_kind: string | null;
+}
+
+/** Joined as `psr`; no row = no restriction. */
+const SALE_RULE_JOIN = `LEFT JOIN product_sale_rules psr
+                  ON psr.organization_id = p.organization_id AND psr.product_id = p.id
+                 AND psr.deleted_at_ms IS NULL`;
+const SALE_RULE_SELECT = `psr.min_age, psr.prescription_required, psr.online_sale_allowed,
+                psr.delivery_allowed, psr.qty_step::text AS qty_step, psr.min_qty::text AS min_qty,
+                psr.approx_weight, psr.marking_required, psr.licence_kind`;
+
+/** Online shop: products kept for the kassa only, and prescription goods unless allowed. */
+const onlineSaleFilter = (allowPrescription: boolean): string =>
+  `COALESCE(psr.online_sale_allowed, TRUE)${
+    allowPrescription ? '' : ' AND NOT COALESCE(psr.prescription_required, FALSE)'
+  }`;
+
+function saleRulesFromRow(r: SaleRuleColumns): ProductSaleRuleValues {
+  return {
+    minAge: r.min_age === null ? null : Number(r.min_age),
+    prescriptionRequired: r.prescription_required === true,
+    onlineSaleAllowed: r.online_sale_allowed !== false,
+    deliveryAllowed: r.delivery_allowed !== false,
+    qtyStep: r.qty_step === null ? null : BigInt(r.qty_step),
+    minQty: r.min_qty === null ? null : BigInt(r.min_qty),
+    approxWeight: r.approx_weight === true,
+    markingRequired: r.marking_required === true,
+    licenceKind: r.licence_kind,
+  };
+}
+
 export interface ShopProductRow {
   readonly productId: string;
   readonly name: string;
@@ -29,6 +76,8 @@ export interface ShopProductRow {
   readonly imageStamp: string | null;
   /** False when the shop's branch took the product off sale (stop list). */
   readonly branchAvailable: boolean;
+  /** The product's sale rules (no rule row = no restriction). */
+  readonly rules: ProductSaleRuleValues;
 }
 
 export interface ShopOrderLineRow {
@@ -178,22 +227,27 @@ export class CloudShopStore {
     organizationId: UuidV7,
     storeId: string,
     onlyPublished: boolean,
+    /** Public list only: whether prescription goods may be shown (merchant setting). */
+    options: { readonly allowPrescription?: boolean } = {},
   ): Promise<ShopProductRow[]> {
     return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
-      const res = await client.query<{
-        id: string;
-        name: string;
-        unit: string;
-        sale_price: string;
-        unlimited: boolean;
-        category_name: string | null;
-        branch_available: boolean;
-        stock: string;
-        is_published: boolean | null;
-        image_stamp: string | null;
-      }>(
+      const res = await client.query<
+        {
+          id: string;
+          name: string;
+          unit: string;
+          sale_price: string;
+          unlimited: boolean;
+          category_name: string | null;
+          branch_available: boolean;
+          stock: string;
+          is_published: boolean | null;
+          image_stamp: string | null;
+        } & SaleRuleColumns
+      >(
         `SELECT p.id, p.name, p.unit, COALESCE(spo.sale_price, p.sale_price) AS sale_price,
                 p.unlimited, c.name AS category_name, COALESCE(spo.is_available, TRUE) AS branch_available,
+                ${SALE_RULE_SELECT},
                 COALESCE((SELECT SUM(sm.qty_delta) FROM stock_moves sm
                            WHERE sm.organization_id = p.organization_id AND sm.product_id = p.id
                              AND sm.store_id = $2::uuid), 0) AS stock,
@@ -210,11 +264,12 @@ export class CloudShopStore {
                   ON spo.organization_id = p.organization_id AND spo.product_id = p.id
                  AND spo.target_store_id = $2::uuid AND spo.variant_id IS NULL
                  AND spo.deleted_at_ms IS NULL
+           ${SALE_RULE_JOIN}
           WHERE p.organization_id = $1 AND p.deleted_at_ms IS NULL AND NOT p.has_variants
             ${
               onlyPublished
                 ? `AND sp.is_published IS TRUE AND COALESCE(spo.sale_price, p.sale_price) > 0
-                   AND COALESCE(spo.is_available, TRUE)`
+                   AND COALESCE(spo.is_available, TRUE) AND ${onlineSaleFilter(options.allowPrescription === true)}`
                 : ''
             }
           ORDER BY c.name NULLS LAST, p.name
@@ -231,6 +286,7 @@ export class CloudShopStore {
         isPublished: r.is_published === true,
         imageStamp: r.image_stamp,
         branchAvailable: r.branch_available,
+        rules: saleRulesFromRow(r),
       }));
     });
   }
@@ -307,6 +363,12 @@ export class CloudShopStore {
     readonly nowMs: UnixMs;
     /** Smallest goods total the merchant accepts (tiyin); 0 or absent = no minimum. */
     readonly minTotalTiyin?: bigint;
+    /** The customer confirmed being old enough for age-limited goods. */
+    readonly ageConfirmed?: boolean;
+    /** Merchant setting: age-limited goods need that confirmation (default true). */
+    readonly requireAgeConfirmation?: boolean;
+    /** Merchant setting: prescription goods may be ordered online (default false). */
+    readonly allowPrescription?: boolean;
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -317,16 +379,18 @@ export class CloudShopStore {
       for (const l of params.lines)
         merged.set(l.productId, (merged.get(l.productId) ?? 0n) + l.qtyMilli);
       const ids = [...merged.keys()];
-      const res = await client.query<{
-        id: string;
-        name: string;
-        unit: string;
-        sale_price: string;
-        unlimited: boolean;
-        stock: string;
-      }>(
+      const res = await client.query<
+        {
+          id: string;
+          name: string;
+          unit: string;
+          sale_price: string;
+          unlimited: boolean;
+          stock: string;
+        } & SaleRuleColumns
+      >(
         `SELECT p.id, p.name, p.unit, COALESCE(spo.sale_price, p.sale_price) AS sale_price,
-                p.unlimited,
+                p.unlimited, ${SALE_RULE_SELECT},
                 COALESCE((SELECT SUM(sm.qty_delta) FROM stock_moves sm
                            WHERE sm.organization_id = p.organization_id AND sm.product_id = p.id
                              AND sm.store_id = $3::uuid), 0) AS stock
@@ -337,9 +401,11 @@ export class CloudShopStore {
                   ON spo.organization_id = p.organization_id AND spo.product_id = p.id
                  AND spo.target_store_id = $3::uuid AND spo.variant_id IS NULL
                  AND spo.deleted_at_ms IS NULL
+           ${SALE_RULE_JOIN}
           WHERE p.organization_id = $1 AND p.id = ANY($2::uuid[]) AND p.deleted_at_ms IS NULL
             AND sp.is_published AND COALESCE(spo.sale_price, p.sale_price) > 0
-            AND COALESCE(spo.is_available, TRUE) AND NOT p.has_variants`,
+            AND COALESCE(spo.is_available, TRUE) AND NOT p.has_variants
+            AND ${onlineSaleFilter(params.allowPrescription === true)}`,
         [orgId, ids, params.shop.storeId],
       );
       const byId = new Map(res.rows.map((r) => [r.id, r]));
@@ -354,6 +420,22 @@ export class CloudShopStore {
         }
         if ((p.unit === 'dona' || p.unit === 'qadoq') && qtyMilli % 1000n !== 0n) {
           throw new DomainError('INVALID_UNIT_QUANTITY', 'Whole units only for this product');
+        }
+        const rules = saleRulesFromRow(p);
+        assertSaleQuantity(rules, qtyMilli);
+        if (params.fulfilment === 'delivery' && !rules.deliveryAllowed) {
+          throw new DomainError('DELIVERY_NOT_ALLOWED', 'This product is for pickup only', {
+            details: { productIds: [productId] },
+          });
+        }
+        if (
+          rules.minAge !== null &&
+          params.requireAgeConfirmation !== false &&
+          params.ageConfirmed !== true
+        ) {
+          throw new DomainError('AGE_CONFIRMATION_REQUIRED', 'Confirm the age for this product', {
+            details: { productIds: [productId], minAge: rules.minAge },
+          });
         }
         if (!p.unlimited && BigInt(p.stock) < qtyMilli) {
           unavailable.push(productId);

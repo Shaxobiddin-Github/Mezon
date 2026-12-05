@@ -98,6 +98,9 @@ export function PosWorkspaceScreen({
   const [tiersByProduct, setTiersByProduct] = useState<
     ReadonlyMap<string, readonly PriceTierDto[]>
   >(new Map());
+  // Branch price (tiyin, product level) and sale rules of the goods on screen and in the cart.
+  const [branchPrices, setBranchPrices] = useState<ReadonlyMap<string, string>>(new Map());
+  const [ageLimits, setAgeLimits] = useState<ReadonlyMap<string, number>>(new Map());
 
   useEffect(() => {
     let alive = true;
@@ -150,6 +153,42 @@ export function PosWorkspaceScreen({
       alive = false;
     };
   }, [api, shownIdsKey]);
+
+  const cartProductKey = (activeCart?.lines ?? [])
+    .flatMap((l) => (l.productId === null ? [] : [l.productId]))
+    .join(',');
+  const extrasKey = [...new Set([...shownIdsKey.split(','), ...cartProductKey.split(',')])]
+    .filter((id) => id.length > 0)
+    .sort()
+    .join(',');
+  useEffect(() => {
+    if (extrasKey.length === 0) return;
+    let alive = true;
+    const ids = extrasKey.split(',');
+    api
+      .listStoreOverrides(ids)
+      .then((r) => {
+        if (!alive) return;
+        const map = new Map<string, string>();
+        for (const o of r.overrides) {
+          if (o.variantId === null && o.salePrice !== null) map.set(o.productId, o.salePrice);
+        }
+        setBranchPrices(map);
+      })
+      .catch(() => undefined); // old hub: organization prices
+    api
+      .listSaleRules(ids)
+      .then((r) => {
+        if (!alive) return;
+        const map = new Map<string, number>();
+        for (const rule of r.rules) if (rule.minAge !== null) map.set(rule.productId, rule.minAge);
+        setAgeLimits(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api, extrasKey]);
 
   const toggleFavorite = async (productId: string) => {
     try {
@@ -226,6 +265,10 @@ export function PosWorkspaceScreen({
   };
 
   const lines = activeCart?.lines ?? [];
+  const cartMaxAge = lines.reduce<number | null>((max, l) => {
+    const a = l.productId === null ? undefined : ageLimits.get(l.productId);
+    return a !== undefined && (max === null || a > max) ? a : max;
+  }, null);
   // The discount column is shown only when some line actually has a discount.
   const anyLineDiscount = lines.some(
     (l) => BigInt(l.promoDiscount) + BigInt(l.allocatedOrderDiscount) > 0n,
@@ -265,6 +308,11 @@ export function PosWorkspaceScreen({
         )}
 
         <div className="pos-cart-table-wrap">
+          {cartMaxAge !== null && (
+            <p className="pos-age-warning" role="alert" data-testid="cart-age-warning">
+              {t('pos.ageCheck', { age: String(cartMaxAge) })}
+            </p>
+          )}
           {lines.length === 0 ? (
             <div className="pos-empty-state" data-testid="cart-empty-message">
               <span className="pos-empty-icon" aria-hidden="true">
@@ -303,6 +351,9 @@ export function PosWorkspaceScreen({
                           className="pos-line-name"
                           data-testid={`cart-line-name-${String(index)}`}
                         >
+                          {line.productId !== null && ageLimits.has(line.productId) && (
+                            <span className="pos-age-tag">{ageLimits.get(line.productId)}+</span>
+                          )}
                           {line.name}
                         </span>
                         {line.appliedPromotionName === WHOLESALE_LINE_NAME ? (
@@ -640,12 +691,16 @@ export function PosWorkspaceScreen({
                       </span>
                     )}
                     <span className="pos-tile-name">
+                      {ageLimits.has(prod.id) && (
+                        <span className="pos-age-tag">{ageLimits.get(prod.id)}+</span>
+                      )}
                       {prod.name}
                       {prod.sku ? <small> · {prod.sku}</small> : null}
                     </span>
                     <span className="pos-tile-price">
                       <strong>
-                        {formatTiyinToSom(prod.salePrice)} {t('common.currency')}
+                        {formatTiyinToSom(branchPrices.get(prod.id) ?? prod.salePrice)}{' '}
+                        {t('common.currency')}
                       </strong>
                       <small> / {t(`unit.${prod.unit}`)}</small>
                       {hint !== null && (

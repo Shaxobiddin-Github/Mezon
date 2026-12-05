@@ -155,6 +155,13 @@
       "when": 1796382618009,
       "tag": "0021_store_product_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796383867298,
+      "tag": "0022_product_sale_rules",
+      "breakpoints": true
     }
   ]
 }

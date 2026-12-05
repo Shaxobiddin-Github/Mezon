@@ -522,3 +522,9 @@ export {
   maxRedeemablePoints,
   computeReturnPointReversal,
 } from './loyalty.js';
+export {
+  type ProductSaleRuleValues,
+  NO_SALE_RULES,
+  isUnrestricted,
+  assertSaleQuantity,
+} from './sale-rules.js';

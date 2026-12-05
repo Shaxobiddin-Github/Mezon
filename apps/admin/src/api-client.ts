@@ -340,6 +340,21 @@ export class AdminApiClient {
     return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/branch-prices`);
   }
 
+  async getSaleRules(productId: string): Promise<{ rules: SaleRules }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/sale-rules`);
+  }
+
+  async setSaleRules(
+    productId: string,
+    rules: Omit<SaleRules, 'productId'>,
+  ): Promise<{ rules: SaleRules }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/sale-rules`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rules),
+    });
+  }
+
   /** Sets (price null + on sale = clears) a branch's price and availability. */
   async setBranchPrice(
     productId: string,
@@ -483,6 +498,20 @@ export interface BranchOverride {
   readonly variantId: string | null;
   readonly salePrice: string | null;
   readonly isAvailable: boolean;
+}
+
+/** A product's sale rules (quantities in milli-units as strings, 1000 = 1 unit). */
+export interface SaleRules {
+  readonly productId: string;
+  readonly minAge: number | null;
+  readonly prescriptionRequired: boolean;
+  readonly onlineSaleAllowed: boolean;
+  readonly deliveryAllowed: boolean;
+  readonly qtyStep: string | null;
+  readonly minQty: string | null;
+  readonly approxWeight: boolean;
+  readonly markingRequired: boolean;
+  readonly licenceKind: string | null;
 }
 
 export interface BranchPrices {

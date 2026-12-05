@@ -5,6 +5,7 @@ import {
   findActiveMarkSync,
   insertCartMarkSync,
   isMarkedMxik,
+  readProductSaleRulesSync,
   listCartMarksSync,
   readMarkingPrefixesSync,
 } from '@mezon/db-local';
@@ -72,7 +73,11 @@ export class HubMarkingService {
     }
     const product = hit.product;
     const sqlite = this.o.connection.sqlite;
-    if (!isMarkedMxik(product.mxik, readMarkingPrefixesSync(sqlite))) {
+    if (
+      !isMarkedMxik(product.mxik, readMarkingPrefixesSync(sqlite)) &&
+      !readProductSaleRulesSync(this.o.connection.db, ctx.organizationId, product.id)
+        .markingRequired
+    ) {
       throw new DomainError('MARKING_NOT_REQUIRED', 'This product does not need a marking code');
     }
     const cart = await this.o.cartStore.getCart(cartId); // open cart of this store or an error

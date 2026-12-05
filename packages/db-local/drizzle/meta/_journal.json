@@ -218,6 +218,13 @@
       "when": 1796382617033,
       "tag": "0030_store_product_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796383862967,
+      "tag": "0031_product_sale_rules",
+      "breakpoints": true
     }
   ]
 }

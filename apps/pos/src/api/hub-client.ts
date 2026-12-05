@@ -104,6 +104,10 @@ import {
   ListProductsResponseSchema,
   type ListPriceTiersResponseDto,
   ListPriceTiersResponseSchema,
+  type ListSaleRulesResponseDto,
+  ListSaleRulesResponseSchema,
+  type ListStoreOverridesResponseDto,
+  ListStoreOverridesResponseSchema,
   type ReplacePriceTiersRequestDto,
   type FavoriteProductsResponseDto,
   type CustomerLoyaltyResponseDto,
@@ -546,6 +550,28 @@ export class HubApiClient {
       path: `/products/${encodeURIComponent(productId)}/price-tiers`,
       body: input,
       responseSchema: ListPriceTiersResponseSchema,
+    });
+  }
+
+  // --- Branch prices and sale rules ---
+
+  /** This kassa's branch prices and online availability (only overridden products). */
+  async listStoreOverrides(productIds?: readonly string[]): Promise<ListStoreOverridesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/catalog/store-overrides',
+      query: { productIds: productIds !== undefined ? productIds.join(',') : undefined },
+      responseSchema: ListStoreOverridesResponseSchema,
+    });
+  }
+
+  /** Sale rules (18+, weighed at hand-over, ...) of the given products. */
+  async listSaleRules(productIds?: readonly string[]): Promise<ListSaleRulesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/catalog/sale-rules',
+      query: { productIds: productIds !== undefined ? productIds.join(',') : undefined },
+      responseSchema: ListSaleRulesResponseSchema,
     });
   }
 

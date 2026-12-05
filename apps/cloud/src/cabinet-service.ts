@@ -6,7 +6,13 @@ import {
   cabinetAttributionUserCommand,
   priceChangeCommands,
 } from '@mezon/db-cloud';
-import { type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
+import {
+  type ProductSaleRuleValues,
+  type UnixMs,
+  type UuidV7,
+  isUnrestricted,
+  parseUuidV7,
+} from '@mezon/domain';
 
 export type CabinetWriteErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'REJECTED';
 
@@ -66,6 +72,38 @@ export interface BranchPricesView {
     readonly salePrice: string | null;
   }[];
   readonly overrides: readonly BranchOverrideView[];
+}
+
+/** A product's sale rules as the cabinet edits them (quantities in milli-units as strings). */
+export interface SaleRulesView {
+  readonly productId: string;
+  readonly minAge: number | null;
+  readonly prescriptionRequired: boolean;
+  readonly onlineSaleAllowed: boolean;
+  readonly deliveryAllowed: boolean;
+  readonly qtyStep: string | null;
+  readonly minQty: string | null;
+  readonly approxWeight: boolean;
+  readonly markingRequired: boolean;
+  readonly licenceKind: string | null;
+}
+
+function toSaleRulesView(productId: string, r: SyncRow | null): SaleRulesView {
+  const v = r === null ? null : r;
+  const str = (x: string | number | boolean | null | undefined) =>
+    x === null || x === undefined ? null : String(x);
+  return {
+    productId,
+    minAge: v?.minAge === null || v?.minAge === undefined ? null : Number(v.minAge),
+    prescriptionRequired: v?.prescriptionRequired === true,
+    onlineSaleAllowed: v === null ? true : v.onlineSaleAllowed !== false,
+    deliveryAllowed: v === null ? true : v.deliveryAllowed !== false,
+    qtyStep: str(v?.qtyStep),
+    minQty: str(v?.minQty),
+    approxWeight: v?.approxWeight === true,
+    markingRequired: v?.markingRequired === true,
+    licenceKind: str(v?.licenceKind),
+  };
 }
 
 function toBranchOverride(r: SyncRow): BranchOverrideView {
@@ -263,6 +301,108 @@ export class CloudCabinetService {
       ],
       nowMs,
     );
+  }
+
+  /** A product's sale rules (defaults when it has none). */
+  async getSaleRules(p: {
+    readonly organizationId: UuidV7;
+    readonly productId: UuidV7;
+  }): Promise<SaleRulesView> {
+    const product = await this.o.store.loadOrgRow(p.organizationId, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    const row = await this.o.store.loadSaleRulesRow(p.organizationId, p.productId);
+    return toSaleRulesView(p.productId, row);
+  }
+
+  /**
+   * Sets a product's sale rules; "no restriction" values remove the row. Written as an ordinary
+   * sync event, so every kassa of the organization receives it by the normal pull.
+   */
+  async setSaleRules(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+    readonly values: ProductSaleRuleValues;
+  }): Promise<SaleRulesView> {
+    const v = p.values;
+    if (
+      (v.minAge !== null && (v.minAge < 1 || v.minAge > 99)) ||
+      (v.qtyStep !== null && (v.qtyStep <= 0n || v.qtyStep > 1_000_000_000n)) ||
+      (v.minQty !== null && (v.minQty <= 0n || v.minQty > 1_000_000_000n))
+    ) {
+      throw new CabinetWriteError('VALIDATION', 'Sale rule is out of range');
+    }
+    const org = p.organizationId;
+    await this.actor(org, p.cloudUserId);
+    const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    const live = await this.o.store.loadSaleRulesRow(org, p.productId);
+    const nowMs = this.o.clock.nowMs();
+    const now = String(nowMs);
+    if (isUnrestricted(v)) {
+      if (live !== null) {
+        await this.write(
+          org,
+          [
+            {
+              entity: 'product_sale_rules',
+              entityId: parseUuidV7(String(live.id)),
+              type: 'product_sale_rules.deleted',
+              payload: { ...live, updatedAtMs: now, deletedAtMs: now },
+            },
+          ],
+          nowMs,
+        );
+      }
+      return toSaleRulesView(p.productId, null);
+    }
+    const values: SyncRow = {
+      minAge: v.minAge,
+      prescriptionRequired: v.prescriptionRequired,
+      onlineSaleAllowed: v.onlineSaleAllowed,
+      deliveryAllowed: v.deliveryAllowed,
+      qtyStep: v.qtyStep === null ? null : v.qtyStep.toString(),
+      minQty: v.minQty === null ? null : v.minQty.toString(),
+      approxWeight: v.approxWeight,
+      markingRequired: v.markingRequired,
+      licenceKind: v.licenceKind,
+    };
+    let payload: SyncRow;
+    let type: string;
+    if (live !== null) {
+      const cur = toSaleRulesView(p.productId, live);
+      const next = toSaleRulesView(p.productId, { ...live, ...values });
+      if (JSON.stringify(cur) === JSON.stringify(next)) return cur;
+      payload = { ...live, ...values, updatedAtMs: now };
+      type = 'product_sale_rules.updated';
+    } else {
+      const id = this.o.idGen.nextId();
+      payload = {
+        id,
+        organizationId: org,
+        productId: p.productId,
+        ...values,
+        deviceId: id, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+        updatedAtMs: now,
+        deletedAtMs: null,
+      };
+      type = 'product_sale_rules.created';
+    }
+    await this.write(
+      org,
+      [
+        {
+          entity: 'product_sale_rules',
+          entityId: parseUuidV7(String(payload.id)),
+          type,
+          payload,
+        },
+      ],
+      nowMs,
+    );
+    return toSaleRulesView(p.productId, payload);
   }
 
   /** Branch prices of a product: the product, its variants and every live branch override. */

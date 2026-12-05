@@ -621,6 +621,52 @@ export const storeProductOverrides = localSchemaRegistry.defineTable(
 );
 
 /**
+ * Product sale rules (`ATTR`, organization stream, one live row per product). No row = no
+ * restriction. `min_age` (e.g. 18) asks for an age check; `prescription_required` keeps the product
+ * out of the online shop unless the merchant setting allows it; `online_sale_allowed` false = kassa
+ * only; `delivery_allowed` false = pickup only; `qty_step`/`min_qty` (milli-units) bound the
+ * quantity; `approx_weight` = the weighed amount (and price) is settled at hand-over;
+ * `marking_required` = a marking code is scanned at sale; `licence_kind` names the licence the
+ * goods need (alcohol, tobacco, medicine, ...).
+ */
+export const productSaleRules = localSchemaRegistry.defineTable(
+  {
+    name: 'product_sale_rules',
+    tableClass: 'ATTR',
+    tenantScope: 'organization',
+  },
+  (common) => ({
+    ...common,
+    productId: sqliteUuidV7('product_id')
+      .notNull()
+      .references(() => products.id),
+    minAge: sqliteInt('min_age'),
+    prescriptionRequired: sqliteBoolean('prescription_required').notNull().default(false),
+    onlineSaleAllowed: sqliteBoolean('online_sale_allowed').notNull().default(true),
+    deliveryAllowed: sqliteBoolean('delivery_allowed').notNull().default(true),
+    qtyStep: sqliteQuantity('qty_step'),
+    minQty: sqliteQuantity('min_qty'),
+    approxWeight: sqliteBoolean('approx_weight').notNull().default(false),
+    markingRequired: sqliteBoolean('marking_required').notNull().default(false),
+    licenceKind: text('licence_kind'),
+  }),
+  (self) => [
+    uniqueIndex('uidx_product_sale_rules_product')
+      .on(self.organizationId, self.productId)
+      .where(sql`${self.deletedAtMs} IS NULL`),
+    check(
+      'chk_product_sale_rules_min_age',
+      sql`${self.minAge} IS NULL OR ${self.minAge} BETWEEN 1 AND 99`,
+    ),
+    check(
+      'chk_product_sale_rules_qty_step_pos',
+      sql`${self.qtyStep} IS NULL OR ${self.qtyStep} > 0`,
+    ),
+    check('chk_product_sale_rules_min_qty_pos', sql`${self.minQty} IS NULL OR ${self.minQty} > 0`),
+  ],
+);
+
+/**
  * C21 product photo (`ATTR`, one live row per product): a small JPEG/WebP (the till resizes it to
  * ~480 px before upload) kept as base64 so it syncs like any other row and reaches the cloud shop.
  */
