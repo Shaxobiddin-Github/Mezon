@@ -38,6 +38,7 @@ import {
   productBarcodes,
   productImages,
   productPriceTiers,
+  storeProductOverrides,
   productVariants,
   products,
   stockMoves,
@@ -48,6 +49,7 @@ import {
   runConnectionProjectionMaintenance,
 } from './uow.js';
 import { insertAttr, insertFact, tombstoneAttr, updateAttr } from './writers.js';
+import { readStoreOverridesSync } from './store-price.js';
 
 export interface CatalogRuntimeContext {
   readonly uow: SqliteUnitOfWork;
@@ -159,6 +161,15 @@ export function decodeProductImage(mime: string, dataBase64: string): Uint8Array
 }
 
 /** C20 wholesale tier: from `minQty` units in one cart every unit costs `unitPrice`. */
+export interface StoredStoreOverrideRecord {
+  readonly id: UuidV7;
+  readonly storeId: UuidV7;
+  readonly productId: UuidV7;
+  readonly variantId: UuidV7 | null;
+  readonly salePrice: Money | null;
+  readonly isAvailable: boolean;
+}
+
 export interface StoredPriceTierRecord {
   readonly id: UuidV7;
   readonly productId: UuidV7;
@@ -267,6 +278,19 @@ function toStoredVariant(
     effectiveSalePrice: row.salePrice ?? parentSalePrice,
     createdAtMs: row.createdAtMs,
     updatedAtMs: row.updatedAtMs,
+  };
+}
+
+function toStoredStoreOverride(
+  row: typeof storeProductOverrides.$inferSelect,
+): StoredStoreOverrideRecord {
+  return {
+    id: row.id,
+    storeId: row.targetStoreId,
+    productId: row.productId,
+    variantId: row.variantId,
+    salePrice: row.salePrice,
+    isAvailable: row.isAvailable,
   };
 }
 
@@ -2029,6 +2053,114 @@ export class SqliteCatalogStore {
         out.push(toStoredPriceTier(res.row));
       }
       return Promise.resolve(out);
+    });
+  }
+
+  /** Live branch prices and availability of this kassa's branch (optionally only some products). */
+  async listStoreOverrides(
+    productIds?: readonly UuidV7[],
+  ): Promise<readonly StoredStoreOverrideRecord[]> {
+    const { uow, organizationId, storeId } = this.requireContext();
+    const ids = productIds?.map((id) => parseUuidV7(id));
+    return uow.runReadOnly(() => {
+      const o = readStoreOverridesSync(this.connection.db, organizationId, storeId, ids);
+      return Promise.resolve(
+        [...o.byProduct.values(), ...o.byVariant.values()].map(toStoredStoreOverride),
+      );
+    });
+  }
+
+  /**
+   * Sets this branch's own price and/or availability for a product or a variant. A null price
+   * with `isAvailable` true removes the override, so the organization's values apply again.
+   */
+  async setStoreOverride(input: {
+    readonly productId: UuidV7;
+    readonly variantId: UuidV7 | null;
+    readonly salePrice: Money | null;
+    readonly isAvailable: boolean;
+  }): Promise<StoredStoreOverrideRecord | null> {
+    const { uow, organizationId, storeId } = this.requireContext();
+    if (storeId === undefined) {
+      throw new DomainError('VALIDATION_ERROR', 'This kassa has no branch');
+    }
+    const productId = parseUuidV7(input.productId);
+    const variantId = input.variantId === null ? null : parseUuidV7(input.variantId);
+    if (input.salePrice !== null) validateNonNegativeSalePrice(input.salePrice);
+    return uow.execute((session) => {
+      this.requireActiveProductSync(session, organizationId, productId);
+      if (variantId !== null) {
+        const variant = session.db
+          .select({ id: productVariants.id })
+          .from(productVariants)
+          .where(
+            and(
+              eq(productVariants.organizationId, organizationId),
+              eq(productVariants.id, variantId),
+              eq(productVariants.productId, productId),
+              isNull(productVariants.deletedAtMs),
+            ),
+          )
+          .limit(1)
+          .all()[0];
+        if (!variant) {
+          throw new DomainError('VARIANT_NOT_FOUND', `Variant "${variantId}" was not found`);
+        }
+      }
+      const live = session.db
+        .select()
+        .from(storeProductOverrides)
+        .where(
+          and(
+            eq(storeProductOverrides.organizationId, organizationId),
+            eq(storeProductOverrides.targetStoreId, storeId),
+            eq(storeProductOverrides.productId, productId),
+            variantId === null
+              ? isNull(storeProductOverrides.variantId)
+              : eq(storeProductOverrides.variantId, variantId),
+            isNull(storeProductOverrides.deletedAtMs),
+          ),
+        )
+        .limit(1)
+        .all()[0];
+      const clear = input.salePrice === null && input.isAvailable;
+      if (clear) {
+        if (live) {
+          tombstoneAttr(session, storeProductOverrides, {
+            id: live.id,
+            organizationId,
+            eventType: 'store_product_override.deleted',
+            schemaVersion: 1,
+          });
+        }
+        return Promise.resolve(null);
+      }
+      if (live) {
+        if (live.salePrice === input.salePrice && live.isAvailable === input.isAvailable) {
+          return Promise.resolve(toStoredStoreOverride(live));
+        }
+        const res = updateAttr(session, storeProductOverrides, {
+          id: live.id,
+          organizationId,
+          values: { salePrice: input.salePrice, isAvailable: input.isAvailable },
+          eventType: 'store_product_override.updated',
+          schemaVersion: 1,
+        });
+        return Promise.resolve(toStoredStoreOverride(res.row));
+      }
+      const res = insertAttr(session, storeProductOverrides, {
+        organizationId,
+        values: {
+          targetStoreId: storeId,
+          productId,
+          variantId,
+          salePrice: input.salePrice,
+          isAvailable: input.isAvailable,
+        },
+        eventType: 'store_product_override.created',
+        schemaVersion: 1,
+      });
+      return Promise.resolve(toStoredStoreOverride(res.row));
     });
   }
 

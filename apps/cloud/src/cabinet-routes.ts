@@ -98,6 +98,71 @@ export function registerCabinetRoutes(
     },
   );
 
+  // Branch prices and availability of a product (owner / manager change them).
+  const BranchPriceBody = z.strictObject({
+    variantId: z.string().nullable().optional(),
+    /** Tiyin as a decimal string; null = the organization price applies at the branch. */
+    salePrice: z
+      .string()
+      .regex(/^(0|[1-9]\d{0,14})$/)
+      .nullable(),
+    isAvailable: z.boolean(),
+  });
+
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id/branch-prices',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const productId = idParam(req.params.id);
+      if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
+      try {
+        return await reply
+          .code(200)
+          .send(await o.service.listBranchPrices({ organizationId: req.user!.org, productId }));
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+    },
+  );
+
+  app.put<{ Params: { id: string; storeId: string } }>(
+    '/api/v1/admin/products/:id/branch-prices/:storeId',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      const storeId = idParam(req.params.storeId);
+      const body = BranchPriceBody.safeParse(req.body);
+      const variantId = body.success && body.data.variantId ? idParam(body.data.variantId) : null;
+      if (
+        productId === null ||
+        storeId === null ||
+        !body.success ||
+        (body.data.variantId && variantId === null)
+      ) {
+        return reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+      }
+      try {
+        const override = await o.service.setBranchPrice({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+          storeId,
+          variantId,
+          salePriceTiyin: body.data.salePrice === null ? null : BigInt(body.data.salePrice),
+          isAvailable: body.data.isAvailable,
+        });
+        req.log.info(
+          { event: 'cabinet.branch_price_set', productId, storeId, userId: user.sub },
+          'Cabinet branch price',
+        );
+        return await reply.code(200).send({ override });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+    },
+  );
+
   // C29: product photos in the cabinet (owner / manager change them; any admin user sees them).
   app.get<{ Querystring: { ids?: string } }>(
     '/api/v1/admin/products/images',

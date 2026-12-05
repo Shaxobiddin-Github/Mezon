@@ -11,6 +11,7 @@ import {
   unitLabel,
 } from '../utils/format.js';
 import { preparePhoto } from '../utils/photo.js';
+import { BranchPricesEditor } from './BranchPricesEditor.js';
 
 /** T2.7b: one product's price editor and price history (who, when, why). */
 const PriceEditor: React.FC<{
@@ -239,7 +240,9 @@ export const ProductsView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<{ id: string; kind: 'price' | 'photo' } | null>(null);
+  const [open, setOpen] = useState<{ id: string; kind: 'price' | 'photo' | 'branches' } | null>(
+    null,
+  );
   const [photos, setPhotos] = useState<Record<string, string>>({});
 
   const loadPhotos = async (ids: readonly string[]) => {
@@ -258,7 +261,7 @@ export const ProductsView: React.FC = () => {
     }
   };
 
-  const toggle = (id: string, kind: 'price' | 'photo') =>
+  const toggle = (id: string, kind: 'price' | 'photo' | 'branches') =>
     setOpen(open !== null && open.id === id && open.kind === kind ? null : { id, kind });
 
   const load = async (reset: boolean) => {
@@ -340,6 +343,14 @@ export const ProductsView: React.FC = () => {
                 >
                   {t('admin.products.changePrice')}
                 </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-600"
+                  data-testid="branch-prices-open"
+                  onClick={() => toggle(p.id, 'branches')}
+                >
+                  {t('admin.branchPrices.open')}
+                </button>
               </div>
             </div>
             {open?.id === p.id && open.kind === 'photo' && (
@@ -356,6 +367,9 @@ export const ProductsView: React.FC = () => {
                   })
                 }
               />
+            )}
+            {open?.id === p.id && open.kind === 'branches' && (
+              <BranchPricesEditor productId={p.id} onClose={() => setOpen(null)} />
             )}
             {open?.id === p.id && open.kind === 'price' && (
               <PriceEditor

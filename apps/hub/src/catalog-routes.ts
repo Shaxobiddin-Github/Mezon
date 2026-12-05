@@ -12,6 +12,7 @@ import {
   ReplacePriceTiersRequestSchema,
   ScanBarcodeQuerySchema,
   SetFavoriteRequestSchema,
+  SetStoreOverrideRequestSchema,
   SetProductImageRequestSchema,
   UpdateCategoryRequestSchema,
   UpdateProductRequestSchema,
@@ -158,6 +159,21 @@ export function registerCatalogRoutes(
     const params = ProductIdParamsSchema.parse(request.params);
     const body = ReplacePriceTiersRequestSchema.parse(request.body);
     return catalogService.replacePriceTiers(params.id, body);
+  });
+
+  // Branch prices and availability of this kassa's branch: read by every till, changed by
+  // owner/manager.
+  app.get('/catalog/store-overrides', async (request) => {
+    await authorize(authService, request, 'catalog:read');
+    const query = ListPriceTiersQuerySchema.parse(request.query);
+    return catalogService.listStoreOverrides(query.productIds);
+  });
+
+  app.put('/products/:id/store-override', async (request) => {
+    await authorize(authService, request, 'catalog:write');
+    const params = ProductIdParamsSchema.parse(request.params);
+    const body = SetStoreOverrideRequestSchema.parse(request.body);
+    return catalogService.setStoreOverride(params.id, body);
   });
 
   // C21 product photos: shown on every till, changed by owner/manager.

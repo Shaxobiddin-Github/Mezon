@@ -39,6 +39,7 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { appendAuditInTxSync } from './audit-log.js';
 import type { LocalSqliteConnection } from './connection.js';
 import { effectiveVatRateBp, readEffectiveVatSettingsSync } from './tax-settings-repo.js';
+import { effectiveStorePrice, readStoreOverridesSync } from './store-price.js';
 import {
   categories,
   localCartLines,
@@ -450,6 +451,7 @@ export function buildCartPriceWarningsAndCatalogMapSync(
   db: BetterSQLite3Database,
   organizationId: UuidV7,
   lineRows: readonly (typeof localCartLines.$inferSelect)[],
+  storeId?: UuidV7 | null,
 ): {
   readonly warningsMap: Map<UuidV7, StoredPriceChangeWarning | null>;
   readonly productsById: Map<UuidV7, typeof products.$inferSelect>;
@@ -497,6 +499,7 @@ export function buildCartPriceWarningsAndCatalogMapSync(
           .all()
       : [];
   const variantsById = new Map(varRows.map((v) => [v.id, v]));
+  const overrides = readStoreOverridesSync(db, organizationId, storeId, productIds);
 
   for (const line of catalogLines) {
     const prod = line.productId ? productsById.get(line.productId) : undefined;
@@ -518,7 +521,7 @@ export function buildCartPriceWarningsAndCatalogMapSync(
         });
         continue;
       }
-      const livePrice = variant.salePrice ?? prod.salePrice;
+      const livePrice = effectiveStorePrice(overrides, prod, variant);
       warningsMap.set(
         line.id,
         livePrice !== line.unitPriceSnapshot
@@ -530,7 +533,7 @@ export function buildCartPriceWarningsAndCatalogMapSync(
           : null,
       );
     } else {
-      const livePrice = prod.salePrice;
+      const livePrice = effectiveStorePrice(overrides, prod);
       warningsMap.set(
         line.id,
         livePrice !== line.unitPriceSnapshot
@@ -593,6 +596,7 @@ export function evaluateCartRowInDbSync(params: {
     db,
     organizationId,
     lineRows,
+    storeId,
   );
 
   const domainLines: CartLineInput[] = lineRows.map((l) => ({
@@ -1275,6 +1279,7 @@ export class SqliteCartStore {
   private resolveCatalogLineInputSync(
     organizationId: UuidV7,
     input: Extract<AddCartLineInput, { readonly kind: 'catalog' | 'scan' }>,
+    storeId?: UuidV7 | null,
   ): {
     readonly productId: UuidV7;
     readonly variantId: UuidV7 | null;
@@ -1332,7 +1337,10 @@ export class SqliteCartStore {
     }
 
     let itemName = prod.name;
-    let unitPrice = prod.salePrice;
+    const overrides = readStoreOverridesSync(this.connection.db, organizationId, storeId, [
+      prod.id,
+    ]);
+    let unitPrice = effectiveStorePrice(overrides, prod);
 
     if (variantId !== null) {
       const variant = this.connection.db
@@ -1355,7 +1363,7 @@ export class SqliteCartStore {
         );
       }
       itemName = `${prod.name} (${variant.name})`;
-      unitPrice = variant.salePrice ?? prod.salePrice;
+      unitPrice = effectiveStorePrice(overrides, prod, variant);
     }
 
     return {
@@ -1386,7 +1394,7 @@ export class SqliteCartStore {
       const nextSortOrder = lastExistingLine ? lastExistingLine.sortOrder + 1 : 0;
 
       if (input.kind === 'catalog' || input.kind === 'scan') {
-        const resolved = this.resolveCatalogLineInputSync(ctx.organizationId, input);
+        const resolved = this.resolveCatalogLineInputSync(ctx.organizationId, input, ctx.storeId);
         validateQuantityForUnit(resolved.unit, input.qty, { allowZero: false });
         const addQtyMilli = quantityToMilli(input.qty);
 
@@ -1622,7 +1630,10 @@ export class SqliteCartStore {
         }
 
         let nextName = prod.name;
-        let nextPrice = prod.salePrice;
+        const overrides = readStoreOverridesSync(session.db, ctx.organizationId, ctx.storeId, [
+          prod.id,
+        ]);
+        let nextPrice = effectiveStorePrice(overrides, prod);
         if (line.variantId !== null) {
           const variant = session.db
             .select()
@@ -1641,7 +1652,7 @@ export class SqliteCartStore {
             continue;
           }
           nextName = `${prod.name} (${variant.name})`;
-          nextPrice = variant.salePrice ?? prod.salePrice;
+          nextPrice = effectiveStorePrice(overrides, prod, variant);
         }
 
         session.db

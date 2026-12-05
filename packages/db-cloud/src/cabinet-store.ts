@@ -66,6 +66,48 @@ export class CloudCabinetStore {
     });
   }
 
+  /** Every live branch override of a product (its variants included), as sync payloads. */
+  async listStoreOverrideRows(
+    organizationId: UuidV7,
+    productId: UuidV7,
+  ): Promise<SyncRowPayload[]> {
+    const map = columnMap('store_product_overrides');
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<Record<string, unknown>>(
+        `SELECT * FROM store_product_overrides
+          WHERE organization_id = $1 AND product_id = $2 AND deleted_at_ms IS NULL
+          ORDER BY target_store_id, variant_id NULLS FIRST`,
+        [organizationId, productId],
+      );
+      return res.rows.map((r) => toPayload(map, r));
+    });
+  }
+
+  /** Live variants of a product (id, name, own price) for the cabinet's branch price editor. */
+  async listVariantRows(organizationId: UuidV7, productId: UuidV7): Promise<SyncRowPayload[]> {
+    const map = columnMap('product_variants');
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<Record<string, unknown>>(
+        `SELECT * FROM product_variants
+          WHERE organization_id = $1 AND product_id = $2 AND deleted_at_ms IS NULL
+          ORDER BY name, id`,
+        [organizationId, productId],
+      );
+      return res.rows.map((r) => toPayload(map, r));
+    });
+  }
+
+  /** Whether the store (branch) belongs to the organization. */
+  async storeBelongs(organizationId: UuidV7, storeId: UuidV7): Promise<boolean> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query(
+        'SELECT 1 FROM cloud_stores WHERE organization_id = $1 AND id = $2',
+        [organizationId, storeId],
+      );
+      return (res.rowCount ?? 0) > 0;
+    });
+  }
+
   /** C29: the live photo row of a product as a sync payload, or null. */
   async loadProductImageRow(
     organizationId: UuidV7,
