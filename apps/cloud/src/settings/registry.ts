@@ -22,6 +22,18 @@ export interface SettingDefinition<T> {
    * (tariffs, fees). An urgent change is still possible, but it has to be marked as such.
    */
   readonly minNoticeDays?: number;
+  /**
+   * The merchant changes this one in the cabinet, for the whole organization or for one branch
+   * (only the scopes among `organization` and `store` that `scopes` allows). The platform can
+   * still set a default for everybody or for a region.
+   */
+  readonly merchantEditable?: boolean;
+  /** One or two plain sentences for the merchant: what changes when the value changes. */
+  readonly hint?: string;
+  /** Labels for the allowed values of a choice (value → short Uzbek text). */
+  readonly options?: Readonly<Record<string, string>>;
+  /** How the cabinet shows a number: `money` is tiyin shown as so'm. */
+  readonly unit?: 'money' | 'minutes' | 'meters' | 'percent' | 'count';
 }
 
 /** A provider credential: stored encrypted, never returned by any API. */
@@ -49,6 +61,14 @@ export class SettingsRegistry {
       if (!parsed.success) {
         throw new Error(`Setting ${definition.key}: the default does not pass its own schema`);
       }
+      if (
+        definition.merchantEditable === true &&
+        !definition.scopes.some((s) => s === 'organization' || s === 'store')
+      ) {
+        throw new Error(
+          `Setting ${definition.key}: a merchant setting needs the organization or store scope`,
+        );
+      }
       this.settings.set(definition.key, definition);
     }
     return this;
@@ -72,6 +92,11 @@ export class SettingsRegistry {
 
   listSettings(): SettingDefinition<unknown>[] {
     return [...this.settings.values()].sort((a, b) => a.key.localeCompare(b.key));
+  }
+
+  /** Settings the merchant may change in the cabinet. */
+  listMerchantSettings(): SettingDefinition<unknown>[] {
+    return this.listSettings().filter((d) => d.merchantEditable === true);
   }
 
   listSecrets(): SecretDefinition[] {
