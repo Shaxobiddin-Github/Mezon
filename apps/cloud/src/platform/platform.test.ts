@@ -457,6 +457,70 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(json<{ totals: { organizations: number } }>(overview).totals.organizations).toBe(2);
   });
 
+  it('the overview names what needs attention: silent registers, ending licences, refused sign-ins', async () => {
+    const token = await platformToken();
+    const store = await adminConn.pool.query<{ id: string }>(
+      'SELECT id FROM cloud_stores WHERE organization_id = $1 LIMIT 1',
+      [orgA],
+    );
+    const storeId = store.rows[0]?.id;
+    const day = 24 * 60 * 60 * 1000;
+    const silentId = idGen.nextId();
+    const freshId = idGen.nextId();
+    const insert = `INSERT INTO cloud_devices (id, organization_id, store_id, device_id, name, platform,
+        app_version, status, last_seen_at_ms, created_at_ms, updated_at_ms)
+      VALUES ($1, $2, $3, $4, $5, 'windows', '1.0.0', 'active', $6, $6, $6)`;
+    await adminConn.pool.query(insert, [
+      silentId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa jim',
+      String(BigInt(nowMs) - BigInt(2 * day)),
+    ]);
+    await adminConn.pool.query(insert, [
+      freshId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa faol',
+      String(BigInt(nowMs) - 60_000n),
+    ]);
+    try {
+      await platformLogin({ login: 'ghost', password: 'wrong-password-123', code: '000000' });
+      const res = await call('GET', '/api/v1/platform/overview', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      const body = json<{
+        totals: { activeDevices: number };
+        attention: {
+          silentDevicesCount: number;
+          silentDevices: Array<{ organizationId: string; deviceName: string; storeName: string }>;
+          expiringLicencesCount: number;
+          lockedUsers: number;
+          newOrganizations: number;
+          failedStaffLogins: number;
+        };
+      }>(res);
+      expect(body.totals.activeDevices).toBe(2);
+      expect(body.attention.silentDevicesCount).toBe(1);
+      expect(body.attention.silentDevices).toMatchObject([
+        { organizationId: orgA, deviceName: 'Kassa jim' },
+      ]);
+      expect(body.attention.silentDevices[0]?.storeName).not.toBe('');
+      expect(body.attention.expiringLicencesCount).toBe(0);
+      expect(body.attention.failedStaffLogins).toBeGreaterThanOrEqual(1);
+      expect(body.attention.newOrganizations).toBeGreaterThanOrEqual(0);
+      // The tenant runtime role still cannot reach the journal the counters read.
+      await expect(
+        appConn.pool.query('SELECT 1 FROM platform_audit_log LIMIT 1'),
+      ).rejects.toThrow();
+    } finally {
+      await adminConn.pool.query('DELETE FROM cloud_devices WHERE id = ANY($1::uuid[])', [
+        [silentId, freshId],
+      ]);
+    }
+  });
+
   it('blocking an organization stops its sign-in and its open cabinet at once; unblocking restores', async () => {
     const token = await platformToken();
     const cabinet = json<{ accessToken: string }>(
@@ -673,6 +737,229 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     await expect(adminConn.pool.query('TRUNCATE platform_audit_log')).rejects.toThrow(
       /append-only/,
     );
+  });
+
+  it('staff are managed from the panel: created with one-time credentials, reset, disabled; never oneself', async () => {
+    const token = await platformToken();
+    const created = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'Operator.One',
+      name: 'Operator One',
+      reason: 'yangi xodim',
+    });
+    expect(created.statusCode, created.payload).toBe(201);
+    const creds = json<{ login: string; password: string; totpSecret: string; totpUri: string }>(
+      created,
+    );
+    expect(creds.login).toBe('operator.one');
+    expect(creds.totpUri).toContain('otpauth://totp/');
+    expect(creds.totpUri).toContain(creds.totpSecret);
+
+    const again = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'operator.one',
+      name: 'Twice',
+      reason: 'takror',
+    });
+    expect(again.statusCode).toBe(409);
+    expect(json<{ code: string }>(again).code).toBe('LOGIN_TAKEN');
+    // No reason, no account.
+    expect(
+      (await call('POST', '/api/v1/platform/staff', token, { login: 'no.reason', name: 'X' }))
+        .statusCode,
+    ).toBe(400);
+
+    // The new staff member signs in with exactly what was shown once.
+    tick();
+    const staffCode = () => totpCodeForStep(creds.totpSecret, totpStepAt(nowMs));
+    const signIn = await platformLogin({
+      login: 'operator.one',
+      password: creds.password,
+      code: staffCode(),
+    });
+    expect(signIn.statusCode, signIn.payload).toBe(200);
+    const staffToken = json<{ accessToken: string }>(signIn).accessToken;
+
+    const list = await call('GET', '/api/v1/platform/staff', staffToken);
+    expect(
+      json<{ staff: Array<{ login: string; self: boolean; status: string }> }>(list).staff,
+    ).toMatchObject([
+      { login: 'operator.one', self: true, status: 'active' },
+      { login: 'root', self: false, status: 'active' },
+    ]);
+    expect(list.payload).not.toContain('argon2');
+    expect(list.payload).not.toContain(creds.totpSecret);
+
+    // Nobody disables or resets their own account from the panel.
+    for (const action of ['disable', 'reset']) {
+      const self = await call('POST', `/api/v1/platform/staff/operator.one/${action}`, staffToken, {
+        reason: 'oʻzimni',
+      });
+      expect(self.statusCode, action).toBe(409);
+      expect(json<{ code: string }>(self).code).toBe('STAFF_SELF');
+    }
+    expect(
+      (await call('POST', '/api/v1/platform/staff/ghost.user/disable', token, { reason: 'yoʻq' }))
+        .statusCode,
+    ).toBe(404);
+
+    // Reset: the old password and secret die together with the open session.
+    const reset = await call('POST', '/api/v1/platform/staff/operator.one/reset', token, {
+      reason: 'telefon yoʻqoldi',
+    });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    const fresh = json<{ password: string; totpSecret: string }>(reset);
+    expect(fresh.password).not.toBe(creds.password);
+    expect(fresh.totpSecret).not.toBe(creds.totpSecret);
+    expect((await call('GET', '/api/v1/platform/me', staffToken)).statusCode).toBe(401);
+    tick();
+    const freshSignIn = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(freshSignIn.statusCode, freshSignIn.payload).toBe(200);
+    const freshToken = json<{ accessToken: string }>(freshSignIn).accessToken;
+
+    // Disable: the session stops at once and sign-in is refused; enable brings it back.
+    const disabled = await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'ishdan ketdi',
+    });
+    expect(disabled.statusCode, disabled.payload).toBe(200);
+    expect((await call('GET', '/api/v1/platform/me', freshToken)).statusCode).toBe(401);
+    tick();
+    const refused = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff/operator.one/enable', token, {
+          reason: 'qaytdi',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Every step is in the journal, with the reason and without any secret.
+    const journal = await q<{ action: string; details_json: string }>(
+      `SELECT action, details_json FROM platform_audit_log
+        WHERE target_type = 'platform_admin' AND target_id = 'operator.one' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual([
+      'platform_admin.create',
+      'platform_admin.reset',
+      'platform_admin.disable',
+      'platform_admin.enable',
+    ]);
+    const text = JSON.stringify(journal);
+    expect(text).toContain('telefon yoʻqoldi');
+    expect(text).not.toContain(fresh.password);
+    expect(text).not.toContain(fresh.totpSecret);
+    await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'tozalash',
+    });
+  });
+
+  it('platform settings: listed, changed with a reason, validated, reset; credentials never come back', async () => {
+    const token = await platformToken();
+    type View = { key: string; value: unknown; defaultValue: unknown; source: string };
+    const read = async () => {
+      const res = await call('GET', '/api/v1/platform/settings', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      return json<{ settings: View[]; secrets: Array<{ key: string; isSet: boolean }> }>(res);
+    };
+    const before = (await read()).settings.find((s) => s.key === 'identity.code.ttl_sec');
+    expect(before).toMatchObject({ source: 'default' });
+    expect(before?.value).toBe(before?.defaultValue);
+
+    const change = (payload: Record<string, unknown>) =>
+      call('POST', '/api/v1/platform/settings', token, payload);
+    // No reason, an unknown key, a value outside the allowed range: all refused.
+    expect((await change({ key: 'identity.code.ttl_sec', value: 600 })).statusCode).toBe(400);
+    const unknown = await change({ key: 'no.such_key', value: 1, reason: 'sinov' });
+    expect(json<{ code: string }>(unknown).code).toBe('SETTING_UNKNOWN_KEY');
+    const bad = await change({ key: 'identity.code.ttl_sec', value: 5, reason: 'sinov' });
+    expect(bad.statusCode).toBe(400);
+    expect(json<{ code: string }>(bad).code).toBe('SETTING_INVALID_VALUE');
+
+    const ok = await change({
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'kod sekin kelyapti',
+    });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: 600,
+      source: 'platform',
+    });
+    const reset = await change({ key: 'identity.code.ttl_sec', value: null, reason: 'qaytarildi' });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: before?.defaultValue,
+      source: 'default',
+    });
+
+    const journal = await q<{ action: string; admin_login: string; details_json: string }>(
+      `SELECT action, admin_login, details_json FROM platform_audit_log
+        WHERE target_type = 'setting' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual(['setting.change', 'setting.reset']);
+    expect(journal[0]).toMatchObject({ admin_login: 'root' });
+    expect(journal[0]?.details_json).toContain('kod sekin kelyapti');
+    // The cabinet token opens nothing here.
+    const cabinet = json<{ accessToken: string }>(
+      await cabinetLogin('plat_a@guzar.uz', ownerPassword),
+    ).accessToken;
+    expect((await call('GET', '/api/v1/platform/settings', cabinet)).statusCode).toBe(401);
+  });
+
+  it('support notes: written about an organization, listed newest first, never editable', async () => {
+    const token = await platformToken();
+    const note = (text: string, contact?: string) =>
+      call('POST', `/api/v1/platform/organizations/${orgA}/notes`, token, {
+        text,
+        ...(contact ? { contact } : {}),
+      });
+    expect(
+      (await note('Kassa ulanmayapti, qayta juftlash tushuntirildi', '+998901112233')).statusCode,
+    ).toBe(201);
+    tick(1000);
+    expect((await note('Qayta qoʻngʻiroq: hammasi ishladi')).statusCode).toBe(201);
+    expect((await note('x')).statusCode).toBe(400);
+    expect(
+      (
+        await call('POST', `/api/v1/platform/organizations/${idGen.nextId()}/notes`, token, {
+          text: 'yoʻq tashkilot',
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const list = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgA}&action=support.note`,
+      token,
+    );
+    const entries = json<{
+      entries: Array<{ adminLogin: string; details: { text: string; contact: string | null } }>;
+    }>(list).entries;
+    expect(entries.map((e) => e.details.text)).toEqual([
+      'Qayta qoʻngʻiroq: hammasi ishladi',
+      'Kassa ulanmayapti, qayta juftlash tushuntirildi',
+    ]);
+    expect(entries[1]).toMatchObject({
+      adminLogin: 'root',
+      details: { contact: '+998901112233' },
+    });
+    // Another organization's page does not show them.
+    const other = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgB}&action=support.note`,
+      token,
+    );
+    expect(json<{ entries: unknown[] }>(other).entries).toEqual([]);
+    await expect(
+      platformConn.pool.query(`UPDATE platform_audit_log SET details_json = '{}'`),
+    ).rejects.toThrow();
   });
 
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {

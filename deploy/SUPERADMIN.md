@@ -53,6 +53,8 @@ Tekshirish: `docker compose logs cloud | grep -i platform`. "Platform panel is O
 
 ## Superadminlarni boshqarish
 
+Birinchi superadmin faqat server buyrug'i bilan yaratiladi. Keyingi xodimlarni panelning **Xodimlar** bo'limidan qo'shish, parol va kodini yangilash, o'chirish va yoqish mumkin: har bir amal sabab va yangi 6 xonali kod so'raydi, jurnalga yoziladi, parol va QR kod faqat bir marta ko'rsatiladi. O'z hisobingizni paneldan o'zgartirib bo'lmaydi. Quyidagi buyruqlar zaxira yo'l bo'lib qoladi (masalan, hech kim kira olmay qolsa):
+
 ```bash
 docker compose exec cloud node apps/cloud/dist/cli/superadmin.js list
 docker compose exec cloud node apps/cloud/dist/cli/superadmin.js reset   --login suxrob   # yangi parol va yangi kod siri
