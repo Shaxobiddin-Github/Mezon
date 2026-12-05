@@ -66,6 +66,7 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -1122,6 +1123,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
+  // The merchant's own settings (payment methods, fulfilment, ...), per organization or branch.
+  registerMerchantSettingsRoutes(app, {
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
     store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
@@ -1197,6 +1204,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {

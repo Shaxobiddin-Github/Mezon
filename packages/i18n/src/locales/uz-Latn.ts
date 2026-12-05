@@ -1473,6 +1473,27 @@ export const UZ_LATN_MESSAGES = {
   'printer.err.port': 'Port 1 dan 65535 gacha boʻlsin (odatda 9100).',
   'printer.err.header': 'Chek tepasidagi nom 1–80 belgi boʻlsin.',
   'printer.err.footer': 'Chek pastidagi matn 1–160 belgi boʻlsin.',
+  'admin.nav.settings': 'Sozlamalar',
+  'admin.settings.title': 'Sozlamalar',
+  'admin.settings.subtitle':
+    'Biznesingiz qoidalari. Filial tanlansa, oʻsha filial uchun alohida qiymat qoʻyasiz.',
+  'admin.settings.scope': 'Qayer uchun',
+  'admin.settings.wholeBusiness': 'Butun biznes',
+  'admin.settings.loading': 'Yuklanmoqda...',
+  'admin.settings.save': 'Saqlash',
+  'admin.settings.useOrg': 'Biznes qiymatiga qaytarish',
+  'admin.settings.useDefault': 'Standart qiymatga qaytarish',
+  'admin.settings.enabled': 'Yoqilgan',
+  'admin.settings.yes': 'Ha',
+  'admin.settings.no': 'Yoʻq',
+  'admin.settings.source.store': 'Filial qiymati',
+  'admin.settings.source.organization': 'Biznes qiymati',
+  'admin.settings.source.platform': 'Standart',
+  'admin.settings.orgOnly': 'Bu sozlama faqat butun biznes uchun qoʻyiladi.',
+  'admin.settings.storeOnly': 'Bu sozlama faqat filial uchun qoʻyiladi: yuqorida filialni tanlang.',
+  'admin.settings.badNumber': 'Son notoʻgʻri',
+  'admin.settings.badJson': 'Qiymat notoʻgʻri yozilgan',
+  'shop.public.belowMinimum': 'Eng kam buyurtma: {amount}',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

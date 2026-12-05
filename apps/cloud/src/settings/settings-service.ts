@@ -6,6 +6,7 @@ import type {
   SettingScopeKind,
 } from '@mezon/db-cloud';
 import type { UnixMs } from '@mezon/domain';
+import { z } from 'zod';
 import type { SettingDefinition, SettingsRegistry } from './registry.js';
 import type { SecretBox } from './secret-box.js';
 
@@ -35,6 +36,8 @@ export class SettingsError extends Error {
 export interface SettingContext {
   readonly regionId?: string | null;
   readonly organizationId?: string | null;
+  /** A branch (`cloud_stores` id). Its value wins over the organization's. */
+  readonly storeId?: string | null;
   /** Value in force at this moment (for explaining an old order); default is now. */
   readonly atMs?: UnixMs;
 }
@@ -65,6 +68,27 @@ export interface SettingView {
   }[];
 }
 
+export interface MerchantSettingView {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly hint: string | null;
+  readonly options: Readonly<Record<string, string>> | null;
+  readonly unit: string | null;
+  /** Where the merchant may set it. */
+  readonly scopes: readonly ('organization' | 'store')[];
+  /** JSON Schema of the value, so the cabinet can draw the right control. */
+  readonly schema: unknown;
+  readonly defaultValue: unknown;
+  /** Value in force for the organization, or for the branch when one was asked for. */
+  readonly value: unknown;
+  readonly source: SettingScopeKind | 'default';
+  /** The organization's own override, null when it has none. */
+  readonly organizationValue: unknown;
+  /** The branch's own override, null when it has none or no branch was asked for. */
+  readonly storeValue: unknown;
+}
+
 export interface SecretView {
   readonly key: string;
   readonly group: string;
@@ -81,6 +105,15 @@ interface Snapshot {
   readonly settings: readonly SettingRow[];
   readonly secrets: readonly SecretRow[];
   readonly regionParent: ReadonlyMap<string, string | null>;
+}
+
+/** JSON Schema of a setting's value; null when the schema cannot be expressed. */
+function settingJsonSchema(definition: SettingDefinition<unknown>): unknown {
+  try {
+    return z.toJSONSchema(definition.schema, { unrepresentable: 'any' });
+  } catch {
+    return null;
+  }
 }
 
 const sameScope = (row: { scopeKind: string; scopeId: string | null }, scope: SettingScope) =>
@@ -161,6 +194,51 @@ export class SettingsService {
    * Saves a change. `value: null` removes the override of that scope. Without
    * `effectiveFromMs` the change is in force immediately.
    */
+  /**
+   * What the merchant's cabinet shows: every merchant setting with the value in force for the
+   * organization (or the branch), where it comes from, and the merchant's own overrides.
+   */
+  async describeForMerchant(context: {
+    readonly organizationId: string;
+    readonly storeId?: string | null;
+    readonly regionId?: string | null;
+  }): Promise<MerchantSettingView[]> {
+    const snapshot = await this.current();
+    const atMs = BigInt(this.deps.clock.nowMs());
+    const own = (key: string, scope: SettingScope): unknown => {
+      let inForce: SettingRow | undefined;
+      for (const row of snapshot.settings) {
+        if (row.key === key && row.effectiveFromMs <= atMs && sameScope(row, scope)) inForce = row;
+      }
+      return inForce?.valueJson == null ? null : safeJson(inForce.valueJson);
+    };
+    return this.deps.registry.listMerchantSettings().map((definition) => {
+      const resolved = this.resolve(definition, context, snapshot);
+      return {
+        key: definition.key,
+        group: definition.group,
+        title: definition.title,
+        hint: definition.hint ?? null,
+        options: definition.options ?? null,
+        unit: definition.unit ?? null,
+        scopes: definition.scopes.filter(
+          (k): k is 'organization' | 'store' => k === 'organization' || k === 'store',
+        ),
+        schema: settingJsonSchema(definition),
+        defaultValue: definition.defaultValue,
+        value: resolved.value,
+        source: resolved.source,
+        organizationValue: definition.scopes.includes('organization')
+          ? own(definition.key, { kind: 'organization', id: context.organizationId })
+          : null,
+        storeValue:
+          context.storeId && definition.scopes.includes('store')
+            ? own(definition.key, { kind: 'store', id: context.storeId })
+            : null,
+      };
+    });
+  }
+
   async set(params: {
     readonly key: string;
     readonly scope: SettingScope;
@@ -349,6 +427,7 @@ export class SettingsService {
   /** Most specific first: organization, region and its parents, platform. */
   private scopeChain(context: SettingContext, snapshot: Snapshot): SettingScope[] {
     const chain: SettingScope[] = [];
+    if (context.storeId) chain.push({ kind: 'store', id: context.storeId });
     if (context.organizationId) chain.push({ kind: 'organization', id: context.organizationId });
     let regionId = context.regionId ?? null;
     for (let depth = 0; regionId !== null && depth < 8; depth += 1) {
