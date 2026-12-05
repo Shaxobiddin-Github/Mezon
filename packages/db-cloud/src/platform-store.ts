@@ -113,6 +113,30 @@ export interface PlatformTotals {
   readonly activeDevices: number;
 }
 
+/** What needs an operator's eye right now; every list is capped, the counts are exact. */
+export interface PlatformAttention {
+  /** Active registers that have not contacted the cloud since `silentSinceMs`. */
+  readonly silentDevicesCount: number;
+  readonly silentDevices: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly storeName: string;
+    readonly deviceName: string;
+    readonly lastSeenAtMs: bigint;
+  }>;
+  /** Organizations whose newest non-revoked licence ends before `licenceBeforeMs` (or has ended). */
+  readonly expiringLicencesCount: number;
+  readonly expiringLicences: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly plan: string;
+    readonly validUntilMs: bigint;
+  }>;
+  readonly lockedUsers: number;
+  readonly newOrganizations: number;
+  readonly failedStaffLogins: number;
+}
+
 const big = (v: string | number | bigint): bigint => BigInt(v);
 const bigOrNull = (v: string | number | bigint | null): bigint | null =>
   v === null ? null : BigInt(v);
@@ -586,6 +610,89 @@ export class PlatformStore {
       stores: Number(r?.stores ?? 0),
       users: Number(r?.users ?? 0),
       activeDevices: Number(r?.devices ?? 0),
+    };
+  }
+
+  /**
+   * The home screen's "needs attention" data. `nowMs` is passed in so the windows are testable:
+   * registers silent for `silentMs`, licences ending within `licenceMs`, organizations created
+   * within `newMs`, refused staff sign-ins within `failedMs`.
+   */
+  async getAttention(params: {
+    readonly nowMs: UnixMs;
+    readonly silentMs: number;
+    readonly licenceMs: number;
+    readonly newMs: number;
+    readonly failedMs: number;
+  }): Promise<PlatformAttention> {
+    const now = BigInt(params.nowMs);
+    const silentBefore = String(now - BigInt(params.silentMs));
+    const licenceBefore = String(now + BigInt(params.licenceMs));
+    const silent = await this.pool.query<{
+      organization_id: string;
+      organization_name: string;
+      store_name: string | null;
+      name: string;
+      last_seen_at_ms: string | bigint;
+      total: string;
+    }>(
+      `SELECT d.organization_id, o.name AS organization_name, s.name AS store_name, d.name,
+              d.last_seen_at_ms, count(*) OVER () AS total
+         FROM cloud_devices d
+         JOIN cloud_organizations o ON o.id = d.organization_id
+         LEFT JOIN cloud_stores s ON s.organization_id = d.organization_id AND s.id::text = d.store_id
+        WHERE d.status = 'active' AND o.status = 'active' AND d.last_seen_at_ms < $1
+        ORDER BY d.last_seen_at_ms DESC, d.id
+        LIMIT 20`,
+      [silentBefore],
+    );
+    const licences = await this.pool.query<{
+      id: string;
+      name: string;
+      plan: string;
+      valid_until_ms: string | bigint;
+      total: string;
+    }>(
+      `SELECT o.id, o.name, l.plan, l.valid_until_ms, count(*) OVER () AS total
+         FROM cloud_organizations o
+         JOIN LATERAL (
+           SELECT plan, valid_until_ms FROM cloud_licences cl
+            WHERE cl.organization_id = o.id AND cl.revoked_at_ms IS NULL
+            ORDER BY cl.valid_until_ms DESC LIMIT 1
+         ) l ON true
+        WHERE o.status = 'active' AND l.valid_until_ms < $1
+        ORDER BY l.valid_until_ms, o.id
+        LIMIT 20`,
+      [licenceBefore],
+    );
+    const counts = await this.pool.query<{ locked: string; fresh: string; failed: string }>(
+      `SELECT
+         (SELECT count(*) FROM cloud_users WHERE locked_until_ms > $1) AS locked,
+         (SELECT count(*) FROM cloud_organizations WHERE created_at_ms >= $2) AS fresh,
+         (SELECT count(*) FROM platform_audit_log
+           WHERE action = 'auth.login' AND outcome = 'denied' AND created_at_ms >= $3) AS failed`,
+      [String(now), String(now - BigInt(params.newMs)), String(now - BigInt(params.failedMs))],
+    );
+    const c = counts.rows[0];
+    return {
+      silentDevicesCount: Number(silent.rows[0]?.total ?? 0),
+      silentDevices: silent.rows.map((r) => ({
+        organizationId: r.organization_id,
+        organizationName: r.organization_name,
+        storeName: r.store_name ?? '',
+        deviceName: r.name,
+        lastSeenAtMs: big(r.last_seen_at_ms),
+      })),
+      expiringLicencesCount: Number(licences.rows[0]?.total ?? 0),
+      expiringLicences: licences.rows.map((r) => ({
+        organizationId: r.id,
+        organizationName: r.name,
+        plan: r.plan,
+        validUntilMs: big(r.valid_until_ms),
+      })),
+      lockedUsers: Number(c?.locked ?? 0),
+      newOrganizations: Number(c?.fresh ?? 0),
+      failedStaffLogins: Number(c?.failed ?? 0),
     };
   }
 

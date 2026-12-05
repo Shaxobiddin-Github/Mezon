@@ -35,6 +35,28 @@ export interface PlatformTotals {
   readonly activeDevices: number;
 }
 
+/** What needs an operator's eye right now (see the cloud's `PlatformAttention`). */
+export interface PlatformAttention {
+  readonly silentDevicesCount: number;
+  readonly silentDevices: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly storeName: string;
+    readonly deviceName: string;
+    readonly lastSeenAtMs: number;
+  }>;
+  readonly expiringLicencesCount: number;
+  readonly expiringLicences: ReadonlyArray<{
+    readonly organizationId: string;
+    readonly organizationName: string;
+    readonly plan: string;
+    readonly validUntilMs: number;
+  }>;
+  readonly lockedUsers: number;
+  readonly newOrganizations: number;
+  readonly failedStaffLogins: number;
+}
+
 export interface PlatformOrganization {
   readonly id: string;
   readonly name: string;
@@ -254,7 +276,7 @@ export class PlatformApiClient {
     }
   }
 
-  getOverview(): Promise<{ totals: PlatformTotals }> {
+  getOverview(): Promise<{ totals: PlatformTotals; attention: PlatformAttention }> {
     return this.request('/api/v1/platform/overview');
   }
 
@@ -334,8 +356,9 @@ export class PlatformApiClient {
   listAudit(params: {
     organizationId?: string;
     beforeMs?: number;
+    limit?: number;
   }): Promise<{ entries: PlatformAuditEntry[] }> {
-    const q = new URLSearchParams({ limit: '100' });
+    const q = new URLSearchParams({ limit: String(params.limit ?? 100) });
     if (params.organizationId) q.set('organizationId', params.organizationId);
     if (params.beforeMs !== undefined) q.set('beforeMs', String(params.beforeMs));
     return this.request(`/api/v1/platform/audit?${q.toString()}`);
