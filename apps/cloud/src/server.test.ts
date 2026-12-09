@@ -193,12 +193,13 @@ describePg('@mezon/cloud - HTTP API, Fastify, Auth & Multi-Tenant RLS Integratio
       expect(res.json()).toMatchObject({ error: 'Unauthorized' });
     });
 
-    it('locks out account after 5 failed login attempts (progressive lockout)', async () => {
-      // 4 more wrong attempts for owner_a
-      for (let i = 0; i < 3; i++) {
+    it('locks the account for the guessing address after 5 failed attempts, not for everybody', async () => {
+      // 4 wrong attempts for owner_a from one address
+      for (let i = 0; i < 4; i++) {
         const res = await server.inject({
           method: 'POST',
           url: '/api/v1/auth/login',
+          remoteAddress: '203.0.113.50',
           payload: {
             login: 'owner_a@guzar.uz',
             password: `WrongPassword${i}!`,
@@ -211,6 +212,7 @@ describePg('@mezon/cloud - HTTP API, Fastify, Auth & Multi-Tenant RLS Integratio
       const lockRes = await server.inject({
         method: 'POST',
         url: '/api/v1/auth/login',
+        remoteAddress: '203.0.113.50',
         payload: {
           login: 'owner_a@guzar.uz',
           password: 'WrongPassword5th!',
@@ -225,6 +227,7 @@ describePg('@mezon/cloud - HTTP API, Fastify, Auth & Multi-Tenant RLS Integratio
       const correctWhileLocked = await server.inject({
         method: 'POST',
         url: '/api/v1/auth/login',
+        remoteAddress: '203.0.113.50',
         payload: {
           login: 'owner_a@guzar.uz',
           password: passwordA,
@@ -234,6 +237,19 @@ describePg('@mezon/cloud - HTTP API, Fastify, Auth & Multi-Tenant RLS Integratio
       const lockedData = correctWhileLocked.json<{ error: string; message: string }>();
       expect(lockedData.error).toBe('Too Many Requests');
       expect(lockedData.message).toContain('temporarily locked');
+
+      // The lock is for the address that guessed: the owner on another address still gets in
+      // (a stranger who knows the login can no longer keep the owner out).
+      const ownerElsewhere = await server.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        remoteAddress: '198.51.100.7',
+        payload: {
+          login: 'owner_a@guzar.uz',
+          password: passwordA,
+        },
+      });
+      expect(ownerElsewhere.statusCode).toBe(200);
 
       // Reset lockout for owner_a so other tests can proceed
       await authStore.resetLoginFailure({

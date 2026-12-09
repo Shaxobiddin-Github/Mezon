@@ -81,6 +81,16 @@ export const DELIVERY_ORDER_SETTINGS = {
     ],
     scopes: ['region'],
   }),
+  onlinePaymentBefore: defineSetting({
+    key: 'delivery.orders.online_payment_before',
+    group: GROUP,
+    title:
+      "Onlayn to'lanadigan buyurtma qaysi qadamdan oldin to'langan bo'lishi shart (accepted, on_the_way yoki never)",
+    schema: z.enum(['accepted', 'on_the_way', 'never']),
+    // Specification 5.3: the customer pays the merchant's Click or Payme in advance.
+    defaultValue: 'accepted',
+    scopes: ['region', 'organization'],
+  }),
   /** The reason the system writes when nobody accepted the order in time. */
   autoCancelReason: defineSetting({
     key: 'delivery.orders.auto_cancel_reason',

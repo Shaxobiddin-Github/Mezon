@@ -13,7 +13,8 @@ import { cloudSchemaRegistry } from './registry-instance.js';
  * `effective_from_ms` has passed and that was not cancelled. A row with `value_json` NULL
  * removes the override again (the scope falls back to its parent).
  *
- * Scopes: the whole platform, one region (inherited down the region tree) or one organization.
+ * Scopes: the whole platform, one region (inherited down the region tree), one organization or
+ * one branch (`store`, a `cloud_stores` row). A branch value wins over its organization's.
  */
 export const platformSettings = cloudSchemaRegistry.defineTable(
   { name: 'platform_settings', tableClass: 'LOCAL', tenantScope: 'none' },
@@ -21,7 +22,7 @@ export const platformSettings = cloudSchemaRegistry.defineTable(
     ...common,
     key: text('key').notNull(),
     scopeKind: text('scope_kind').notNull(),
-    /** Region id or organization id; NULL for the platform scope. */
+    /** Region, organization or store id; NULL for the platform scope. */
     scopeId: pgUuidV7('scope_id'),
     valueJson: text('value_json'),
     effectiveFromMs: pgBigint('effective_from_ms').notNull(),
@@ -48,7 +49,7 @@ export const platformSettings = cloudSchemaRegistry.defineTable(
     ),
     check(
       'chk_platform_settings_scope',
-      sql`${self.scopeKind} IN ('platform', 'region', 'organization') AND (${self.scopeKind} = 'platform') = (${self.scopeId} IS NULL)`,
+      sql`${self.scopeKind} IN ('platform', 'region', 'organization', 'store') AND (${self.scopeKind} = 'platform') = (${self.scopeId} IS NULL)`,
     ),
   ],
 );

@@ -62,6 +62,20 @@ export interface IdentityServiceDeps {
   readonly clock: { nowMs(): UnixMs };
   /** Told about things worth counting; must not throw. Optional: sign-in works without it. */
   readonly onEvent?: (event: IdentityEvent) => void;
+  /**
+   * Legal consent hook, called once a sign-in has succeeded: records the document versions the
+   * person accepted on the sign-in screen and says whether something is still unaccepted. Null
+   * when the consent mechanism is off. Optional and must not throw: sign-in works without it.
+   */
+  readonly legalAtSignIn?: (input: {
+    readonly account: IdentityAccountRow;
+    readonly memberships: readonly IdentityMembershipRow[];
+    readonly acceptedVersionIds: readonly string[];
+    readonly sessionId: UuidV7;
+    readonly platform: ClientPlatform;
+    readonly ip: string;
+    readonly userAgent: string;
+  }) => Promise<{ readonly consentRequired: boolean } | null>;
 }
 
 export type IdentityEvent =
@@ -172,6 +186,7 @@ export class IdentityService {
     readonly deviceName: string | null;
     readonly ip: string;
     readonly userAgent: string;
+    readonly acceptedLegalVersionIds?: readonly string[];
   }): Promise<VerifyLoginCodeResponseDto> {
     const { store, tokens, idGen, clock } = this.deps;
     const policy = await this.deps.policy();
@@ -266,12 +281,23 @@ export class IdentityService {
       platform: input.platform,
     });
 
+    const legal = await this.deps.legalAtSignIn?.({
+      account: state.account,
+      memberships: state.memberships,
+      acceptedVersionIds: input.acceptedLegalVersionIds ?? [],
+      sessionId,
+      platform: input.platform,
+      ip: input.ip,
+      userAgent: input.userAgent,
+    });
+
     return {
       tokens: await this.issueTokens(lookup.accountId, sessionId, refreshToken, nowMs),
       account: this.toAccountDto(state.account),
       memberships: await this.toMembershipDtos(state.memberships),
       lastMembershipId: last?.lastUsedAtMs ? last.id : (autoSelected?.id ?? null),
       isNewAccount,
+      ...(legal ? { legalConsentRequired: legal.consentRequired } : {}),
     };
   }
 

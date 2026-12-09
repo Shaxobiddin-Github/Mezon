@@ -3,10 +3,49 @@ import {
   type CloudCabinetStore,
   type CloudCommand,
   type CloudEventWriter,
+  type SyncRowPayload,
   cabinetAttributionUserCommand,
+  categoryCreateCommand,
   priceChangeCommands,
+  productCreateCommands,
+  productDeleteCommands,
 } from '@mezon/db-cloud';
-import { type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
+import {
+  DomainError,
+  type UnixMs,
+  type UuidV7,
+  normalizeCatalogDisplayName,
+  normalizeCatalogSearchText,
+  normalizeCatalogSku,
+  parseProductUnit,
+  parseUuidV7,
+  prepareBarcodeForStorage,
+} from '@mezon/domain';
+
+/** Fields of a product the cabinet form sends (create: all but optional ones; update: any). */
+export interface CabinetProductInput {
+  readonly name?: string;
+  readonly unit?: string;
+  readonly priceTiyin?: bigint;
+  readonly sku?: string | null;
+  /** Existing category id, or null for none. */
+  readonly categoryId?: UuidV7 | null;
+  /** Name of a category to use, created when it does not exist yet (wins over categoryId). */
+  readonly categoryName?: string;
+  readonly unlimited?: boolean;
+  /** Create only: barcodes to register (at most 10). */
+  readonly barcodes?: readonly string[];
+}
+
+/** Domain validation errors become the cabinet's 400 answer. */
+function domain<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof DomainError) throw new CabinetWriteError('VALIDATION', err.message);
+    throw err;
+  }
+}
 
 export type CabinetWriteErrorCode = 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'REJECTED';
 
@@ -156,6 +195,224 @@ export class CloudCabinetService {
     ];
     await this.write(org, commands, nowMs);
     return { changed: true, oldPrice };
+  }
+
+  /** The category id to use, plus the command creating it when it is new. */
+  private async resolveCategory(
+    org: UuidV7,
+    input: CabinetProductInput,
+    current: UuidV7 | null,
+    nowMs: UnixMs,
+  ): Promise<{ readonly id: UuidV7 | null; readonly commands: CloudCommand[] }> {
+    if (input.categoryName !== undefined) {
+      const raw = input.categoryName.trim();
+      if (raw.length === 0) return { id: null, commands: [] };
+      const name = domain(() => normalizeCatalogDisplayName(raw, 'Category name', 120));
+      const nameSearch = normalizeCatalogSearchText(name);
+      const found = await this.o.store.findRootCategoryId(org, nameSearch);
+      if (found !== null) return { id: found, commands: [] };
+      const id = this.o.idGen.nextId();
+      return {
+        id,
+        commands: [
+          categoryCreateCommand({ organizationId: org, categoryId: id, name, nameSearch, nowMs }),
+        ],
+      };
+    }
+    if (input.categoryId === undefined) return { id: current, commands: [] };
+    if (input.categoryId === null) return { id: null, commands: [] };
+    if ((await this.o.store.loadOrgRow(org, 'categories', input.categoryId)) === null) {
+      throw new CabinetWriteError('VALIDATION', 'Category not found');
+    }
+    return { id: input.categoryId, commands: [] };
+  }
+
+  private checkPrice(price: bigint): void {
+    if (price < 0n || price > MAX_PRICE_TIYIN) {
+      throw new CabinetWriteError('VALIDATION', 'Price is out of range');
+    }
+  }
+
+  /**
+   * A new product made in the cabinet, for a business without a kassa (or one that prefers the
+   * cabinet). It is written as the same sync events a kassa writes, so a kassa connected later
+   * receives it by the normal pull.
+   */
+  async createProduct(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly input: CabinetProductInput;
+  }): Promise<{ readonly productId: UuidV7 }> {
+    const org = p.organizationId;
+    const input = p.input;
+    if (input.name === undefined || input.unit === undefined || input.priceTiyin === undefined) {
+      throw new CabinetWriteError('VALIDATION', 'Name, unit and price are required');
+    }
+    const name = domain(() => normalizeCatalogDisplayName(input.name!, 'Product name', 200));
+    const unit = domain(() => parseProductUnit(input.unit));
+    this.checkPrice(input.priceTiyin);
+    const sku = domain(() => normalizeCatalogSku(input.sku === '' ? null : input.sku));
+    const rawBarcodes = (input.barcodes ?? []).map((b) => b.trim()).filter((b) => b.length > 0);
+    if (rawBarcodes.length > 10) throw new CabinetWriteError('VALIDATION', 'Too many barcodes');
+    const barcodes = domain(() => rawBarcodes.map((b) => prepareBarcodeForStorage(b)));
+    if (new Set(barcodes.map((b) => b.barcode)).size !== barcodes.length) {
+      throw new CabinetWriteError('VALIDATION', 'Duplicate barcode');
+    }
+    const actor = await this.actor(org, p.cloudUserId);
+    if (sku !== null && (await this.o.store.isSkuTaken(org, sku, null))) {
+      throw new CabinetWriteError('REJECTED', 'SKU is already used by another product');
+    }
+    for (const b of barcodes) {
+      if (await this.o.store.isBarcodeTaken(org, b.barcode)) {
+        throw new CabinetWriteError('REJECTED', `Barcode ${b.barcode} is already registered`);
+      }
+    }
+    const nowMs = this.o.clock.nowMs();
+    const category = await this.resolveCategory(org, input, null, nowMs);
+    const who = await this.attribution(org, actor, nowMs);
+    const productId = this.o.idGen.nextId();
+    await this.write(
+      org,
+      [
+        ...who.commands,
+        ...category.commands,
+        ...productCreateCommands({
+          organizationId: org,
+          productId,
+          categoryId: category.id,
+          sku,
+          skuSearch: sku === null ? null : normalizeCatalogSearchText(sku),
+          name,
+          nameSearch: normalizeCatalogSearchText(name),
+          unit,
+          // A business without a kassa does not count stock by default (dishes, services).
+          unlimited: input.unlimited ?? true,
+          salePriceTiyin: input.priceTiyin,
+          barcodes: barcodes.map((b) => ({
+            id: this.o.idGen.nextId(),
+            barcode: b.barcode,
+            format: b.format,
+          })),
+          changedByUserId: who.userId,
+          priceChangeId: this.o.idGen.nextId(),
+          nowMs,
+        }),
+      ],
+      nowMs,
+    );
+    return { productId };
+  }
+
+  /**
+   * Edits name, unit, SKU, category, stock counting and price of a product. The row is rebuilt from
+   * its current state plus the change, so fields the cabinet does not show (fiscal codes, variants)
+   * are kept as they are. A kassa editing the same product at the same time: last writer wins,
+   * as for every catalog change.
+   */
+  async updateProduct(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+    readonly input: CabinetProductInput;
+  }): Promise<{ readonly changed: boolean }> {
+    const org = p.organizationId;
+    const input = p.input;
+    const actor = await this.actor(org, p.cloudUserId);
+    const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    const next: SyncRowPayload = { ...product };
+    if (input.name !== undefined) {
+      const name = domain(() => normalizeCatalogDisplayName(input.name!, 'Product name', 200));
+      next.name = name;
+      next.nameSearch = normalizeCatalogSearchText(name);
+    }
+    if (input.unit !== undefined) {
+      const unit = domain(() => parseProductUnit(input.unit));
+      if (unit !== product.unit && product.minStock !== null) {
+        // the old minimum may not fit the new unit (whole pieces): drop it rather than fail
+        next.minStock = null;
+      }
+      next.unit = unit;
+    }
+    if (input.sku !== undefined) {
+      const sku = domain(() => normalizeCatalogSku(input.sku === '' ? null : input.sku));
+      if (
+        sku !== null &&
+        sku !== product.sku &&
+        (await this.o.store.isSkuTaken(org, sku, p.productId))
+      ) {
+        throw new CabinetWriteError('REJECTED', 'SKU is already used by another product');
+      }
+      next.sku = sku;
+      next.skuSearch = sku === null ? null : normalizeCatalogSearchText(sku);
+    }
+    if (input.unlimited !== undefined) next.unlimited = input.unlimited;
+    const nowMs = this.o.clock.nowMs();
+    const currentCategory =
+      product.categoryId === null ? null : parseUuidV7(String(product.categoryId));
+    const category = await this.resolveCategory(org, input, currentCategory, nowMs);
+    next.categoryId = category.id;
+
+    let priceCommands: CloudCommand[] = [];
+    let attribution: CloudCommand[] = [];
+    if (input.priceTiyin !== undefined && String(input.priceTiyin) !== String(product.salePrice)) {
+      this.checkPrice(input.priceTiyin);
+      if (product.hasVariants === true) {
+        throw new CabinetWriteError(
+          'VALIDATION',
+          'This product has variants: change variant prices at the kassa',
+        );
+      }
+      const who = await this.attribution(org, actor, nowMs);
+      attribution = who.commands;
+      priceCommands = priceChangeCommands({
+        organizationId: org,
+        product: next,
+        newPriceTiyin: input.priceTiyin,
+        changedByUserId: who.userId,
+        reason: null,
+        priceChangeId: this.o.idGen.nextId(),
+        nowMs,
+      });
+    }
+    const keys = Object.keys(next).filter((k) => k !== 'updatedAtMs');
+    const changed = keys.some((k) => next[k] !== product[k]) || priceCommands.length > 0;
+    if (!changed) return { changed: false };
+    const commands: CloudCommand[] =
+      priceCommands.length > 0
+        ? [...attribution, ...category.commands, ...priceCommands]
+        : [
+            ...category.commands,
+            {
+              entity: 'products',
+              entityId: p.productId,
+              type: 'product.updated',
+              payload: { ...next, updatedAtMs: String(nowMs) },
+            },
+          ];
+    await this.write(org, commands, nowMs);
+    return { changed: true };
+  }
+
+  /** Removes a product (and its barcodes) from the catalog of every kassa and the shop window. */
+  async deleteProduct(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+  }): Promise<void> {
+    const org = p.organizationId;
+    await this.actor(org, p.cloudUserId);
+    const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    if (product.hasVariants === true) {
+      throw new CabinetWriteError(
+        'VALIDATION',
+        'This product has variants: delete it at the kassa',
+      );
+    }
+    const nowMs = this.o.clock.nowMs();
+    const barcodes = await this.o.store.loadProductBarcodeRows(org, p.productId);
+    await this.write(org, productDeleteCommands({ product, barcodes, nowMs }), nowMs);
   }
 
   /**
