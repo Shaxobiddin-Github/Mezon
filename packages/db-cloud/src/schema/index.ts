@@ -62,3 +62,4 @@ export { paymentTransactions } from './payment-tables.js';
 export { orderChatMessages, orderChatReads } from './chat-tables.js';
 export { antifraudFlags } from './antifraud-tables.js';
 export { riskFundPayouts } from './finance-tables.js';
+export { messageLog } from './message-tables.js';

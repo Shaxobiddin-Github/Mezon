@@ -319,6 +319,15 @@ export {
   type LegalVersionRow,
   type LegalVersionStatus,
 } from './legal-store.js';
+export {
+  CloudMessageLogStore,
+  type MessageCap,
+  type MessageLogCategory,
+  type MessageLogEntry,
+  type MessageLogRow,
+  type MessageLogStatus,
+  type MessageReservation,
+} from './message-log-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
