@@ -37,6 +37,14 @@ export const PLATFORM_EVENTS = {
   ),
   branchProfileSaved: defineEvent('branch.profile_saved', noProps),
   branchHoursSaved: defineEvent('branch.hours_saved', noProps),
+  driverApplicationSubmitted: defineEvent(
+    'driver.application_submitted',
+    z.strictObject({ transport: z.string().max(20) }),
+  ),
+  driverApplicationDecided: defineEvent(
+    'driver.application_decided',
+    z.strictObject({ decision: z.enum(['approved', 'rejected', 'blocked', 'unblocked']) }),
+  ),
 } as const;
 
 export const EVENT_SETTINGS = {

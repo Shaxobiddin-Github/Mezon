@@ -106,6 +106,7 @@ export {
   platformAdmins,
   platformSessions,
   platformAuditLog,
+  platformShifts,
   accounts,
   accountPhoneHistory,
   accountLoginCodes,
@@ -166,9 +167,13 @@ export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked
 export {
   type CabinetActor,
   type CabinetCommand,
+  type CabinetProductDetail,
   CloudCabinetStore,
   cabinetAttributionUserCommand,
+  categoryCreateCommand,
   priceChangeCommands,
+  productCreateCommands,
+  productDeleteCommands,
   type SyncRowPayload,
   syncPayloadKeys,
 } from './cabinet-store.js';
@@ -208,7 +213,72 @@ export {
   type SaveBranchProfileParams,
 } from './business-store.js';
 export {
+  CloudDriverStore,
+  DriverReviewStore,
+  type DriverActor,
+  type DriverActorKind,
+  type DriverApplicationBundle,
+  type DriverApplicationEventRow,
+  type DriverApplicationRow,
+  type DriverApplicationStatus,
+  type DriverDecisionResult,
+  type DriverDocumentRow,
+  type DriverDocumentStatus,
+  type DriverReviewListRow,
+  type DriverTransport,
+} from './driver-store.js';
+export {
+  CloudDeliveryStore,
+  type CreateDeliveryOrderParams,
+  type DeliveryActorKind,
+  type DeliveryCourierKind,
+  type DeliveryMoveDecision,
+  type DeliveryMoveResult,
+  type DeliveryOrderPatch,
+  type DeliveryOrderRow,
+  type DeliveryOrderSource,
+  type DeliveryOrderStatus,
+  type DeliveryPaymentMethod,
+  type DeliveryTransitionEntry,
+  type DeliveryTransitionRow,
+} from './delivery-store.js';
+export {
+  CloudDispatchStore,
+  type AcceptOfferResult,
+  type CourierCandidateRow,
+  type CourierStatus,
+  type CourierTransport,
+  type DispatchRow,
+  type DispatchState,
+  type DispatchStepDecision,
+  type OfferRow,
+  type OfferStatus,
+} from './dispatch-store.js';
+export {
+  CloudLedgerStore,
+  type CourierDayTotals,
+  type DayClosingRow,
+  type LedgerAccount,
+  type LedgerLine,
+  type LedgerPosting,
+} from './ledger-store.js';
+export {
+  CloudPaymentStore,
+  type PayableOrderRow,
+  type PaymentEnvironmentKey,
+  type PaymentProviderKey,
+  type PaymentState,
+  type PaymentTransactionRow,
+  type PaymentTx,
+} from './payment-store.js';
+export {
+  CloudCatalogControlStore,
+  type CatalogControlCategoryRow,
+  type CatalogControlProductRow,
+} from './catalog-control-store.js';
+export {
   CloudSettingsStore,
+  type RegionNameRow,
   type RegionParentRow,
   type SecretRow,
   type SettingRow,
@@ -216,6 +286,15 @@ export {
   type SettingScopeKind,
 } from './settings-store.js';
 export { CloudEventStore, type PlatformEventInput } from './event-store.js';
+export {
+  CloudLegalStore,
+  type LegalActor,
+  type LegalConsentContext,
+  type LegalConsentInput,
+  type LegalConsentRow,
+  type LegalVersionRow,
+  type LegalVersionStatus,
+} from './legal-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
@@ -233,6 +312,10 @@ export {
   PlatformStore,
   assertPlatformRole,
   type PlatformAdminRow,
+  type PlatformAdminRole,
+  type PlatformDatabaseHealth,
+  type PlatformShiftRow,
+  type PlatformStaffActionCount,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,

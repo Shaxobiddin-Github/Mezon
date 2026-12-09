@@ -6,6 +6,8 @@ import type { TerminalInfo } from '../bridge.js';
 import { ConnectionsModal } from './ConnectionsPanels.js';
 import { IntegrationsPanel } from './IntegrationsPanel.js';
 import { LoyaltySettingsPanel } from './LoyaltySettingsPanel.js';
+import { PrinterSettingsPanel } from './PrinterSettingsPanel.js';
+import { ShiftSettingsPanel } from './ShiftSettingsPanel.js';
 import { SyncConflictsModal } from './SyncConflictsModal.js';
 import { Icon } from './Icon.js';
 
@@ -19,9 +21,9 @@ export function SettingsPage(props: {
   readonly onCatalogLoaded?: () => void;
 }) {
   const { api, role, terminalInfo, onError, onIntegrationsChanged, onCatalogLoaded } = props;
-  const [tab, setTab] = useState<'connections' | 'integrations' | 'sync' | 'loyalty'>(
-    'connections',
-  );
+  const [tab, setTab] = useState<
+    'connections' | 'printer' | 'shift' | 'integrations' | 'sync' | 'loyalty'
+  >('connections');
   return (
     <section className="pos-page" data-testid="settings-page">
       <header className="pos-page-header">
@@ -41,6 +43,30 @@ export function SettingsPage(props: {
             <Icon name="link" />
             {t('settings.tabConnections')}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'printer'}
+            className={tab === 'printer' ? 'pos-segmented-active' : ''}
+            data-testid="settings-tab-printer"
+            onClick={() => setTab('printer')}
+          >
+            <Icon name="printer" />
+            {t('printer.tab')}
+          </button>
+          {role === 'owner' && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'shift'}
+              className={tab === 'shift' ? 'pos-segmented-active' : ''}
+              data-testid="settings-tab-shift"
+              onClick={() => setTab('shift')}
+            >
+              <Icon name="cash" />
+              {t('smena.tab')}
+            </button>
+          )}
           <button
             type="button"
             role="tab"
@@ -85,6 +111,10 @@ export function SettingsPage(props: {
             onClose={() => undefined}
             onError={onError}
           />
+        ) : tab === 'printer' ? (
+          <PrinterSettingsPanel api={api} />
+        ) : tab === 'shift' ? (
+          <ShiftSettingsPanel api={api} />
         ) : tab === 'integrations' ? (
           <IntegrationsPanel
             api={api}

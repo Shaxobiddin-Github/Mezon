@@ -124,6 +124,9 @@ export function registerIdentityRoutes(app: FastifyInstance, deps: IdentityRoute
           deviceName: body.deviceName ?? null,
           ip: req.ip,
           userAgent: userAgent(req),
+          ...(body.acceptedLegalVersionIds
+            ? { acceptedLegalVersionIds: body.acceptedLegalVersionIds }
+            : {}),
         }),
       ),
     ),
