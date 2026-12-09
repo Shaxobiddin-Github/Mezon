@@ -6,6 +6,7 @@ import { ledgerSettingDefinitions } from '../delivery/ledger.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
 import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
+import { LEGAL_SETTINGS } from '../legal/legal-settings.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
 import { PAYME_SETTINGS } from '../payments/payme-merchant.js';
@@ -166,6 +167,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(LEGAL_SETTINGS),
       ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),

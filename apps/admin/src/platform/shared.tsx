@@ -48,6 +48,12 @@ const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   VALIDATION_ERROR: 'platform.error.validation',
   PLATFORM_IP_DENIED: 'platform.login.ipDenied',
   CONFIRM_CANCELLED: 'platform.confirm.cancelled',
+  LEGAL_INVALID_DOCUMENT: 'platform.legal.error.invalid',
+  LEGAL_NO_DRAFT: 'platform.legal.error.noDraft',
+  LEGAL_NOT_PUBLISHED: 'platform.legal.error.notPublished',
+  LEGAL_EFFECTIVE_IN_PAST: 'platform.legal.error.past',
+  LEGAL_EFFECTIVE_BEFORE_PREVIOUS: 'platform.legal.error.beforePrevious',
+  LEGAL_NOTICE_TOO_SHORT: 'platform.legal.error.notice',
 };
 
 export function describePlatformError(err: unknown): string {

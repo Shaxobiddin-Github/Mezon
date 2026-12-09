@@ -13,6 +13,7 @@
     "org:create": "node dist/cli/create-org.js",
     "licence": "node dist/cli/licence.js",
     "settings": "node dist/cli/settings.js",
+    "legal": "node dist/cli/legal.js",
     "superadmin": "node dist/cli/superadmin.js",
     "accounts:migrate": "node dist/cli/migrate-accounts.js"
   },

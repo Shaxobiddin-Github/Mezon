@@ -876,6 +876,87 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     );
   });
 
+  it('legal documents: drafted, published and withdrawn from the panel, each step journalled', async () => {
+    const token = await platformToken();
+    const list = async () =>
+      json<{
+        enabled: boolean;
+        versions: Array<{ id: string; kind: string; version: number; status: string }>;
+      }>(await call('GET', '/api/v1/platform/legal', token));
+    expect(await list()).toMatchObject({ enabled: false, versions: [] });
+
+    const seeded = await call('POST', '/api/v1/platform/legal/seed', token, { reason: 'boshlash' });
+    expect(seeded.statusCode, seeded.payload).toBe(200);
+    const kinds = json<{ created: string[] }>(seeded).created;
+    expect(kinds.length).toBeGreaterThan(0);
+    expect((await list()).versions.every((v) => v.status === 'draft')).toBe(true);
+
+    const kind = kinds[0] ?? '';
+    const draft = (document: Record<string, unknown>, reason = 'matn yangilandi') =>
+      call('POST', '/api/v1/platform/legal/draft', token, { document, reason });
+    // A document without a text, and a request without a reason: refused.
+    const invalid = await draft({ kind, title: { 'uz-Latn': 'Sarlavha' } });
+    expect(json<{ code: string }>(invalid).code).toBe('LEGAL_INVALID_DOCUMENT');
+    expect(
+      (await call('POST', '/api/v1/platform/legal/draft', token, { document: { kind } }))
+        .statusCode,
+    ).toBe(400);
+    const saved = await draft({
+      kind,
+      title: { 'uz-Latn': 'Ommaviy oferta', ru: 'Публичная оферта' },
+      body: { 'uz-Latn': '# Oferta. Sinov matni.', ru: '# Оферта. Тестовый текст.' },
+    });
+    expect(saved.statusCode, saved.payload).toBe(200);
+    const version = json<{ id: string; version: number; status: string }>(saved);
+    expect(version).toMatchObject({ version: 1, status: 'draft' });
+
+    const full = json<{ title: Record<string, string>; body: Record<string, string> }>(
+      await call('GET', `/api/v1/platform/legal/versions/${version.id}`, token),
+    );
+    expect(full.title.ru).toBe('Публичная оферта');
+    expect(full.body['uz-Latn']).toContain('Sinov matni');
+
+    const published = await call('POST', '/api/v1/platform/legal/publish', token, {
+      kind,
+      urgent: true,
+      reason: 'yurist tasdiqladi',
+    });
+    expect(published.statusCode, published.payload).toBe(200);
+    expect(json<{ status: string }>(published).status).toBe('published');
+    // Nothing left to publish for this kind.
+    const again = await call('POST', '/api/v1/platform/legal/publish', token, {
+      kind,
+      urgent: true,
+      reason: 'takror',
+    });
+    expect(again.statusCode).toBe(404);
+    expect(json<{ code: string }>(again).code).toBe('LEGAL_NO_DRAFT');
+
+    const withdrawn = await call(
+      'POST',
+      `/api/v1/platform/legal/versions/${version.id}/withdraw`,
+      token,
+      { reason: 'xato matn chiqib ketdi' },
+    );
+    expect(withdrawn.statusCode, withdrawn.payload).toBe(200);
+    expect((await list()).versions.find((v) => v.id === version.id)?.status).toBe('withdrawn');
+
+    const journal = await q<{ action: string; target_id: string | null; details_json: string }>(
+      `SELECT action, target_id, details_json FROM platform_audit_log
+        WHERE action LIKE 'legal.%' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual([
+      'legal.seed',
+      'legal.draft',
+      'legal.publish',
+      'legal.withdraw',
+    ]);
+    expect(journal[2]).toMatchObject({ target_id: kind });
+    expect(journal[2]?.details_json).toContain('yurist tasdiqladi');
+    // Without the panel's token nothing here answers.
+    expect((await call('GET', '/api/v1/platform/legal', '')).statusCode).toBe(401);
+  });
+
   it('staff are managed from the panel: created with one-time credentials, reset, disabled; never oneself', async () => {
     const token = await platformToken();
     const created = await call('POST', '/api/v1/platform/staff', token, {

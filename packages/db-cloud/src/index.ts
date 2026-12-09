@@ -271,6 +271,15 @@ export {
   type SettingScopeKind,
 } from './settings-store.js';
 export { CloudEventStore, type PlatformEventInput } from './event-store.js';
+export {
+  CloudLegalStore,
+  type LegalActor,
+  type LegalConsentContext,
+  type LegalConsentInput,
+  type LegalConsentRow,
+  type LegalVersionRow,
+  type LegalVersionStatus,
+} from './legal-store.js';
 export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,

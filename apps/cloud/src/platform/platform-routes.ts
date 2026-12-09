@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   type CloudLicenceStore,
   type CloudTenantStore,
+  type LegalVersionRow,
   type PlatformAdminRole,
   type PlatformAuditOutcome,
   type PlatformDatabaseHealth,
@@ -23,6 +24,7 @@ import { z } from 'zod';
 import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import { type LegalDraftInput, LegalError, type LegalService } from '../legal/legal-service.js';
 import type { SettingDefinition } from '../settings/registry.js';
 import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
@@ -46,6 +48,8 @@ declare module 'fastify' {
 
 export interface PlatformRoutesOptions {
   readonly config: CloudConfig;
+  /** Legal documents and their versions; without it the panel has no such screen. */
+  readonly legal?: LegalService;
   /** PLATFORM_JWT_SECRET (also the key material that protects the TOTP secrets). */
   readonly platformSecret: string;
   readonly platformJwt: PlatformJwtService;
@@ -118,6 +122,19 @@ const CreateOrganizationBody = z.strictObject({
 });
 
 const ReasonBody = z.strictObject({ reason: z.string().trim().min(3).max(300) });
+const LegalDraftBody = z.strictObject({
+  /** Checked in full by the legal service; here only that it is an object. */
+  document: z.record(z.string(), z.unknown()),
+  reason: z.string().trim().min(3).max(300),
+});
+const LegalPublishBody = z.strictObject({
+  kind: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
+  /** When the version comes into force; now when left out. */
+  effectiveFromMs: z.number().int().positive().optional(),
+  /** Skips the notice period; the reason says why. */
+  urgent: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(300),
+});
 /** A support contact written down by an operator: who asked, and what was said or done. */
 const SupportNoteBody = z.strictObject({
   text: z.string().trim().min(3).max(1000),
@@ -1264,6 +1281,167 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     guarded,
     setDeviceStatus('active', 'device.unblock'),
   );
+
+  // ------------------------------------------------------------------ legal documents
+
+  const legal = o.legal;
+  if (legal) {
+    const legalActor = (req: FastifyRequest) => {
+      const a = req.platformAdmin!;
+      return { id: `platform_admin:${a.sub}`, name: a.name };
+    };
+    const legalRefused = (reply: FastifyReply, err: unknown) => {
+      if (err instanceof LegalError) {
+        return reply
+          .code(err.statusCode === 404 ? 404 : 400)
+          .send({ error: 'Bad Request', code: `LEGAL_${err.code}`, message: err.message });
+      }
+      throw err;
+    };
+    const localizedText = (raw: string | null): Record<string, string> => {
+      if (raw === null) return {};
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+        return Object.fromEntries(
+          Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'),
+        );
+      } catch {
+        return {};
+      }
+    };
+    const versionView = (v: LegalVersionRow) => ({
+      id: v.id,
+      kind: v.kind,
+      version: v.version,
+      status: v.status,
+      title: localizedText(v.titleJson),
+      changeSummary: localizedText(v.changeSummaryJson),
+      contentHash: v.contentHash,
+      requiresReconsent: v.requiresReconsent,
+      effectiveFromMs: v.effectiveFromMs === null ? null : Number(v.effectiveFromMs),
+      createdAtMs: Number(v.createdAtMs),
+      createdByName: v.createdByName,
+      publishedAtMs: v.publishedAtMs === null ? null : Number(v.publishedAtMs),
+      publishedByName: v.publishedByName,
+      withdrawnAtMs: v.withdrawnAtMs === null ? null : Number(v.withdrawnAtMs),
+    });
+
+    /** Every version of every document, without the texts; whether people are asked to accept. */
+    app.get('/api/v1/platform/legal', guarded, async (_req, reply) => {
+      const [versions, enabled] = await Promise.all([legal.listVersions(), legal.isEnabled()]);
+      return reply.code(200).send({ enabled, versions: versions.map(versionView) });
+    });
+
+    /** One version with its full text, in every language it has. */
+    app.get<{ Params: { id: string } }>(
+      '/api/v1/platform/legal/versions/:id',
+      guarded,
+      async (req, reply) => {
+        const id = uuid(req.params.id);
+        if (id === null) return badRequest(reply);
+        const row = (await legal.listVersions()).find((v) => v.id === id);
+        if (!row) return notFound(reply);
+        return reply.code(200).send({ ...versionView(row), body: localizedText(row.bodyJson) });
+      },
+    );
+
+    /** Creates or replaces the draft of the next version of a document. */
+    app.post('/api/v1/platform/legal/draft', confirmed, async (req, reply) => {
+      const body = LegalDraftBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      try {
+        const row = await legal.saveDraft(body.data.document as LegalDraftInput, legalActor(req));
+        await audit(
+          req,
+          actorOf(req),
+          'legal.draft',
+          'ok',
+          { type: 'legal_document', id: row.kind },
+          { reason: body.data.reason, version: row.version, contentHash: row.contentHash },
+        );
+        return reply.code(200).send(versionView(row));
+      } catch (err) {
+        return legalRefused(reply, err);
+      }
+    });
+
+    /** Publishes a document's draft. From then on its text cannot change. */
+    app.post('/api/v1/platform/legal/publish', confirmed, async (req, reply) => {
+      const body = LegalPublishBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const { kind, reason } = body.data;
+      const urgent = body.data.urgent === true;
+      try {
+        const row = await legal.publish({
+          kind,
+          actor: legalActor(req),
+          ...(urgent ? { urgent: true } : {}),
+          ...(body.data.effectiveFromMs !== undefined
+            ? { effectiveFromMs: unixMsFromBigInt(BigInt(body.data.effectiveFromMs)) }
+            : {}),
+        });
+        await audit(
+          req,
+          actorOf(req),
+          'legal.publish',
+          'ok',
+          { type: 'legal_document', id: kind },
+          {
+            reason,
+            urgent,
+            version: row.version,
+            contentHash: row.contentHash,
+            effectiveFromMs: Number(row.effectiveFromMs ?? 0n),
+          },
+        );
+        return reply.code(200).send(versionView(row));
+      } catch (err) {
+        return legalRefused(reply, err);
+      }
+    });
+
+    /** Takes a wrongly published version out of use; consents given to it stop counting. */
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/platform/legal/versions/:id/withdraw',
+      confirmed,
+      async (req, reply) => {
+        const id = uuid(req.params.id);
+        const body = ReasonBody.safeParse(req.body);
+        if (id === null || !body.success) return badRequest(reply);
+        try {
+          const row = await legal.withdraw(id, legalActor(req));
+          await audit(
+            req,
+            actorOf(req),
+            'legal.withdraw',
+            'ok',
+            { type: 'legal_document', id: row.kind },
+            { reason: body.data.reason, version: row.version },
+          );
+          return reply.code(200).send(versionView(row));
+        } catch (err) {
+          return legalRefused(reply, err);
+        }
+      },
+    );
+
+    /** Placeholder drafts for the documents that have no version yet. Nothing is published. */
+    app.post('/api/v1/platform/legal/seed', confirmed, async (req, reply) => {
+      const body = ReasonBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const created = await legal.seedPlaceholders(legalActor(req));
+      await audit(
+        req,
+        actorOf(req),
+        'legal.seed',
+        'ok',
+        { type: 'legal_document' },
+        { reason: body.data.reason, created: created.join(',').slice(0, 300) },
+      );
+      return reply.code(200).send({ created });
+    });
+  }
 
   // ------------------------------------------------------------------ support desk
 
