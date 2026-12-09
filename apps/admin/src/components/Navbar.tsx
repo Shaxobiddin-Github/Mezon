@@ -13,7 +13,8 @@ export type AdminTab =
   | 'shop'
   | 'devices'
   | 'cloudKassa'
-  | 'reports';
+  | 'reports'
+  | 'settings';
 
 const TABS: ReadonlyArray<{
   readonly id: AdminTab;
@@ -28,6 +29,7 @@ const TABS: ReadonlyArray<{
   { id: 'devices', label: 'admin.nav.devices', icon: 'device' },
   { id: 'cloudKassa', label: 'admin.nav.cloudKassa', icon: 'phone' },
   { id: 'reports', label: 'admin.nav.reports', icon: 'chart' },
+  { id: 'settings', label: 'admin.nav.settings', icon: 'settings' },
 ];
 
 interface NavbarProps {

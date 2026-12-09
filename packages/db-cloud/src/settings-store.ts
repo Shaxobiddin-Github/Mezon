@@ -1,11 +1,12 @@
 import type { UnixMs, UuidV7 } from '@mezon/domain';
 import type pg from 'pg';
 
-export type SettingScopeKind = 'platform' | 'region' | 'organization';
+/** `store` is one branch (a `cloud_stores` row); its value wins over its organization's. */
+export type SettingScopeKind = 'platform' | 'region' | 'organization' | 'store';
 
 export interface SettingScope {
   readonly kind: SettingScopeKind;
-  /** Region id or organization id; null for the platform scope. */
+  /** Region, organization or store id; null for the platform scope. */
   readonly id: string | null;
 }
 

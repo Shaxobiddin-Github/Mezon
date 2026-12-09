@@ -145,22 +145,29 @@
     {
       "idx": 20,
       "version": "7",
-      "when": 1796327078319,
-      "tag": "0020_cabinet_password_change",
+      "when": 1796382302294,
+      "tag": "0020_merchant_settings_store_scope",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "7",
-      "when": 1796329345310,
-      "tag": "0021_platform_admin_roles",
+      "when": 1796621422600,
+      "tag": "0021_cabinet_password_change",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1796363512874,
-      "tag": "0022_platform_shifts",
+      "when": 1796793115582,
+      "tag": "0022_platform_admin_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796793117305,
+      "tag": "0023_platform_shifts",
       "breakpoints": true
     }
   ]

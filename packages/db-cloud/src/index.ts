@@ -167,9 +167,13 @@ export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked
 export {
   type CabinetActor,
   type CabinetCommand,
+  type CabinetProductDetail,
   CloudCabinetStore,
   cabinetAttributionUserCommand,
+  categoryCreateCommand,
   priceChangeCommands,
+  productCreateCommands,
+  productDeleteCommands,
   type SyncRowPayload,
   syncPayloadKeys,
 } from './cabinet-store.js';
@@ -208,6 +212,11 @@ export {
   type MerchantProfileStatus,
   type SaveBranchProfileParams,
 } from './business-store.js';
+export {
+  CloudCatalogControlStore,
+  type CatalogControlCategoryRow,
+  type CatalogControlProductRow,
+} from './catalog-control-store.js';
 export {
   CloudSettingsStore,
   type RegionNameRow,
