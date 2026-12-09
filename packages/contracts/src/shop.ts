@@ -36,6 +36,10 @@ export const PublicShopResponseSchema = z.object({
     phone: z.string().nullable(),
     address: z.string().nullable(),
     about: z.string().nullable(),
+    /** How the shopper may get the order (merchant setting); both when absent. */
+    fulfilmentModes: z.array(ShopFulfilmentSchema).min(1).optional(),
+    /** Smallest order total in tiyin; "0" = no minimum. */
+    minOrderTotal: DecimalString.optional(),
   }),
   products: z.array(PublicShopProductSchema),
 });

@@ -145,43 +145,71 @@
     {
       "idx": 20,
       "version": "7",
-      "when": 1796330246124,
-      "tag": "0020_delivery_orders",
+      "when": 1796382302294,
+      "tag": "0020_merchant_settings_store_scope",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "7",
-      "when": 1796332152776,
-      "tag": "0021_courier_dispatch",
+      "when": 1796621422600,
+      "tag": "0021_cabinet_password_change",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1796332782677,
-      "tag": "0022_delivery_ledger",
+      "when": 1796793115582,
+      "tag": "0022_platform_admin_roles",
       "breakpoints": true
     },
     {
       "idx": 23,
       "version": "7",
-      "when": 1796333470516,
-      "tag": "0023_payment_transactions",
+      "when": 1796793117305,
+      "tag": "0023_platform_shifts",
       "breakpoints": true
     },
     {
       "idx": 24,
       "version": "7",
-      "when": 1796334261062,
-      "tag": "0024_payment_seq_no",
+      "when": 1796795059196,
+      "tag": "0024_delivery_orders",
       "breakpoints": true
     },
     {
       "idx": 25,
       "version": "7",
-      "when": 1796362083421,
-      "tag": "0025_delivery_deadlines",
+      "when": 1796795060704,
+      "tag": "0025_courier_dispatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796795062226,
+      "tag": "0026_delivery_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796795063718,
+      "tag": "0027_payment_transactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796795065257,
+      "tag": "0028_payment_seq_no",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796795066845,
+      "tag": "0029_delivery_deadlines",
       "breakpoints": true
     }
   ]

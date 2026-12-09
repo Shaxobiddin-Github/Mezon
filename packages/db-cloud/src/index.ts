@@ -106,6 +106,7 @@ export {
   platformAdmins,
   platformSessions,
   platformAuditLog,
+  platformShifts,
   accounts,
   accountPhoneHistory,
   accountLoginCodes,
@@ -166,9 +167,13 @@ export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked
 export {
   type CabinetActor,
   type CabinetCommand,
+  type CabinetProductDetail,
   CloudCabinetStore,
   cabinetAttributionUserCommand,
+  categoryCreateCommand,
   priceChangeCommands,
+  productCreateCommands,
+  productDeleteCommands,
   type SyncRowPayload,
   syncPayloadKeys,
 } from './cabinet-store.js';
@@ -252,7 +257,13 @@ export {
   type PaymentTx,
 } from './payment-store.js';
 export {
+  CloudCatalogControlStore,
+  type CatalogControlCategoryRow,
+  type CatalogControlProductRow,
+} from './catalog-control-store.js';
+export {
   CloudSettingsStore,
+  type RegionNameRow,
   type RegionParentRow,
   type SecretRow,
   type SettingRow,
@@ -277,6 +288,10 @@ export {
   PlatformStore,
   assertPlatformRole,
   type PlatformAdminRow,
+  type PlatformAdminRole,
+  type PlatformDatabaseHealth,
+  type PlatformShiftRow,
+  type PlatformStaffActionCount,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,

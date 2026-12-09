@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CATALOG_CONTROL_SETTINGS } from '../catalog/catalog-control.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
 import { ledgerSettingDefinitions } from '../delivery/ledger.js';
@@ -8,7 +9,9 @@ import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
 import { PAYME_SETTINGS } from '../payments/payme-merchant.js';
+import { STAFF_WORK_SETTINGS } from '../platform/staff-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
+import { shopSettingDefinitions } from '../shop-settings.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
@@ -125,6 +128,15 @@ export const IDENTITY_SETTINGS = {
     defaultValue: [...DEFAULT_IDENTITY_POLICY.allowedPhonePrefixes],
     scopes: [],
   }),
+  /** Used by `accounts:migrate` when it gives an existing owner their role in the new account. */
+  migratedOwnerSecondFactorGraceDays: defineSetting({
+    key: 'identity.second_factor.migrated_owner_grace_days',
+    group: IDENTITY_GROUP,
+    title: "Ko'chirilgan egalarga ikkinchi omilni yoqish uchun beriladigan muddat (kun)",
+    schema: z.number().int().min(0).max(365),
+    defaultValue: 14,
+    scopes: [],
+  }),
 } as const;
 
 /** Provider credentials that can be entered before the matching adapter is switched on. */
@@ -149,10 +161,12 @@ export function createSettingsRegistry(): SettingsRegistry {
   return new SettingsRegistry()
     .register(
       ...all(IDENTITY_SETTINGS),
+      ...all(CATALOG_CONTROL_SETTINGS),
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
       PAYME_SETTINGS.allowedIps,
@@ -160,6 +174,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...deliveryOrderSettingDefinitions(),
       ...dispatchSettingDefinitions(),
       ...ledgerSettingDefinitions(),
+      ...(shopSettingDefinitions as readonly SettingDefinition<unknown>[]),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS);

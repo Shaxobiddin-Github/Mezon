@@ -34,6 +34,7 @@ import {
   CloudAuthStore,
   CloudBusinessStore,
   CloudCabinetStore,
+  CloudCatalogControlStore,
   CloudEventStore,
   CloudDeliveryStore,
   CloudDispatchStore,
@@ -70,6 +71,8 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { registerCatalogControlRoutes } from './catalog/catalog-control-routes.js';
+import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -123,6 +126,7 @@ import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitio
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
+import { ACCOUNT_LOCK_ATTEMPTS, LoginAttemptGuard, loginAttemptKey } from './login-guard.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -210,6 +214,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
+  const loginGuard = new LoginAttemptGuard();
   const trustedLicenceKeys = options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS;
   const licenceService = new CloudLicenceService(licenceStore, trustedLicenceKeys);
   const orgGate = new OrgStatusGate(tenantStore);
@@ -338,7 +343,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Check progressive lockout
-      if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
+      // 5 wrong passwords lock this account for this client address only (login-guard.ts); the
+      // account-wide lock in the database is the backstop for guessing from many addresses.
+      const attemptKey = loginAttemptKey(lookup.userId, req.ip);
+      if (
+        loginGuard.isBlocked(attemptKey, Number(nowMs)) ||
+        (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs))
+      ) {
         return reply.code(429).send({
           error: 'Too Many Requests',
           message: 'Account temporarily locked due to failed attempts. Try again later.',
@@ -349,7 +360,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (!isValid) {
         const attempts = lookup.failedLoginAttempts + 1;
         const lockedUntilMs =
-          attempts >= 5 ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS)) : null;
+          attempts >= ACCOUNT_LOCK_ATTEMPTS
+            ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS))
+            : null;
 
         await authStore.recordLoginFailure({
           organizationId: lookup.organizationId,
@@ -359,7 +372,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           nowMs,
         });
 
-        if (attempts >= 5) {
+        if (loginGuard.recordFailure(attemptKey, Number(nowMs)) || lockedUntilMs !== null) {
           return reply.code(429).send({
             error: 'Too Many Requests',
             message: 'Account locked for 5 minutes due to 5 failed attempts.',
@@ -385,6 +398,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Successful login -> reset failure counter
+      loginGuard.reset(attemptKey);
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {
         await authStore.resetLoginFailure({
           organizationId: lookup.organizationId,
@@ -1205,6 +1219,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       clearInterval(timer);
     });
   }
+  // The merchant's own settings (payment methods, fulfilment, ...), per organization or branch.
+  registerMerchantSettingsRoutes(app, {
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
     store: businessStore,
@@ -1224,6 +1244,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         void events.record(PLATFORM_EVENTS.branchHoursSaved, {}, at);
       }
     },
+  });
+  // Catalog control (12.5): forbidden category, missing photo or price, fiscal code format.
+  registerCatalogControlRoutes(app, {
+    store: new CloudCatalogControlStore(conn.pool),
+    settings,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
   });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
@@ -1270,6 +1296,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         idGen,
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+        settings,
       });
     }
   }
@@ -1280,6 +1307,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
