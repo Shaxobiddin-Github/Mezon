@@ -34,8 +34,13 @@ import {
   CloudAuthStore,
   CloudBusinessStore,
   CloudCabinetStore,
+  CloudCatalogControlStore,
   CloudEventStore,
   CloudLegalStore,
+  CloudDeliveryStore,
+  CloudDispatchStore,
+  CloudLedgerStore,
+  CloudPaymentStore,
   CloudSettingsStore,
   CloudShopStore,
   IdentityStore,
@@ -67,6 +72,8 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { registerCatalogControlRoutes } from './catalog/catalog-control-routes.js';
+import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -104,12 +111,25 @@ import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.
 import { AccountTokenService } from './identity/tokens.js';
 import { consentMembershipKinds, registerLegalRoutes } from './legal/legal-routes.js';
 import { LegalService } from './legal/legal-service.js';
+import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
+import { DispatchService } from './delivery/dispatch-service.js';
+import { LedgerService } from './delivery/ledger.js';
+import { NoCourierService } from './delivery/no-courier.js';
+import { createOrderFlow } from './delivery/order-flow.js';
+import { registerDeliveryOrderRoutes } from './delivery/order-routes.js';
+import { DeliveryOrderService } from './delivery/order-service.js';
+import { checkoutLinkFor } from './payments/checkout.js';
+import { registerClickRoutes } from './payments/click-routes.js';
+import { ClickShopApi } from './payments/click-shop.js';
+import { PaymeMerchantApi } from './payments/payme-merchant.js';
+import { registerPaymeRoutes } from './payments/payme-routes.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
+import { ACCOUNT_LOCK_ATTEMPTS, LoginAttemptGuard, loginAttemptKey } from './login-guard.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -140,6 +160,8 @@ export interface BuildServerOptions {
   /** Phase 0 unified account: tests inject a sender and tighter limits. */
   readonly loginCodeSender?: LoginCodeSender;
   readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How often the courier search looks for offers that ran out; 0 switches the timer off. */
+  readonly dispatchTickMs?: number;
   /** How long resolved settings are cached; tests set 0 to see a change at once. */
   readonly settingsCacheTtlMs?: number;
   /**
@@ -195,6 +217,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
+  const loginGuard = new LoginAttemptGuard();
   const trustedLicenceKeys = options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS;
   const licenceService = new CloudLicenceService(licenceStore, trustedLicenceKeys);
   const orgGate = new OrgStatusGate(tenantStore);
@@ -323,7 +346,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Check progressive lockout
-      if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
+      // 5 wrong passwords lock this account for this client address only (login-guard.ts); the
+      // account-wide lock in the database is the backstop for guessing from many addresses.
+      const attemptKey = loginAttemptKey(lookup.userId, req.ip);
+      if (
+        loginGuard.isBlocked(attemptKey, Number(nowMs)) ||
+        (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs))
+      ) {
         return reply.code(429).send({
           error: 'Too Many Requests',
           message: 'Account temporarily locked due to failed attempts. Try again later.',
@@ -334,7 +363,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (!isValid) {
         const attempts = lookup.failedLoginAttempts + 1;
         const lockedUntilMs =
-          attempts >= 5 ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS)) : null;
+          attempts >= ACCOUNT_LOCK_ATTEMPTS
+            ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS))
+            : null;
 
         await authStore.recordLoginFailure({
           organizationId: lookup.organizationId,
@@ -344,7 +375,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           nowMs,
         });
 
-        if (attempts >= 5) {
+        if (loginGuard.recordFailure(attemptKey, Number(nowMs)) || lockedUntilMs !== null) {
           return reply.code(429).send({
             error: 'Too Many Requests',
             message: 'Account locked for 5 minutes due to 5 failed attempts.',
@@ -370,6 +401,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Successful login -> reset failure counter
+      loginGuard.reset(attemptKey);
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {
         await authStore.resetLoginFailure({
           organizationId: lookup.organizationId,
@@ -1121,9 +1153,91 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
+  // Delivery price: one server-side answer for every client (off until the module is switched on).
+  registerDeliveryRoutes(app, { settings, clock });
+  const paymentStore = new CloudPaymentStore(conn.pool, () => idGen.nextId());
+  registerClickRoutes(app, { click: new ClickShopApi({ store: paymentStore, settings, clock }) });
+  // Payme calls each merchant's own address; silent until the merchant switches Payme on.
+  registerPaymeRoutes(app, {
+    payme: new PaymeMerchantApi({
+      store: paymentStore,
+      settings,
+      clock,
+    }),
+  });
+  // Delivery orders, the merchant's side. A placed order and each move start or end the courier
+  // search and write the cash journal. Everything refuses until the delivery module is on.
+  const businessStore = new CloudBusinessStore(conn.pool, () => idGen.nextId());
+  const deliveryStore = new CloudDeliveryStore(conn.pool, () => idGen.nextId());
+  const dispatchStore = new CloudDispatchStore(conn.pool, () => idGen.nextId());
+  const ledgerStore = new CloudLedgerStore(conn.pool, () => idGen.nextId());
+  const dispatch = new DispatchService({
+    store: dispatchStore,
+    orders: deliveryStore,
+    settings,
+    clock,
+  });
+  const deliveryOrders = new DeliveryOrderService({
+    store: deliveryStore,
+    settings,
+    clock,
+    isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    onMoved: createOrderFlow({
+      dispatch,
+      settings,
+      ledger: new LedgerService({ store: ledgerStore, settings, clock }),
+      onError: (err, step, order) =>
+        app.log.error(
+          { err, step, orderId: order.id, status: order.status },
+          'a step after a delivery order move failed',
+        ),
+    }),
+  });
+  const noCourier = new NoCourierService({
+    dispatches: dispatchStore,
+    orders: deliveryOrders,
+    ledger: ledgerStore,
+    settings,
+    clock,
+  });
+  registerDeliveryOrderRoutes(app, {
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    branches: businessStore,
+    orders: deliveryOrders,
+    payments: {
+      link: (order) => checkoutLinkFor(settings, order),
+      isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    },
+  });
+  // Delivery runs on a clock: an unanswered offer passes to the next courier.
+  const dispatchTickMs = options.dispatchTickMs ?? 5_000;
+  if (dispatchTickMs > 0) {
+    let ticking = false;
+    const timer = setInterval(() => {
+      if (ticking) return;
+      ticking = true;
+      // An order nobody accepted in time is cancelled by the same clock.
+      // So is an order nobody took within the limit.
+      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted(), noCourier.cancelUnserved()])
+        .catch((err: unknown) => app.log.error({ err }, 'delivery clock tick failed'))
+        .finally(() => {
+          ticking = false;
+        });
+    }, dispatchTickMs);
+    timer.unref();
+    app.addHook('onClose', () => {
+      clearInterval(timer);
+    });
+  }
+  // The merchant's own settings (payment methods, fulfilment, ...), per organization or branch.
+  registerMerchantSettingsRoutes(app, {
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
-    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    store: businessStore,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
     onEvent: (e) => {
@@ -1140,6 +1254,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         void events.record(PLATFORM_EVENTS.branchHoursSaved, {}, at);
       }
     },
+  });
+  // Catalog control (12.5): forbidden category, missing photo or price, fiscal code format.
+  registerCatalogControlRoutes(app, {
+    store: new CloudCatalogControlStore(conn.pool),
+    settings,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
   });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
@@ -1187,6 +1307,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
         legal,
+        settings,
       });
     }
   }
@@ -1197,6 +1318,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
