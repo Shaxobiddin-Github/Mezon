@@ -457,6 +457,70 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(json<{ totals: { organizations: number } }>(overview).totals.organizations).toBe(2);
   });
 
+  it('the overview names what needs attention: silent registers, ending licences, refused sign-ins', async () => {
+    const token = await platformToken();
+    const store = await adminConn.pool.query<{ id: string }>(
+      'SELECT id FROM cloud_stores WHERE organization_id = $1 LIMIT 1',
+      [orgA],
+    );
+    const storeId = store.rows[0]?.id;
+    const day = 24 * 60 * 60 * 1000;
+    const silentId = idGen.nextId();
+    const freshId = idGen.nextId();
+    const insert = `INSERT INTO cloud_devices (id, organization_id, store_id, device_id, name, platform,
+        app_version, status, last_seen_at_ms, created_at_ms, updated_at_ms)
+      VALUES ($1, $2, $3, $4, $5, 'windows', '1.0.0', 'active', $6, $6, $6)`;
+    await adminConn.pool.query(insert, [
+      silentId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa jim',
+      String(BigInt(nowMs) - BigInt(2 * day)),
+    ]);
+    await adminConn.pool.query(insert, [
+      freshId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa faol',
+      String(BigInt(nowMs) - 60_000n),
+    ]);
+    try {
+      await platformLogin({ login: 'ghost', password: 'wrong-password-123', code: '000000' });
+      const res = await call('GET', '/api/v1/platform/overview', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      const body = json<{
+        totals: { activeDevices: number };
+        attention: {
+          silentDevicesCount: number;
+          silentDevices: Array<{ organizationId: string; deviceName: string; storeName: string }>;
+          expiringLicencesCount: number;
+          lockedUsers: number;
+          newOrganizations: number;
+          failedStaffLogins: number;
+        };
+      }>(res);
+      expect(body.totals.activeDevices).toBe(2);
+      expect(body.attention.silentDevicesCount).toBe(1);
+      expect(body.attention.silentDevices).toMatchObject([
+        { organizationId: orgA, deviceName: 'Kassa jim' },
+      ]);
+      expect(body.attention.silentDevices[0]?.storeName).not.toBe('');
+      expect(body.attention.expiringLicencesCount).toBe(0);
+      expect(body.attention.failedStaffLogins).toBeGreaterThanOrEqual(1);
+      expect(body.attention.newOrganizations).toBeGreaterThanOrEqual(0);
+      // The tenant runtime role still cannot reach the journal the counters read.
+      await expect(
+        appConn.pool.query('SELECT 1 FROM platform_audit_log LIMIT 1'),
+      ).rejects.toThrow();
+    } finally {
+      await adminConn.pool.query('DELETE FROM cloud_devices WHERE id = ANY($1::uuid[])', [
+        [silentId, freshId],
+      ]);
+    }
+  });
+
   it('blocking an organization stops its sign-in and its open cabinet at once; unblocking restores', async () => {
     const token = await platformToken();
     const cabinet = json<{ accessToken: string }>(

@@ -66,6 +66,7 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -96,6 +97,7 @@ import Fastify, {
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
+import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
@@ -106,6 +108,7 @@ import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitio
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
 import { type CloudJwtPayload, CloudJwtService } from './jwt.js';
+import { ACCOUNT_LOCK_ATTEMPTS, LoginAttemptGuard, loginAttemptKey } from './login-guard.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -191,6 +194,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   const idGen = options.idGen ?? defaultIdGen;
   const clock = options.clock ?? { nowMs: () => unixMsFromBigInt(BigInt(Date.now())) };
   const licenceStore = new CloudLicenceStore(conn.pool, idGen);
+  const loginGuard = new LoginAttemptGuard();
   const trustedLicenceKeys = options.trustedLicenceKeys ?? PRODUCTION_TRUSTED_LICENCE_KEYS;
   const licenceService = new CloudLicenceService(licenceStore, trustedLicenceKeys);
   const orgGate = new OrgStatusGate(tenantStore);
@@ -319,7 +323,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Check progressive lockout
-      if (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs)) {
+      // 5 wrong passwords lock this account for this client address only (login-guard.ts); the
+      // account-wide lock in the database is the backstop for guessing from many addresses.
+      const attemptKey = loginAttemptKey(lookup.userId, req.ip);
+      if (
+        loginGuard.isBlocked(attemptKey, Number(nowMs)) ||
+        (lookup.lockedUntilMs !== null && lookup.lockedUntilMs > BigInt(nowMs))
+      ) {
         return reply.code(429).send({
           error: 'Too Many Requests',
           message: 'Account temporarily locked due to failed attempts. Try again later.',
@@ -330,7 +340,9 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       if (!isValid) {
         const attempts = lookup.failedLoginAttempts + 1;
         const lockedUntilMs =
-          attempts >= 5 ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS)) : null;
+          attempts >= ACCOUNT_LOCK_ATTEMPTS
+            ? unixMsFromBigInt(BigInt(nowMs) + BigInt(FIVE_MINUTES_MS))
+            : null;
 
         await authStore.recordLoginFailure({
           organizationId: lookup.organizationId,
@@ -340,7 +352,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           nowMs,
         });
 
-        if (attempts >= 5) {
+        if (loginGuard.recordFailure(attemptKey, Number(nowMs)) || lockedUntilMs !== null) {
           return reply.code(429).send({
             error: 'Too Many Requests',
             message: 'Account locked for 5 minutes due to 5 failed attempts.',
@@ -366,6 +378,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
 
       // Successful login -> reset failure counter
+      loginGuard.reset(attemptKey);
       if (lookup.failedLoginAttempts > 0 || lookup.lockedUntilMs !== null) {
         await authStore.resetLoginFailure({
           organizationId: lookup.organizationId,
@@ -1110,6 +1123,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
   });
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
+  // The merchant's own settings (payment methods, fulfilment, ...), per organization or branch.
+  registerMerchantSettingsRoutes(app, {
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
     store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
@@ -1185,6 +1204,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
@@ -1197,6 +1218,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         sender: options.loginCodeSender ?? new TestLoginCodeSender(),
         // The numbers come from the settings mechanism; what a caller pinned down wins.
         policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+        loginCodeText: async ({ code, ttlSec, locale }) =>
+          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+            code,
+            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+            sender: await settings.get(MESSAGING_SETTINGS.senderName),
+          }),
         onEvent: (e) => {
           if (e.name === 'login_code.requested') {
             void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });

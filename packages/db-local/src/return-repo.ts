@@ -11,6 +11,7 @@ import {
   type ProductUnit,
   type Quantity,
   type ReturnPaymentInput,
+  type SalePaymentMethod,
   type UnixMs,
   type UuidV7,
   ZERO_MONEY,
@@ -533,7 +534,7 @@ export interface SaleListItemRecord {
   readonly lineCount: number;
   readonly voided: boolean;
   readonly returnedTotal: bigint;
-  readonly paymentMethods: readonly PaymentMethod[];
+  readonly paymentMethods: readonly SalePaymentMethod[];
 }
 
 export interface SaleReturnContextLineRecord {
@@ -604,7 +605,8 @@ function toSaleListItem(r: SaleListRow): SaleListItemRecord {
     paymentMethods: (r.methods ?? '')
       .split(',')
       .filter((m) => m.length > 0)
-      .map((m) => parsePaymentMethod(m)),
+      // A handed-over order's sale is paid partly by `advance`: list it, do not fail the page.
+      .map((m) => parseSalePaymentMethod(m)),
   };
 }
 
