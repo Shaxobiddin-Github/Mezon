@@ -31,6 +31,11 @@ export const PLATFORM_EVENTS = {
   ),
   accountCreated: defineEvent('account.created', platformProp),
   accountSignedIn: defineEvent('account.signed_in', platformProp),
+  /** 12.15: the personal-data journal counts deletion and export requests. */
+  accountDeletion: defineEvent(
+    'account.deletion',
+    z.strictObject({ step: z.enum(['requested', 'cancelled', 'erased', 'exported']) }),
+  ),
   merchantProfileSaved: defineEvent(
     'merchant.profile_saved',
     z.strictObject({ businessTypeKey: z.string().max(40), isNew: z.boolean() }),

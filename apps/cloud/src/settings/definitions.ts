@@ -10,6 +10,7 @@ import { chatSettingDefinitions } from '../chat/chat-settings.js';
 import { financeSettingDefinitions } from '../finance/finance.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
 import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
+import { ACCOUNT_DELETION_SETTINGS } from '../identity/account-deletion-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { LEGAL_SETTINGS } from '../legal/legal-settings.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
@@ -169,6 +170,7 @@ export function createSettingsRegistry(): SettingsRegistry {
     .register(
       ...all(IDENTITY_SETTINGS),
       ...all(CATALOG_CONTROL_SETTINGS),
+      ...all(ACCOUNT_DELETION_SETTINGS),
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),

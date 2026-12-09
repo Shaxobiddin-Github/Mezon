@@ -48,6 +48,7 @@ import {
   CloudSettingsStore,
   CloudTicketStore,
   CloudShopStore,
+  AccountDeletionStore,
   IdentityStore,
   CloudEventWriter,
   CloudDeviceStore,
@@ -116,6 +117,8 @@ import { AddressService } from './addresses/address-service.js';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
+import { registerAccountDeletionRoutes } from './identity/account-deletion-routes.js';
+import { AccountDeletionJob, AccountDeletionService } from './identity/account-deletion-service.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
 import { IdentityError, IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
@@ -1458,6 +1461,31 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     });
     identityService = identity;
     registerIdentityRoutes(app, { policy: httpPolicy, service: identity });
+    // 12.15: delete my account, give me my data. Modules that keep personal data (addresses,
+    // orders) join by adding an AccountDataParticipant here.
+    const accountDeletion = new AccountDeletionService({
+      store: new AccountDeletionStore(conn.pool),
+      settings,
+      participants: [],
+      idGen,
+      clock,
+      onEvent: (e) =>
+        void events.record(
+          PLATFORM_EVENTS.accountDeletion,
+          { step: e.name },
+          { accountId: e.accountId },
+        ),
+      onError: (err, accountId) =>
+        app.log.error({ err, accountId }, 'account deletion failed; it is retried at the next run'),
+    });
+    registerAccountDeletionRoutes(app, { identity, service: accountDeletion });
+    const accountDeletionJob = new AccountDeletionJob(accountDeletion, (err) =>
+      app.log.error({ err }, 'account deletion run failed'),
+    );
+    accountDeletionJob.start();
+    app.addHook('onClose', () => {
+      accountDeletionJob.stop();
+    });
     registerLegalRoutes(app, {
       service: legal,
       authenticate: (token) => identity.authenticate(token),
