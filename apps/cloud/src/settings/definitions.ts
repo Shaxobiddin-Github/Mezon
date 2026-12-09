@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CATALOG_CONTROL_SETTINGS } from '../catalog/catalog-control.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
@@ -154,6 +155,7 @@ export function createSettingsRegistry(): SettingsRegistry {
   return new SettingsRegistry()
     .register(
       ...all(IDENTITY_SETTINGS),
+      ...all(CATALOG_CONTROL_SETTINGS),
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
