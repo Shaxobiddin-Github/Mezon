@@ -29,13 +29,23 @@ import {
 } from '@mezon/contracts';
 import {
   AdminReadStore,
+  CloudAddressStore,
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
   CloudBusinessStore,
+  CloudDriverStore,
   CloudCabinetStore,
+  CloudCatalogControlStore,
   CloudEventStore,
+  CloudLegalStore,
+  CloudAntifraudStore,
+  CloudDeliveryStore,
+  CloudDispatchStore,
+  CloudLedgerStore,
+  CloudPaymentStore,
   CloudSettingsStore,
+  CloudTicketStore,
   CloudShopStore,
   IdentityStore,
   CloudEventWriter,
@@ -49,6 +59,7 @@ import {
   type CloudPgConnection,
   type VerifiedDeviceContext,
   assertNonSuperuserNonBypassRls,
+  DriverReviewStore,
   PlatformStore,
   assertPlatformRole,
   createCloudPgPool,
@@ -66,6 +77,11 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { DocumentBox } from './drivers/document-box.js';
+import { registerDriverReviewRoutes } from './drivers/driver-review-routes.js';
+import { registerDriverRoutes } from './drivers/driver-routes.js';
+import { registerCatalogControlRoutes } from './catalog/catalog-control-routes.js';
+import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
 import { registerShopRoutes } from './shop-routes.js';
 import { registerCloudKassaRoutes } from './cloud-kassa-routes.js';
@@ -94,15 +110,37 @@ import Fastify, {
   type FastifyError,
 } from 'fastify';
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
+import { registerAddressRoutes } from './addresses/address-routes.js';
+import { AddressService } from './addresses/address-service.js';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
-import { IdentityService } from './identity/identity-service.js';
+import { IdentityError, IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
+import { consentMembershipKinds, registerLegalRoutes } from './legal/legal-routes.js';
+import { LegalService } from './legal/legal-service.js';
+import { registerAntifraudRoutes } from './antifraud/antifraud-routes.js';
+import { AntifraudService } from './antifraud/antifraud-service.js';
+import { registerDeliveryRoutes } from './delivery/delivery-routes.js';
+import { DispatchService } from './delivery/dispatch-service.js';
+import { LedgerService } from './delivery/ledger.js';
+import { NoCourierService } from './delivery/no-courier.js';
+import { createOrderFlow } from './delivery/order-flow.js';
+import { registerDeliveryOrderRoutes } from './delivery/order-routes.js';
+import { DeliveryOrderService } from './delivery/order-service.js';
+import { checkoutLinkFor } from './payments/checkout.js';
+import { registerClickRoutes } from './payments/click-routes.js';
+import { ClickShopApi } from './payments/click-shop.js';
+import { PaymeMerchantApi } from './payments/payme-merchant.js';
+import { registerPaymeRoutes } from './payments/payme-routes.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
+import { createTicketOperatorGuard } from './tickets/operator-guard.js';
+import { type TicketRoutesDeps, registerTicketRoutes } from './tickets/ticket-routes.js';
+import { TicketService } from './tickets/ticket-service.js';
+import { loadTicketPolicy } from './tickets/ticket-settings.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
@@ -138,6 +176,8 @@ export interface BuildServerOptions {
   /** Phase 0 unified account: tests inject a sender and tighter limits. */
   readonly loginCodeSender?: LoginCodeSender;
   readonly identityPolicy?: Partial<IdentityPolicy>;
+  /** How often the courier search looks for offers that ran out; 0 switches the timer off. */
+  readonly dispatchTickMs?: number;
   /** How long resolved settings are cached; tests set 0 to see a change at once. */
   readonly settingsCacheTtlMs?: number;
   /**
@@ -1113,6 +1153,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     secretBox: config.settingsSecretKey ? new SecretBox(config.settingsSecretKey) : null,
     cacheTtlMs: options.settingsCacheTtlMs,
   });
+  // Legal documents and the consent registry; asks nobody anything until it is switched on.
+  // Made here because both the platform panel and the unified account use it.
+  const legal = new LegalService({
+    store: new CloudLegalStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+  });
   // Measurement events (active shop, sign-ins, ...). Recording never fails a request.
   const events = new EventRecorder({
     store: new CloudEventStore(conn.pool, () => idGen.nextId()),
@@ -1120,11 +1167,111 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     onError: (err, name) => app.log.warn({ err, event: name }, 'measurement event was not written'),
   });
+  // Driver document files are encrypted with a key of their own, derived from the same
+  // environment value as provider credentials. Without it uploads are refused.
+  const driverDocumentBox = config.settingsSecretKey
+    ? new DocumentBox(config.settingsSecretKey)
+    : null;
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
+  // Delivery price: one server-side answer for every client (off until the module is switched on).
+  registerDeliveryRoutes(app, { settings, clock });
+  const paymentStore = new CloudPaymentStore(conn.pool, () => idGen.nextId());
+  registerClickRoutes(app, { click: new ClickShopApi({ store: paymentStore, settings, clock }) });
+  // Payme calls each merchant's own address; silent until the merchant switches Payme on.
+  registerPaymeRoutes(app, {
+    payme: new PaymeMerchantApi({
+      store: paymentStore,
+      settings,
+      clock,
+    }),
+  });
+  // Delivery orders, the merchant's side. A placed order and each move start or end the courier
+  // search and write the cash journal. Everything refuses until the delivery module is on.
+  const businessStore = new CloudBusinessStore(conn.pool, () => idGen.nextId());
+  const deliveryStore = new CloudDeliveryStore(conn.pool, () => idGen.nextId());
+  const dispatchStore = new CloudDispatchStore(conn.pool, () => idGen.nextId());
+  const ledgerStore = new CloudLedgerStore(conn.pool, () => idGen.nextId());
+  const dispatch = new DispatchService({
+    store: dispatchStore,
+    orders: deliveryStore,
+    settings,
+    clock,
+  });
+  // Anti-fraud: flags and a journal row, never a block. Silent until switched on in settings.
+  const antifraud = new AntifraudService({
+    store: new CloudAntifraudStore(conn.pool, () => idGen.nextId()),
+    settings,
+    clock,
+    onFlag: (order, finding) =>
+      app.log.warn(
+        { event: 'antifraud.flag', orderId: order.id, rule: finding.rule },
+        'an order tripped an anti-fraud rule',
+      ),
+  });
+  registerAntifraudRoutes(app, { requireAdminAuth: createRequireAdminAuth(jwtService), antifraud });
+  const deliveryOrders = new DeliveryOrderService({
+    store: deliveryStore,
+    settings,
+    clock,
+    isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    onMoved: createOrderFlow({
+      dispatch,
+      settings,
+      antifraud,
+      ledger: new LedgerService({ store: ledgerStore, settings, clock }),
+      onError: (err, step, order) =>
+        app.log.error(
+          { err, step, orderId: order.id, status: order.status },
+          'a step after a delivery order move failed',
+        ),
+    }),
+  });
+  const noCourier = new NoCourierService({
+    dispatches: dispatchStore,
+    orders: deliveryOrders,
+    ledger: ledgerStore,
+    settings,
+    clock,
+  });
+  registerDeliveryOrderRoutes(app, {
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+    branches: businessStore,
+    orders: deliveryOrders,
+    payments: {
+      link: (order) => checkoutLinkFor(settings, order),
+      isPaid: (organizationId, orderId) => paymentStore.isOrderPaid(organizationId, orderId),
+    },
+  });
+  // Delivery runs on a clock: an unanswered offer passes to the next courier.
+  const dispatchTickMs = options.dispatchTickMs ?? 5_000;
+  if (dispatchTickMs > 0) {
+    let ticking = false;
+    const timer = setInterval(() => {
+      if (ticking) return;
+      ticking = true;
+      // An order nobody accepted in time is cancelled by the same clock.
+      // So is an order nobody took within the limit.
+      Promise.all([dispatch.tick(), deliveryOrders.cancelUnaccepted(), noCourier.cancelUnserved()])
+        .catch((err: unknown) => app.log.error({ err }, 'delivery clock tick failed'))
+        .finally(() => {
+          ticking = false;
+        });
+    }, dispatchTickMs);
+    timer.unref();
+    app.addHook('onClose', () => {
+      clearInterval(timer);
+    });
+  }
+  // The merchant's own settings (payment methods, fulfilment, ...), per organization or branch.
+  registerMerchantSettingsRoutes(app, {
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // Phase 0 business core: business type, branch profile and working hours (cabinet side).
   registerBusinessRoutes(app, {
-    store: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
+    store: businessStore,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
     onEvent: (e) => {
@@ -1142,6 +1289,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       }
     },
   });
+  // Catalog control (12.5): forbidden category, missing photo or price, fiscal code format.
+  registerCatalogControlRoutes(app, {
+    store: new CloudCatalogControlStore(conn.pool),
+    settings,
+    requireAdminAuth: createRequireAdminAuth(jwtService),
+  });
   // C27: "Kompyutersiz kassa" set up from the cabinet (owner only).
   registerCloudKassaRoutes(app, {
     config,
@@ -1154,6 +1307,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
+  // Operators of the ticket desk are platform staff; without the panel there is no operator side.
+  let ticketOperator: TicketRoutesDeps['operator'];
   // Platform superadmin panel: its own database role and pool, its own token secret and audience.
   if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
     const platformConn =
@@ -1174,11 +1329,19 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     }
     if (platformReady) {
       const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
+      const platformJwt = new PlatformJwtService(config.platformJwtSecret);
+      const platformStore = new PlatformStore(platformConn.pool, idGen);
+      ticketOperator = createTicketOperatorGuard({
+        platformJwt,
+        store: platformStore,
+        allowedIps: config.platformAllowedIps,
+        clock,
+      });
       registerPlatformRoutes(app, {
         config,
         platformSecret: config.platformJwtSecret,
-        platformJwt: new PlatformJwtService(config.platformJwtSecret),
-        store: new PlatformStore(platformConn.pool, idGen),
+        platformJwt,
+        store: platformStore,
         tenantStore: new CloudTenantStore(platformConn.pool),
         licenceStore: platformLicenceStore,
         licenceService: new CloudLicenceService(platformLicenceStore, trustedLicenceKeys),
@@ -1187,6 +1350,25 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         idGen,
         clock,
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
+        legal,
+        settings,
+      });
+      // Phase 1: platform staff approve, return or block drivers (issue #87).
+      registerDriverReviewRoutes(app, {
+        store: new DriverReviewStore(platformConn.pool),
+        platformStore,
+        platformJwt,
+        platformAllowedIps: config.platformAllowedIps,
+        settings,
+        documentBox: driverDocumentBox,
+        idGen,
+        clock,
+        onEvent: (e) =>
+          void events.record(
+            PLATFORM_EVENTS.driverApplicationDecided,
+            { decision: e.decision },
+            { accountId: e.accountId, regionId: e.regionId },
+          ),
       });
     }
   }
@@ -1197,42 +1379,134 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     telegramClient,
     requireAdminAuth: createRequireAdminAuth(jwtService),
     clock,
+    settings,
+    business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
+  let identityService: IdentityService | undefined;
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    registerIdentityRoutes(app, {
-      policy: httpPolicy,
-      service: new IdentityService({
-        store: new IdentityStore(conn.pool),
-        tokens: new AccountTokenService(config.jwtSecret),
-        sender: options.loginCodeSender ?? new TestLoginCodeSender(),
-        // The numbers come from the settings mechanism; what a caller pinned down wins.
-        policy: () => loadIdentityPolicy(settings, options.identityPolicy),
-        loginCodeText: async ({ code, ttlSec, locale }) =>
-          renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
-            code,
-            ttl_min: Math.max(1, Math.round(ttlSec / 60)),
-            sender: await settings.get(MESSAGING_SETTINGS.senderName),
-          }),
-        onEvent: (e) => {
-          if (e.name === 'login_code.requested') {
-            void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
-          } else {
-            void events.record(
-              e.name === 'account.created'
-                ? PLATFORM_EVENTS.accountCreated
-                : PLATFORM_EVENTS.accountSignedIn,
-              { platform: e.platform },
-              { accountId: e.accountId, source: e.platform },
-            );
-          }
-        },
-        idGen,
+    const identity = new IdentityService({
+      store: new IdentityStore(conn.pool),
+      tokens: new AccountTokenService(config.jwtSecret),
+      sender: options.loginCodeSender ?? new TestLoginCodeSender(),
+      // The numbers come from the settings mechanism; what a caller pinned down wins.
+      policy: () => loadIdentityPolicy(settings, options.identityPolicy),
+      loginCodeText: async ({ code, ttlSec, locale }) =>
+        renderTemplate(settings, MESSAGE_TEMPLATES.loginCode, locale, {
+          code,
+          ttl_min: Math.max(1, Math.round(ttlSec / 60)),
+          sender: await settings.get(MESSAGING_SETTINGS.senderName),
+        }),
+      onEvent: (e) => {
+        if (e.name === 'login_code.requested') {
+          void events.record(PLATFORM_EVENTS.loginCodeRequested, { channel: e.channel });
+        } else {
+          void events.record(
+            e.name === 'account.created'
+              ? PLATFORM_EVENTS.accountCreated
+              : PLATFORM_EVENTS.accountSignedIn,
+            { platform: e.platform },
+            { accountId: e.accountId, source: e.platform },
+          );
+        }
+      },
+      // Consent must never stand between a person and signing in: a failure here is logged
+      // and the client simply learns nothing about consents from this answer.
+      legalAtSignIn: async (input) => {
+        try {
+          if (!(await legal.isEnabled())) return null;
+          await legal.accept({
+            account: input.account,
+            versionIds: input.acceptedVersionIds,
+            strict: false,
+            evidence: {
+              context: 'sign_in',
+              locale: input.account.locale,
+              platform: input.platform,
+              sessionId: input.sessionId,
+              ip: input.ip,
+              userAgent: input.userAgent,
+            },
+          });
+          const status = await legal.status({
+            account: input.account,
+            membershipKinds: consentMembershipKinds(input),
+          });
+          return { consentRequired: status.consentRequired };
+        } catch (err) {
+          app.log.warn({ err }, 'legal consent hook failed at sign-in');
+          return null;
+        }
+      },
+      idGen,
+      clock,
+    });
+    identityService = identity;
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identity });
+    registerLegalRoutes(app, {
+      service: legal,
+      authenticate: (token) => identity.authenticate(token),
+      clock,
+    });
+    // Phase 1: a person applies to become a driver (issue #87). Closed until
+    // `drivers.registration.enabled` is switched on for a region.
+    registerDriverRoutes(app, {
+      store: new CloudDriverStore(conn.pool),
+      settings,
+      authenticate: (token) => identity.authenticate(token),
+      documentBox: driverDocumentBox,
+      idGen,
+      clock,
+      onEvent: (e) => {
+        if (e.name === 'driver.application_submitted') {
+          void events.record(
+            PLATFORM_EVENTS.driverApplicationSubmitted,
+            { transport: e.transport },
+            { accountId: e.accountId, regionId: e.regionId },
+          );
+        }
+      },
+    });
+    // Specification 15.2: saved addresses, address search and the landmark list. Each part
+    // answers 404 until its setting is switched on.
+    registerAddressRoutes(app, {
+      authenticate: (token) => identity.authenticate(token),
+      service: new AddressService({
+        store: new CloudAddressStore(conn.pool, () => idGen.nextId()),
+        settings,
         clock,
+        onGeocoderError: (err, provider) =>
+          app.log.warn({ err, provider }, 'geocoder did not answer'),
       }),
     });
   }
+  // Complaints and requests (specification 11.4). Registered always; every route answers
+  // 404 TICKETS_OFF until `support.tickets.enabled` is switched on.
+  registerTicketRoutes(app, {
+    service: new TicketService({
+      store: new CloudTicketStore(conn.pool, () => idGen.nextId()),
+      policy: () => loadTicketPolicy(settings),
+      clock,
+    }),
+    clock,
+    resolveAccount: async (req) => {
+      const header = req.headers.authorization;
+      if (!identityService || !header?.startsWith('Bearer ')) return null;
+      try {
+        const who = await identityService.authenticate(header.slice(7).trim());
+        return {
+          accountId: who.account.id,
+          name: who.account.displayName,
+          memberships: who.memberships,
+        };
+      } catch (err) {
+        if (err instanceof IdentityError) return null;
+        throw err;
+      }
+    },
+    ...(ticketOperator ? { operator: ticketOperator } : {}),
+  });
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
   const toParkedDto = (r: CloudParkedEventRecord): CloudParkedEventDto => ({
     id: parseUuidV7(r.id),

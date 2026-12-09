@@ -1,0 +1,2 @@
+ALTER TABLE "platform_admins" ADD COLUMN "role" text DEFAULT 'superadmin' NOT NULL;--> statement-breakpoint
+ALTER TABLE "platform_admins" ADD CONSTRAINT "chk_platform_admins_role" CHECK ("platform_admins"."role" IN ('superadmin', 'support', 'viewer'));

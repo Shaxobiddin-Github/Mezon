@@ -1,11 +1,12 @@
 import type { UnixMs, UuidV7 } from '@mezon/domain';
 import type pg from 'pg';
 
-export type SettingScopeKind = 'platform' | 'region' | 'organization';
+/** `store` is one branch (a `cloud_stores` row); its value wins over its organization's. */
+export type SettingScopeKind = 'platform' | 'region' | 'organization' | 'store';
 
 export interface SettingScope {
   readonly kind: SettingScopeKind;
-  /** Region id or organization id; null for the platform scope. */
+  /** Region, organization or store id; null for the platform scope. */
   readonly id: string | null;
 }
 
@@ -38,6 +39,16 @@ export interface SecretRow {
 export interface RegionParentRow {
   readonly id: string;
   readonly parentId: string | null;
+}
+
+/** A region as the settings screen names it when a value is set for that region only. */
+export interface RegionNameRow {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly kind: string;
+  readonly code: string;
+  readonly nameJson: string;
+  readonly status: string;
 }
 
 interface SettingSqlRow {
@@ -100,6 +111,25 @@ export class CloudSettingsStore {
       'SELECT id, parent_id FROM platform_regions',
     );
     return res.rows.map((r) => ({ id: r.id, parentId: r.parent_id }));
+  }
+
+  async listRegions(): Promise<RegionNameRow[]> {
+    const res = await this.pool.query<{
+      id: string;
+      parent_id: string | null;
+      kind: string;
+      code: string;
+      name_json: string;
+      status: string;
+    }>('SELECT id, parent_id, kind, code, name_json, status FROM platform_regions ORDER BY code');
+    return res.rows.map((r) => ({
+      id: r.id,
+      parentId: r.parent_id,
+      kind: r.kind,
+      code: r.code,
+      nameJson: r.name_json,
+      status: r.status,
+    }));
   }
 
   async appendSetting(params: {
