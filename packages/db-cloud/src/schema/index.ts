@@ -28,7 +28,12 @@ export {
   cloudShopOrders,
   cloudShopOrderLines,
 } from './shop-tables.js';
-export { platformAdmins, platformSessions, platformAuditLog } from './platform-tables.js';
+export {
+  platformAdmins,
+  platformSessions,
+  platformAuditLog,
+  platformShifts,
+} from './platform-tables.js';
 export {
   accounts,
   accountPhoneHistory,
@@ -47,3 +52,8 @@ export {
   driverDocumentFiles,
   driverApplicationEvents,
 } from './driver-tables.js';
+export { legalDocumentVersions, legalConsents } from './legal-tables.js';
+export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
+export { courierPresence, deliveryDispatches, deliveryOffers } from './dispatch-tables.js';
+export { ledgerEntries, ledgerDayClosings } from './ledger-tables.js';
+export { paymentTransactions } from './payment-tables.js';

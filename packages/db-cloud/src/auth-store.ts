@@ -270,4 +270,70 @@ export class CloudAuthStore {
         .where(eq(cloudRefreshTokens.tokenHash, params.tokenHash));
     });
   }
+
+  /**
+   * The stored hash of a signed-in user, to check the CURRENT password before a change. Goes
+   * through the SECURITY DEFINER function `auth_user_password_hash`: mezon_app has no rights on
+   * cloud_login_identities, and the function refuses any organization but the tenant context's.
+   */
+  async getPasswordHash(params: {
+    readonly organizationId: UuidV7;
+    readonly userId: UuidV7;
+  }): Promise<string | null> {
+    return withPgTenantContext(this.pool, params.organizationId, async (_tx, client) => {
+      const res = await client.query<{ hash: string | null }>(
+        'SELECT auth_user_password_hash($1, $2) AS hash',
+        [params.organizationId, params.userId],
+      );
+      return res.rows[0]?.hash ?? null;
+    });
+  }
+
+  /**
+   * Replaces the password hash and, in the same transaction, signs the user out everywhere: every
+   * refresh token of the user is ended (a thief who had the old password loses the session too)
+   * and one new token is stored for the browser that made the change. The failed-login counter is
+   * cleared. Returns false when the user has no login identity.
+   */
+  async changePassword(params: {
+    readonly organizationId: UuidV7;
+    readonly userId: UuidV7;
+    readonly newPasswordHash: string;
+    readonly newTokenId: UuidV7;
+    readonly newTokenHash: string;
+    readonly newTokenExpiresAtMs: UnixMs;
+    readonly nowMs: UnixMs;
+  }): Promise<boolean> {
+    return withPgTenantContext(this.pool, params.organizationId, async (tx, client) => {
+      const res = await client.query<{ changed: boolean }>(
+        'SELECT auth_change_password($1, $2, $3, $4) AS changed',
+        [params.organizationId, params.userId, params.newPasswordHash, String(params.nowMs)],
+      );
+      if (res.rows[0]?.changed !== true) return false;
+      // Expired, not revoked: a revoked token that comes back counts as token theft and
+      // `rotateRefreshToken` then signs the user out everywhere, which would also end the session
+      // of the browser that has just changed the password as soon as an old tab woke up.
+      await tx
+        .update(cloudRefreshTokens)
+        .set({ expiresAtMs: 0n, updatedAtMs: params.nowMs })
+        .where(
+          and(eq(cloudRefreshTokens.userId, params.userId), isNull(cloudRefreshTokens.revokedAtMs)),
+        );
+      await tx.insert(cloudRefreshTokens).values({
+        id: params.newTokenId,
+        organizationId: params.organizationId,
+        userId: params.userId,
+        tokenHash: params.newTokenHash,
+        expiresAtMs: BigInt(params.newTokenExpiresAtMs),
+        revokedAtMs: null,
+        createdAtMs: params.nowMs,
+        updatedAtMs: params.nowMs,
+      });
+      await tx
+        .update(cloudUsers)
+        .set({ failedLoginAttempts: 0, lockedUntilMs: null, updatedAtMs: params.nowMs })
+        .where(eq(cloudUsers.id, params.userId));
+      return true;
+    });
+  }
 }
