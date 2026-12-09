@@ -338,6 +338,15 @@ export {
 } from './platform-store.js';
 export { syncPgRolePassword } from './role-sync.js';
 export {
+  CloudAddressStore,
+  type AddressStore,
+  type CustomerAddressFields,
+  type CustomerAddressRow,
+  type LandmarkFields,
+  type LandmarkRow,
+  type LandmarkStatus,
+} from './address-store.js';
+export {
   CloudTicketStore,
   type NewTicket,
   type NewTicketEvent,

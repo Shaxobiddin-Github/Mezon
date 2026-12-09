@@ -29,6 +29,7 @@ import {
 } from '@mezon/contracts';
 import {
   AdminReadStore,
+  CloudAddressStore,
   CloudTelegramStore,
   CloudLicenceStore,
   CloudAuthStore,
@@ -108,6 +109,8 @@ import Fastify, {
   type FastifyError,
 } from 'fastify';
 import { HttpTelegramClient, type TelegramClient } from '@mezon/drivers';
+import { registerAddressRoutes } from './addresses/address-routes.js';
+import { AddressService } from './addresses/address-service.js';
 import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
@@ -1448,6 +1451,18 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
           );
         }
       },
+    });
+    // Specification 15.2: saved addresses, address search and the landmark list. Each part
+    // answers 404 until its setting is switched on.
+    registerAddressRoutes(app, {
+      authenticate: (token) => identity.authenticate(token),
+      service: new AddressService({
+        store: new CloudAddressStore(conn.pool, () => idGen.nextId()),
+        settings,
+        clock,
+        onGeocoderError: (err, provider) =>
+          app.log.warn({ err, provider }, 'geocoder did not answer'),
+      }),
     });
   }
   // Complaints and requests (specification 11.4). Registered always; every route answers
