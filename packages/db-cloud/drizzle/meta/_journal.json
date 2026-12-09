@@ -145,8 +145,106 @@
     {
       "idx": 20,
       "version": "7",
-      "when": 1796378588114,
-      "tag": "0020_addresses_landmarks",
+      "when": 1796382302294,
+      "tag": "0020_merchant_settings_store_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796621422600,
+      "tag": "0021_cabinet_password_change",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796793115582,
+      "tag": "0022_platform_admin_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796793117305,
+      "tag": "0023_platform_shifts",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796795059196,
+      "tag": "0024_delivery_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796795060704,
+      "tag": "0025_courier_dispatch",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796795062226,
+      "tag": "0026_delivery_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796795063718,
+      "tag": "0027_payment_transactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796795065257,
+      "tag": "0028_payment_seq_no",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796795066845,
+      "tag": "0029_delivery_deadlines",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796796307737,
+      "tag": "0030_legal_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796797587651,
+      "tag": "0031_driver_registration",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796798916821,
+      "tag": "0032_support_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796800036734,
+      "tag": "0033_order_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796801115720,
+      "tag": "0034_addresses_landmarks",
       "breakpoints": true
     }
   ]
