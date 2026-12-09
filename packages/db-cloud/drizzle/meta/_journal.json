@@ -232,6 +232,13 @@
       "when": 1796798916821,
       "tag": "0032_support_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796800036734,
+      "tag": "0033_order_chat",
+      "breakpoints": true
     }
   ]
 }

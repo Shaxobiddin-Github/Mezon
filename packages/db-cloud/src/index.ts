@@ -277,6 +277,14 @@ export {
   type CatalogControlProductRow,
 } from './catalog-control-store.js';
 export {
+  CloudChatStore,
+  type ChatMessageRow,
+  type ChatOrderRow,
+  type ChatPartyKind,
+  type ChatPostDecision,
+  type ChatPostResult,
+} from './chat-store.js';
+export {
   CloudSettingsStore,
   type RegionNameRow,
   type RegionParentRow,

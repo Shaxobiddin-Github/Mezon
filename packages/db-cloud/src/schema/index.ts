@@ -58,3 +58,4 @@ export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
 export { courierPresence, deliveryDispatches, deliveryOffers } from './dispatch-tables.js';
 export { ledgerEntries, ledgerDayClosings } from './ledger-tables.js';
 export { paymentTransactions } from './payment-tables.js';
+export { orderChatMessages, orderChatReads } from './chat-tables.js';
