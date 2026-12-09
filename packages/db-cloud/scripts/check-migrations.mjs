@@ -24,6 +24,34 @@ if (!Array.isArray(journal.entries) || journal.entries.length === 0) {
   throw new Error('Drizzle journal must contain at least one baseline migration entry');
 }
 
+// The migrator applies a migration only when its `when` is later than the newest one already
+// applied; the file number plays no part. A migration generated early and merged late would be
+// skipped on a live database without any error while its code is deployed. So the journal must
+// grow strictly in both the index and the time, and a branch that fell behind main has to
+// regenerate its migration instead of renumbering it by hand.
+journal.entries.forEach((entry, position) => {
+  const prefix = String(position).padStart(4, '0');
+  if (entry.idx !== position) {
+    throw new Error(
+      `Drizzle journal entry "${entry.tag}" has idx ${entry.idx} at position ${position}; indexes must run 0, 1, 2, ... without gaps`,
+    );
+  }
+  if (typeof entry.tag !== 'string' || !entry.tag.startsWith(`${prefix}_`)) {
+    throw new Error(`Drizzle journal entry at position ${position} must be tagged "${prefix}_..."`);
+  }
+  if (!fs.existsSync(path.join(migrationsDir, `${entry.tag}.sql`))) {
+    throw new Error(`Missing migration file ${entry.tag}.sql named in the Drizzle journal`);
+  }
+  const previous = journal.entries[position - 1];
+  if (previous && !(Number(entry.when) > Number(previous.when))) {
+    throw new Error(
+      `Migration "${entry.tag}" (when ${entry.when}) is not later than "${previous.tag}" (when ${previous.when}). ` +
+        'The migrator would skip it on a database that already has the earlier one. ' +
+        'Merge main, delete this migration with its snapshot and journal entry, and generate it again.',
+    );
+  }
+});
+
 const lastEntry = journal.entries[journal.entries.length - 1];
 const prefix = String(lastEntry.idx).padStart(4, '0');
 const snapshotPath = path.join(migrationsDir, 'meta', `${prefix}_snapshot.json`);

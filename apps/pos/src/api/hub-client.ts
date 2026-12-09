@@ -184,12 +184,131 @@ import {
   ExcelImportCommitResponseSchema,
 } from '@mezon/contracts';
 import {
+  type CreateUserRequestDto,
+  CreateUserRequestSchema,
+  DeleteUserResponseSchema,
+  type ListUsersResponseDto,
+  ListUsersResponseSchema,
+  ResetUserPinRequestSchema,
+  type UnlockUserResponseDto,
+  UnlockUserResponseSchema,
+  type UpdateUserRequestDto,
+  UpdateUserRequestSchema,
+  type UserResponseDto,
+  UserResponseSchema,
+  CreateReceivingDraftRequestSchema,
+  CreateSupplierPaymentRequestSchema,
+  CreateSupplierRequestSchema,
+  type PostReceivingResponseDto,
+  PostReceivingResponseSchema,
+  type ReceivingDraftResponseDto,
+  ReceivingDraftResponseSchema,
+  type ReceivingDto,
+  ReceivingDtoSchema,
+  type ReceivingListResponseDto,
+  ReceivingListResponseSchema,
+  type SupplierLedgerMutationResponseDto,
+  SupplierLedgerMutationResponseSchema,
+  type SupplierListResponseDto,
+  SupplierListResponseSchema,
+  type SupplierMutationResponseDto,
+  SupplierMutationResponseSchema,
+} from '@mezon/contracts';
+import {
+  type FinalizeInventoryCountResponseDto,
+  FinalizeInventoryCountResponseSchema,
+  type InventoryCountDetailResponseDto,
+  InventoryCountDetailResponseSchema,
+  type ListCashierStockBalancesResponseDto,
+  ListCashierStockBalancesResponseSchema,
+  type ListStockValuationResponseDto,
+  ListStockValuationResponseSchema,
+  RecordInventoryCountLinesRequestSchema,
+  StartInventoryCountRequestSchema,
+} from '@mezon/contracts';
+import {
+  type ListWindowsPrintersResponseDto,
+  ListWindowsPrintersResponseSchema,
+  OpenCashDrawerRequestSchema,
+  type OpenCashDrawerResponseDto,
+  OpenCashDrawerResponseSchema,
+  type TestPrintResponseDto,
+  TestPrintResponseSchema,
+  UpdatePrinterSettingsRequestSchema,
+} from '@mezon/contracts';
+import {
+  CloseBusinessDayRequestSchema,
+  type CloseBusinessDayResponseDto,
+  CloseBusinessDayResponseSchema,
+  type DayCloseListResponseDto,
+  DayCloseListResponseSchema,
+} from '@mezon/contracts';
+import {
+  CreateOutboundStockMoveRequestSchema,
+  type CreateStockMovesResponseDto,
+  CreateStockMovesResponseSchema,
+  CreateSupplierReturnRequestSchema,
+  type CreateSupplierReturnResponseDto,
+  CreateSupplierReturnResponseSchema,
+} from '@mezon/contracts';
+import {
+  CreatePromotionRequestSchema,
+  type ListPromotionsResponseDto,
+  ListPromotionsResponseSchema,
+  type PromotionResponseDto,
+  PromotionResponseSchema,
+  UpdatePromotionRequestSchema,
+  DeletePromotionResponseSchema,
+} from '@mezon/contracts';
+import {
+  CancelOrderRequestSchema,
+  CreateOrderRequestSchema,
+  DeliverOrderRequestSchema,
+  type DeliverOrderResponseDto,
+  DeliverOrderResponseSchema,
+  type ListOrdersResponseDto,
+  ListOrdersResponseSchema,
+  type OrderActionResponseDto,
+  OrderActionResponseSchema,
+  RecordOrderAdvanceRequestSchema,
+} from '@mezon/contracts';
+import {
+  type ListBatchesResponseDto,
+  ListBatchesResponseSchema,
+  PaymentIntentDtoSchema,
+  UpdateShiftSettingsRequestSchema,
+  type UpdateShiftSettingsResponseDto,
+  UpdateShiftSettingsResponseSchema,
+} from '@mezon/contracts';
+import {
   type HubCloudStatusDto,
   HubCloudStatusSchema,
   HubPairCloudRequestSchema,
 } from '@mezon/contracts';
 import { z } from 'zod';
 import { normalizeLoopbackHubBaseUrl } from '../bridge.js';
+
+/** C36: GET /audit and /audit/verify (hub-local shapes, owner only). */
+const AuditListSchema = z.object({
+  entries: z.array(
+    z.object({
+      seq: z.string(),
+      eventType: z.string(),
+      actorUserId: z.string().nullable(),
+      entity: z.string(),
+      entityId: z.string().nullable(),
+      details: z.record(z.string(), z.unknown()),
+      createdAtMs: z.string(),
+    }),
+  ),
+});
+export type AuditListDto = z.infer<typeof AuditListSchema>;
+const AuditVerifySchema = z.object({
+  ok: z.boolean(),
+  checked: z.number(),
+  firstBrokenSeq: z.string().nullable(),
+});
+export type AuditVerifyDto = z.infer<typeof AuditVerifySchema>;
 
 export class HubApiError extends Error {
   readonly status: number;
@@ -374,6 +493,485 @@ export class HubApiClient {
       method: 'GET',
       path: '/auth/me',
       responseSchema: AuthMeResponseSchema,
+    });
+  }
+
+  // --- Staff (users) ---
+
+  async listUsers(): Promise<ListUsersResponseDto> {
+    return this.request({ method: 'GET', path: '/users', responseSchema: ListUsersResponseSchema });
+  }
+
+  async createUser(input: z.input<typeof CreateUserRequestSchema>): Promise<UserResponseDto> {
+    const body: CreateUserRequestDto = CreateUserRequestSchema.parse(input);
+    return this.request({
+      method: 'POST',
+      path: '/users',
+      body,
+      responseSchema: UserResponseSchema,
+    });
+  }
+
+  async updateUser(
+    userId: string,
+    input: z.input<typeof UpdateUserRequestSchema>,
+  ): Promise<UserResponseDto> {
+    const body: UpdateUserRequestDto = UpdateUserRequestSchema.parse(input);
+    return this.request({
+      method: 'PATCH',
+      path: `/users/${encodeURIComponent(userId)}`,
+      body,
+      responseSchema: UserResponseSchema,
+    });
+  }
+
+  async resetUserPin(userId: string, pin: string): Promise<{ readonly updated: true }> {
+    return this.request({
+      method: 'POST',
+      path: `/users/${encodeURIComponent(userId)}/pin`,
+      body: ResetUserPinRequestSchema.parse({ pin }),
+      responseSchema: z.object({ updated: z.literal(true) }),
+    });
+  }
+
+  async unlockUser(userId: string): Promise<UnlockUserResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/users/${encodeURIComponent(userId)}/unlock`,
+      responseSchema: UnlockUserResponseSchema,
+    });
+  }
+
+  async deleteUser(userId: string): Promise<{ readonly deleted: true }> {
+    return this.request({
+      method: 'DELETE',
+      path: `/users/${encodeURIComponent(userId)}`,
+      responseSchema: DeleteUserResponseSchema,
+    });
+  }
+
+  // --- C33: suppliers and goods receiving ---
+
+  async listSuppliers(query?: {
+    readonly q?: string;
+    readonly includeInactive?: boolean;
+    readonly limit?: number;
+  }): Promise<SupplierListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/suppliers',
+      query: {
+        q: query?.q !== undefined && query.q.trim() !== '' ? query.q.trim() : undefined,
+        includeInactive: query?.includeInactive,
+        limit: query?.limit ?? 100,
+      },
+      responseSchema: SupplierListResponseSchema,
+    });
+  }
+
+  async createSupplier(
+    input: z.input<typeof CreateSupplierRequestSchema>,
+  ): Promise<SupplierMutationResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/suppliers',
+      body: CreateSupplierRequestSchema.parse(input),
+      responseSchema: SupplierMutationResponseSchema,
+    });
+  }
+
+  async paySupplier(
+    supplierId: string,
+    input: z.input<typeof CreateSupplierPaymentRequestSchema>,
+  ): Promise<SupplierLedgerMutationResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/suppliers/${encodeURIComponent(supplierId)}/payments`,
+      body: CreateSupplierPaymentRequestSchema.parse(input),
+      responseSchema: SupplierLedgerMutationResponseSchema,
+    });
+  }
+
+  async listReceivings(query?: {
+    readonly limit?: number;
+    readonly offset?: number;
+  }): Promise<ReceivingListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/receivings',
+      query: { limit: query?.limit ?? 50, offset: query?.offset },
+      responseSchema: ReceivingListResponseSchema,
+    });
+  }
+
+  async getReceiving(receivingId: string): Promise<ReceivingDto> {
+    return this.request({
+      method: 'GET',
+      path: `/receivings/${encodeURIComponent(receivingId)}`,
+      responseSchema: ReceivingDtoSchema,
+    });
+  }
+
+  async createReceivingDraft(
+    input: z.input<typeof CreateReceivingDraftRequestSchema>,
+  ): Promise<ReceivingDraftResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/receiving-drafts',
+      body: CreateReceivingDraftRequestSchema.parse(input),
+      responseSchema: ReceivingDraftResponseSchema,
+    });
+  }
+
+  async postReceivingDraft(
+    draftId: string,
+    clientRequestId: string,
+  ): Promise<PostReceivingResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/receiving-drafts/${encodeURIComponent(draftId)}/post`,
+      body: { clientRequestId },
+      responseSchema: PostReceivingResponseSchema,
+    });
+  }
+
+  // --- C34: stock on hand and inventory counts ---
+
+  async listStockBalances(): Promise<ListCashierStockBalancesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/balances',
+      responseSchema: ListCashierStockBalancesResponseSchema,
+    });
+  }
+
+  async listStockValuation(): Promise<ListStockValuationResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/valuation',
+      responseSchema: ListStockValuationResponseSchema,
+    });
+  }
+
+  async startInventoryCount(
+    input: z.input<typeof StartInventoryCountRequestSchema>,
+  ): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/stock/inventory-counts',
+      body: StartInventoryCountRequestSchema.parse(input),
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async getInventoryCount(countId: string): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}`,
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async recordInventoryCountLines(
+    countId: string,
+    input: z.input<typeof RecordInventoryCountLinesRequestSchema>,
+  ): Promise<InventoryCountDetailResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/lines`,
+      body: RecordInventoryCountLinesRequestSchema.parse(input),
+      responseSchema: InventoryCountDetailResponseSchema,
+    });
+  }
+
+  async finalizeInventoryCount(countId: string): Promise<FinalizeInventoryCountResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/finalize`,
+      responseSchema: FinalizeInventoryCountResponseSchema,
+    });
+  }
+
+  async cancelInventoryCount(countId: string): Promise<{ readonly cancelled: true }> {
+    await this.request({
+      method: 'POST',
+      path: `/stock/inventory-counts/${encodeURIComponent(countId)}/cancel`,
+      responseSchema: z.object({ count: z.object({ id: z.string() }).passthrough() }),
+    });
+    return { cancelled: true };
+  }
+
+  // --- C36: reports section (day close, Excel, overdue debtors, audit) ---
+
+  async listDayCloses(query?: { readonly limit?: number }): Promise<DayCloseListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/day-closes',
+      query: { limit: query?.limit ?? 30 },
+      responseSchema: DayCloseListResponseSchema,
+    });
+  }
+
+  async closeBusinessDay(
+    input: z.input<typeof CloseBusinessDayRequestSchema>,
+  ): Promise<CloseBusinessDayResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/day-closes',
+      body: CloseBusinessDayRequestSchema.parse(input),
+      responseSchema: CloseBusinessDayResponseSchema,
+    });
+  }
+
+  async listOverdueCustomers(): Promise<CustomerListResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/customers/overdue',
+      query: { limit: 100 },
+      responseSchema: CustomerListResponseSchema,
+    });
+  }
+
+  async listAudit(limit = 200): Promise<AuditListDto> {
+    return this.request({
+      method: 'GET',
+      path: '/audit',
+      query: { limit },
+      responseSchema: AuditListSchema,
+    });
+  }
+
+  async verifyAudit(): Promise<AuditVerifyDto> {
+    return this.request({
+      method: 'GET',
+      path: '/audit/verify',
+      responseSchema: AuditVerifySchema,
+    });
+  }
+
+  /** An Excel (or any file) report as a Blob, with the session token; JSON errors as usual. */
+  async downloadFile(
+    path: string,
+    query?: Readonly<Record<string, string | undefined>>,
+  ): Promise<Blob> {
+    const rawBaseUrl = this.getBaseUrl();
+    if (!rawBaseUrl) {
+      throw new HubApiError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: 'Hub base URL is not ready',
+        isNetworkError: true,
+      });
+    }
+    const url = new URL(path, normalizeLoopbackHubBaseUrl(rawBaseUrl));
+    for (const [key, val] of Object.entries(query ?? {})) {
+      if (val !== undefined) url.searchParams.set(key, val);
+    }
+    const token = this.getToken();
+    let response: Response;
+    try {
+      response = await fetch(url.toString(), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+    } catch (err) {
+      throw new HubApiError({
+        status: 0,
+        code: 'NETWORK_ERROR',
+        message: err instanceof Error ? err.message : 'Network error',
+        isNetworkError: true,
+      });
+    }
+    if (!response.ok) {
+      let raw: unknown = null;
+      try {
+        raw = await response.json();
+      } catch {
+        raw = null;
+      }
+      const parsed = ApiErrorEnvelopeSchema.safeParse(raw);
+      throw new HubApiError({
+        status: response.status,
+        code: parsed.success ? parsed.data.error.code : `HTTP_${String(response.status)}`,
+        message: parsed.success
+          ? parsed.data.error.message
+          : `HTTP error ${String(response.status)}`,
+      });
+    }
+    return response.blob();
+  }
+
+  // --- C37: write-offs and supplier returns ---
+
+  async writeOffStock(
+    input: z.input<typeof CreateOutboundStockMoveRequestSchema>,
+  ): Promise<CreateStockMovesResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/stock/moves/out',
+      body: CreateOutboundStockMoveRequestSchema.parse(input),
+      responseSchema: CreateStockMovesResponseSchema,
+    });
+  }
+
+  async createSupplierReturn(
+    receivingId: string,
+    input: z.input<typeof CreateSupplierReturnRequestSchema>,
+  ): Promise<CreateSupplierReturnResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/receivings/${encodeURIComponent(receivingId)}/returns`,
+      body: CreateSupplierReturnRequestSchema.parse(input),
+      responseSchema: CreateSupplierReturnResponseSchema,
+    });
+  }
+
+  // --- C38: promotions ---
+
+  async listPromotions(): Promise<ListPromotionsResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/promotions',
+      responseSchema: ListPromotionsResponseSchema,
+    });
+  }
+
+  async createPromotion(
+    input: z.input<typeof CreatePromotionRequestSchema>,
+  ): Promise<PromotionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/promotions',
+      body: CreatePromotionRequestSchema.parse(input),
+      responseSchema: PromotionResponseSchema,
+    });
+  }
+
+  async updatePromotion(
+    id: string,
+    input: z.input<typeof UpdatePromotionRequestSchema>,
+  ): Promise<PromotionResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: `/promotions/${encodeURIComponent(id)}`,
+      body: UpdatePromotionRequestSchema.parse(input),
+      responseSchema: PromotionResponseSchema,
+    });
+  }
+
+  async deletePromotion(id: string): Promise<{ readonly deleted: true }> {
+    await this.request({
+      method: 'DELETE',
+      path: `/promotions/${encodeURIComponent(id)}`,
+      responseSchema: DeletePromotionResponseSchema,
+    });
+    return { deleted: true };
+  }
+
+  // --- C39: customer orders with an advance ---
+
+  async listOrders(query?: {
+    readonly status?: 'draft' | 'confirmed' | 'ready' | 'delivered' | 'cancelled';
+    readonly limit?: number;
+  }): Promise<ListOrdersResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/orders',
+      query: { status: query?.status, limit: query?.limit ?? 100 },
+      responseSchema: ListOrdersResponseSchema,
+    });
+  }
+
+  async createOrder(
+    input: z.input<typeof CreateOrderRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/orders',
+      body: CreateOrderRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async recordOrderAdvance(
+    orderId: string,
+    input: z.input<typeof RecordOrderAdvanceRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/advances`,
+      body: RecordOrderAdvanceRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async markOrderReady(orderId: string, clientRequestId: string): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/ready`,
+      body: { clientRequestId },
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  async deliverOrder(
+    orderId: string,
+    input: z.input<typeof DeliverOrderRequestSchema>,
+  ): Promise<DeliverOrderResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/deliver`,
+      body: DeliverOrderRequestSchema.parse(input),
+      responseSchema: DeliverOrderResponseSchema,
+    });
+  }
+
+  async cancelOrder(
+    orderId: string,
+    input: z.input<typeof CancelOrderRequestSchema>,
+  ): Promise<OrderActionResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: `/orders/${encodeURIComponent(orderId)}/cancel`,
+      body: CancelOrderRequestSchema.parse(input),
+      responseSchema: OrderActionResponseSchema,
+    });
+  }
+
+  // --- C40: batches, QR payments needing attention, shift cash limit ---
+
+  async listBatches(): Promise<ListBatchesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/stock/batches',
+      query: { limit: 200 },
+      responseSchema: ListBatchesResponseSchema,
+    });
+  }
+
+  async listPaymentsNeedingAttention(): Promise<{ readonly intents: PaymentIntentDto[] }> {
+    return this.request({
+      method: 'GET',
+      path: '/payments/attention',
+      responseSchema: z.object({ intents: z.array(PaymentIntentDtoSchema) }),
+    });
+  }
+
+  async refundPaymentIntent(id: string): Promise<{ readonly intent: PaymentIntentDto }> {
+    return this.request({
+      method: 'POST',
+      path: `/payments/intents/${encodeURIComponent(id)}/refund`,
+      responseSchema: z.object({ intent: PaymentIntentDtoSchema }),
+    });
+  }
+
+  async updateShiftSettings(
+    input: z.input<typeof UpdateShiftSettingsRequestSchema>,
+  ): Promise<UpdateShiftSettingsResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: '/shifts/settings',
+      body: UpdateShiftSettingsRequestSchema.parse(input),
+      responseSchema: UpdateShiftSettingsResponseSchema,
     });
   }
 
@@ -1029,6 +1627,46 @@ export class HubApiClient {
       method: 'GET',
       path: '/printer/settings',
       responseSchema: PrinterSettingsResponseSchema,
+    });
+  }
+
+  // --- C35: printer setup ---
+
+  async updatePrinterSettings(
+    input: z.input<typeof UpdatePrinterSettingsRequestSchema>,
+  ): Promise<PrinterSettingsResponseDto> {
+    return this.request({
+      method: 'PATCH',
+      path: '/printer/settings',
+      body: UpdatePrinterSettingsRequestSchema.parse(input),
+      responseSchema: PrinterSettingsResponseSchema,
+    });
+  }
+
+  async listWindowsPrinters(): Promise<ListWindowsPrintersResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/printer/windows-printers',
+      responseSchema: ListWindowsPrintersResponseSchema,
+    });
+  }
+
+  async testPrint(): Promise<TestPrintResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/printer/test-print',
+      responseSchema: TestPrintResponseSchema,
+    });
+  }
+
+  async openCashDrawer(
+    input: z.input<typeof OpenCashDrawerRequestSchema>,
+  ): Promise<OpenCashDrawerResponseDto> {
+    return this.request({
+      method: 'POST',
+      path: '/printer/cash-drawer/open',
+      body: OpenCashDrawerRequestSchema.parse(input),
+      responseSchema: OpenCashDrawerResponseSchema,
     });
   }
 
