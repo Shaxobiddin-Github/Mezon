@@ -15,6 +15,7 @@ import { STAFF_WORK_SETTINGS } from '../platform/staff-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { shopSettingDefinitions } from '../shop-settings.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
+import { TICKET_SETTINGS } from '../tickets/ticket-settings.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
 
@@ -168,6 +169,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(TICKET_SETTINGS),
       ...all(LEGAL_SETTINGS),
       ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),

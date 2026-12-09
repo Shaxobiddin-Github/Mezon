@@ -43,6 +43,7 @@ import {
   CloudLedgerStore,
   CloudPaymentStore,
   CloudSettingsStore,
+  CloudTicketStore,
   CloudShopStore,
   IdentityStore,
   CloudEventWriter,
@@ -111,7 +112,7 @@ import type { CloudConfig } from './config.js';
 import { type LoginCodeSender, TestLoginCodeSender } from './identity/code-sender.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS, renderTemplate } from './messaging/templates.js';
 import { registerIdentityRoutes } from './identity/identity-routes.js';
-import { IdentityService } from './identity/identity-service.js';
+import { IdentityError, IdentityService } from './identity/identity-service.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from './identity/policy.js';
 import { AccountTokenService } from './identity/tokens.js';
 import { consentMembershipKinds, registerLegalRoutes } from './legal/legal-routes.js';
@@ -130,6 +131,10 @@ import { PaymeMerchantApi } from './payments/payme-merchant.js';
 import { registerPaymeRoutes } from './payments/payme-routes.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
+import { createTicketOperatorGuard } from './tickets/operator-guard.js';
+import { type TicketRoutesDeps, registerTicketRoutes } from './tickets/ticket-routes.js';
+import { TicketService } from './tickets/ticket-service.js';
+import { loadTicketPolicy } from './tickets/ticket-settings.js';
 import { createSettingsRegistry, loadIdentityPolicy } from './settings/definitions.js';
 import { SecretBox } from './settings/secret-box.js';
 import { SettingsService } from './settings/settings-service.js';
@@ -1283,6 +1288,8 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     ...(options.cloudKassaFetch ? { fetchFn: options.cloudKassaFetch } : {}),
   });
+  // Operators of the ticket desk are platform staff; without the panel there is no operator side.
+  let ticketOperator: TicketRoutesDeps['operator'];
   // Platform superadmin panel: its own database role and pool, its own token secret and audience.
   if (isPlatformEnabled(config) && config.platformJwtSecret !== undefined) {
     const platformConn =
@@ -1305,6 +1312,12 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
       const platformJwt = new PlatformJwtService(config.platformJwtSecret);
       const platformStore = new PlatformStore(platformConn.pool, idGen);
+      ticketOperator = createTicketOperatorGuard({
+        platformJwt,
+        store: platformStore,
+        allowedIps: config.platformAllowedIps,
+        clock,
+      });
       registerPlatformRoutes(app, {
         config,
         platformSecret: config.platformJwtSecret,
@@ -1351,9 +1364,10 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     business: new CloudBusinessStore(conn.pool, () => idGen.nextId()),
   });
   // Phase 0: unified account (phone + one-time code). Absent until a code channel is configured.
+  let identityService: IdentityService | undefined;
   if (config.identityCodeChannel !== 'off' || options.loginCodeSender) {
     const httpPolicy = { ...DEFAULT_IDENTITY_POLICY, ...options.identityPolicy };
-    const identityService = new IdentityService({
+    const identity = new IdentityService({
       store: new IdentityStore(conn.pool),
       tokens: new AccountTokenService(config.jwtSecret),
       sender: options.loginCodeSender ?? new TestLoginCodeSender(),
@@ -1409,10 +1423,11 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       idGen,
       clock,
     });
-    registerIdentityRoutes(app, { policy: httpPolicy, service: identityService });
+    identityService = identity;
+    registerIdentityRoutes(app, { policy: httpPolicy, service: identity });
     registerLegalRoutes(app, {
       service: legal,
-      authenticate: (token) => identityService.authenticate(token),
+      authenticate: (token) => identity.authenticate(token),
       clock,
     });
     // Phase 1: a person applies to become a driver (issue #87). Closed until
@@ -1420,7 +1435,7 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     registerDriverRoutes(app, {
       store: new CloudDriverStore(conn.pool),
       settings,
-      authenticate: (token) => identityService.authenticate(token),
+      authenticate: (token) => identity.authenticate(token),
       documentBox: driverDocumentBox,
       idGen,
       clock,
@@ -1435,6 +1450,32 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       },
     });
   }
+  // Complaints and requests (specification 11.4). Registered always; every route answers
+  // 404 TICKETS_OFF until `support.tickets.enabled` is switched on.
+  registerTicketRoutes(app, {
+    service: new TicketService({
+      store: new CloudTicketStore(conn.pool, () => idGen.nextId()),
+      policy: () => loadTicketPolicy(settings),
+      clock,
+    }),
+    clock,
+    resolveAccount: async (req) => {
+      const header = req.headers.authorization;
+      if (!identityService || !header?.startsWith('Bearer ')) return null;
+      try {
+        const who = await identityService.authenticate(header.slice(7).trim());
+        return {
+          accountId: who.account.id,
+          name: who.account.displayName,
+          memberships: who.memberships,
+        };
+      } catch (err) {
+        if (err instanceof IdentityError) return null;
+        throw err;
+      }
+    },
+    ...(ticketOperator ? { operator: ticketOperator } : {}),
+  });
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.
   const toParkedDto = (r: CloudParkedEventRecord): CloudParkedEventDto => ({
     id: parseUuidV7(r.id),
