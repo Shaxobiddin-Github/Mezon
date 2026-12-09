@@ -410,4 +410,147 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     );
     expect(foreign.statusCode).toBe(404);
   });
+  it('merchant settings: fulfilment modes and minimum order, per business and per branch', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const storeA = await withPgTenantContext(adminConn.pool, orgA, async (_tx, c) => {
+      const r = await c.query<{ id: string }>(
+        'SELECT id FROM cloud_stores WHERE organization_id = $1 ORDER BY created_at_ms LIMIT 1',
+        [orgA],
+      );
+      return r.rows[0].id;
+    });
+    const storeB = await withPgTenantContext(adminConn.pool, orgB, async (_tx, c) => {
+      const r = await c.query<{ id: string }>(
+        'SELECT id FROM cloud_stores WHERE organization_id = $1 LIMIT 1',
+        [orgB],
+      );
+      return r.rows[0].id;
+    });
+    type View = { key: string; value: unknown; source: string; storeValue: unknown };
+    const list = async (q = '') =>
+      (
+        JSON.parse((await call('GET', `/api/v1/admin/settings${q}`, undefined, h)).payload) as {
+          settings: View[];
+        }
+      ).settings;
+    const modes = (await list()).find((x) => x.key === 'shop.fulfilment.modes');
+    expect(modes).toMatchObject({ value: ['pickup', 'delivery'], source: 'default' });
+    // Platform-only keys are not offered and cannot be set from the cabinet.
+    expect((await list()).some((x) => x.key === 'identity.code.length')).toBe(false);
+    const foreignKey = await call(
+      'PUT',
+      '/api/v1/admin/settings/identity.code.length',
+      { value: 6 },
+      h,
+    );
+    expect(foreignKey.statusCode).toBe(404);
+    const badValue = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.fulfilment.modes',
+      { value: ['ship'] },
+      h,
+    );
+    expect(badValue.statusCode).toBe(400);
+    const otherBranch = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.fulfilment.modes',
+      { value: ['pickup'], storeId: storeB },
+      h,
+    );
+    expect(otherBranch.statusCode).toBe(400);
+    expect(JSON.parse(otherBranch.payload)).toMatchObject({ code: 'STORE_NOT_FOUND' });
+
+    // The business offers pickup only.
+    const org = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.fulfilment.modes',
+      { value: ['pickup'] },
+      h,
+    );
+    expect(org.statusCode, org.payload).toBe(200);
+    expect(JSON.parse(org.payload)).toMatchObject({ setting: { source: 'organization' } });
+    let pub = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+      shop: { fulfilmentModes: string[]; minOrderTotal: string };
+    };
+    expect(pub.shop).toMatchObject({ fulfilmentModes: ['pickup'], minOrderTotal: '0' });
+    const delivery = await call(
+      'POST',
+      '/api/v1/public/shops/non-uyi/orders',
+      order([{ productId: productA, qty: '1000' }], {
+        fulfilment: 'delivery',
+        address: 'Bozor yonida 5',
+      }),
+    );
+    expect(delivery.statusCode).toBe(400);
+    expect(JSON.parse(delivery.payload)).toMatchObject({ code: 'FULFILMENT_NOT_OFFERED' });
+
+    // The shop's branch overrides it: delivery only there.
+    const branch = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.fulfilment.modes',
+      { value: ['delivery'], storeId: storeA },
+      h,
+    );
+    expect(branch.statusCode, branch.payload).toBe(200);
+    expect(
+      (await list(`?storeId=${storeA}`)).find((x) => x.key === 'shop.fulfilment.modes'),
+    ).toMatchObject({
+      value: ['delivery'],
+      source: 'store',
+      storeValue: ['delivery'],
+    });
+    const pickup = await call(
+      'POST',
+      '/api/v1/public/shops/non-uyi/orders',
+      order([{ productId: productA, qty: '1000' }]),
+    );
+    expect(JSON.parse(pickup.payload)).toMatchObject({ code: 'FULFILMENT_NOT_OFFERED' });
+
+    // Minimum order 20 000 so'm: one loaf (10 000) is refused, two pass.
+    const min = await call(
+      'PUT',
+      '/api/v1/admin/settings/shop.orders.min_total_tiyin',
+      { value: 2_000_000 },
+      h,
+    );
+    expect(min.statusCode, min.payload).toBe(200);
+    pub = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as typeof pub;
+    expect(pub.shop.minOrderTotal).toBe('2000000');
+    const small = await call(
+      'POST',
+      '/api/v1/public/shops/non-uyi/orders',
+      order([{ productId: productA, qty: '1000' }], {
+        fulfilment: 'delivery',
+        address: 'Bozor yonida 5',
+      }),
+    );
+    expect(small.statusCode).toBe(400);
+    expect(JSON.parse(small.payload)).toMatchObject({ code: 'ORDER_BELOW_MINIMUM' });
+    const enough = await call(
+      'POST',
+      '/api/v1/public/shops/non-uyi/orders',
+      order([{ productId: productA, qty: '2000' }], {
+        fulfilment: 'delivery',
+        address: 'Bozor yonida 5',
+      }),
+    );
+    expect(enough.statusCode, enough.payload).toBe(201);
+
+    // Clearing the overrides brings the defaults back.
+    for (const [key, storeId] of [
+      ['shop.fulfilment.modes', storeA],
+      ['shop.fulfilment.modes', null],
+      ['shop.orders.min_total_tiyin', null],
+    ] as const) {
+      const r = await call(
+        'PUT',
+        `/api/v1/admin/settings/${key}`,
+        { value: null, ...(storeId ? { storeId } : {}) },
+        h,
+      );
+      expect(r.statusCode, r.payload).toBe(200);
+    }
+    pub = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as typeof pub;
+    expect(pub.shop).toMatchObject({ fulfilmentModes: ['pickup', 'delivery'], minOrderTotal: '0' });
+  });
 });

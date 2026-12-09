@@ -485,4 +485,182 @@ describePg('@mezon/cloud - T2.7b cabinet writes (price) through the event writer
       .staff;
     expect(staff.map((u) => u.username)).toEqual(['ega_hub']);
   });
+  it('a business without a kassa keeps its catalog in the cabinet: add, edit, delete', async () => {
+    // Tokens are signed directly: the earlier tests used up the login rate limit of this minute.
+    const jwt = new CloudJwtService('cabinet-test-jwt-secret-at-least-32-chars');
+    const headers = {
+      authorization: `Bearer ${await jwt.signAccessToken({ sub: ownerA, org: orgA, role: 'owner', name: 'kab_a' })}`,
+    };
+    const create = (payload: Record<string, unknown>) =>
+      server.inject({ method: 'POST', url: '/api/v1/admin/products', headers, payload });
+
+    const res = await create({
+      name: '  Osh   (katta) ',
+      unit: 'dona',
+      price: '4500000',
+      categoryName: 'Taomlar',
+      barcodes: ['4006381333931'],
+    });
+    expect(res.statusCode, res.payload).toBe(201);
+    const { productId } = JSON.parse(res.payload) as { productId: string };
+    const [row] = await q<{
+      name: string;
+      sale_price: string;
+      unlimited: boolean;
+      category_id: string;
+      vat_rate_bp: number;
+    }>(
+      `SELECT name, sale_price::text AS sale_price, unlimited, category_id, vat_rate_bp
+         FROM products WHERE id = $1`,
+      [productId],
+    );
+    // Without a kassa stock is not counted by default; tax fields stay empty for the catalog's tax
+    // editor to fill.
+    expect(row).toMatchObject({
+      name: 'Osh (katta)',
+      sale_price: '4500000',
+      unlimited: true,
+      vat_rate_bp: 0,
+    });
+    const [cat] = await q<{ name: string }>('SELECT name FROM categories WHERE id = $1', [
+      row.category_id,
+    ]);
+    expect(cat.name).toBe('Taomlar');
+    const bc = await q<{ barcode: string }>(
+      'SELECT barcode FROM product_barcodes WHERE product_id = $1 AND deleted_at_ms IS NULL',
+      [productId],
+    );
+    expect(bc).toEqual([{ barcode: '4006381333931' }]);
+    const pc = await q<{ old_price: string | null; reason: string }>(
+      'SELECT old_price::text AS old_price, reason FROM price_changes WHERE product_id = $1',
+      [productId],
+    );
+    expect(pc).toEqual([{ old_price: null, reason: 'initial_price' }]);
+    // Everything went into the organization stream, so a kassa connected later pulls it.
+    const ev = await q<{ entity: string }>(
+      `SELECT DISTINCT entity FROM cloud_sync_events
+        WHERE organization_id = $1 AND store_id = $1 AND entity_id = ANY($2::uuid[])`,
+      [orgA, [productId, row.category_id]],
+    );
+    expect(ev.map((e) => e.entity).sort()).toEqual(['categories', 'products']);
+
+    // The same category name is reused, a taken barcode or bad unit is refused.
+    const second = await create({
+      name: 'Somsa',
+      unit: 'dona',
+      price: '800000',
+      categoryName: 'taomlar',
+    });
+    expect(second.statusCode, second.payload).toBe(201);
+    const secondId = (JSON.parse(second.payload) as { productId: string }).productId;
+    const [secondRow] = await q<{ category_id: string }>(
+      'SELECT category_id FROM products WHERE id = $1',
+      [secondId],
+    );
+    expect(secondRow.category_id).toBe(row.category_id);
+    const dup = await create({
+      name: 'Boshqa',
+      unit: 'dona',
+      price: '1',
+      barcodes: ['4006381333931'],
+    });
+    expect(dup.statusCode).toBe(409);
+    expect((await create({ name: 'X', unit: 'quti', price: '1' })).statusCode).toBe(400);
+    expect((await create({ name: ' ', unit: 'dona', price: '1' })).statusCode).toBe(400);
+
+    // Edit: name, stock counting and price at once; the price change is in the history.
+    const edit = await server.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/products/${productId}`,
+      headers,
+      payload: { name: 'Osh', unlimited: false, price: '5000000' },
+    });
+    expect(edit.statusCode, edit.payload).toBe(200);
+    expect(JSON.parse(edit.payload)).toMatchObject({ changed: true });
+    const [edited] = await q<{
+      name: string;
+      unlimited: boolean;
+      sale_price: string;
+      category_id: string;
+    }>(
+      'SELECT name, unlimited, sale_price::text AS sale_price, category_id FROM products WHERE id = $1',
+      [productId],
+    );
+    expect(edited).toEqual({
+      name: 'Osh',
+      unlimited: false,
+      sale_price: '5000000',
+      category_id: row.category_id,
+    });
+    const hist = await q<{ old_price: string }>(
+      `SELECT old_price::text AS old_price FROM price_changes
+        WHERE product_id = $1 AND old_price IS NOT NULL`,
+      [productId],
+    );
+    expect(hist).toEqual([{ old_price: '4500000' }]);
+    const same = await server.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/products/${productId}`,
+      headers,
+      payload: { name: 'Osh' },
+    });
+    expect(JSON.parse(same.payload)).toMatchObject({ changed: false });
+
+    const details = await server.inject({
+      method: 'GET',
+      url: `/api/v1/admin/products/details?ids=${productId}`,
+      headers,
+    });
+    expect(JSON.parse(details.payload)).toMatchObject({
+      items: [
+        { productId, categoryName: 'Taomlar', unlimited: false, barcodes: ['4006381333931'] },
+      ],
+    });
+    const cats = await server.inject({ method: 'GET', url: '/api/v1/admin/categories', headers });
+    expect(JSON.parse(cats.payload)).toMatchObject({ categories: [{ name: 'Taomlar' }] });
+
+    // A token of another organization cannot touch it.
+    const foreign = await server.inject({
+      method: 'PATCH',
+      url: `/api/v1/admin/products/${productId}`,
+      headers: {
+        authorization: `Bearer ${await jwt.signAccessToken({ sub: ownerA, org: orgB, role: 'owner', name: 'x' })}`,
+      },
+      payload: { name: 'Buzildi' },
+    });
+    expect([403, 404]).toContain(foreign.statusCode);
+    const [stillOsh] = await q<{ name: string }>('SELECT name FROM products WHERE id = $1', [
+      productId,
+    ]);
+    expect(stillOsh.name).toBe('Osh');
+
+    // Delete tombstones the product and its barcode; the barcode is free again.
+    const del = await server.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/products/${productId}`,
+      headers,
+    });
+    expect(del.statusCode, del.payload).toBe(200);
+    const [gone] = await q<{ deleted: boolean }>(
+      'SELECT deleted_at_ms IS NOT NULL AS deleted FROM products WHERE id = $1',
+      [productId],
+    );
+    expect(gone.deleted).toBe(true);
+    const again = await create({
+      name: 'Osh 2',
+      unit: 'dona',
+      price: '1',
+      barcodes: ['4006381333931'],
+    });
+    expect(again.statusCode, again.payload).toBe(201);
+    expect(
+      (
+        await server.inject({
+          method: 'DELETE',
+          url: `/api/v1/admin/products/${variantProduct}`,
+          headers,
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
 });

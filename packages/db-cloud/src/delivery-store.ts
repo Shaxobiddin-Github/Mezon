@@ -291,6 +291,59 @@ export class CloudDeliveryStore {
   }
 
   /**
+   * Orders of every merchant that sit in `status` past their deadline, oldest first. Only the
+   * two ids come back: the order itself is then read and moved inside its own organization.
+   */
+  async listPastDeadline(
+    status: DeliveryOrderStatus,
+    nowMs: UnixMs,
+    limit: number,
+  ): Promise<{ organizationId: UuidV7; orderId: string }[]> {
+    const res = await this.pool.query<{ organization_id: string; order_id: string }>(
+      'SELECT organization_id, order_id FROM delivery_orders_past_deadline($1, $2, $3)',
+      [status, nowMs, limit],
+    );
+    return res.rows.map((r) => ({
+      organizationId: r.organization_id as UuidV7,
+      orderId: r.order_id,
+    }));
+  }
+
+  /**
+   * The merchant's orders, newest first. `before` is the `createdAtMs` of the last row of the
+   * previous page.
+   */
+  async listOrders(
+    organizationId: UuidV7,
+    filter: {
+      readonly statuses?: readonly DeliveryOrderStatus[];
+      readonly storeId?: string;
+      readonly beforeCreatedAtMs?: bigint;
+      readonly limit: number;
+    },
+  ): Promise<DeliveryOrderRow[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<OrderSqlRow>(
+        `SELECT * FROM delivery_orders
+          WHERE organization_id = $1
+            AND ($2::text[] IS NULL OR status = ANY($2::text[]))
+            AND ($3::uuid IS NULL OR store_id = $3::uuid)
+            AND ($4::bigint IS NULL OR created_at_ms < $4::bigint)
+          ORDER BY created_at_ms DESC, id DESC
+          LIMIT $5`,
+        [
+          organizationId,
+          filter.statuses && filter.statuses.length > 0 ? [...filter.statuses] : null,
+          filter.storeId ?? null,
+          filter.beforeCreatedAtMs ?? null,
+          Math.max(1, Math.min(200, filter.limit)),
+        ],
+      );
+      return res.rows.map(toOrder);
+    });
+  }
+
+  /**
    * Moves an order to another status. The row is locked first and `decide` sees the locked
    * state, so two requests that arrive together cannot both pass: the second one decides on
    * what the first one left. The status change and its journal row commit together.

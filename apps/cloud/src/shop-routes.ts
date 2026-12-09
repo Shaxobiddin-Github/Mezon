@@ -10,6 +10,7 @@ import {
   type ShopOrderDto,
 } from '@mezon/contracts';
 import type {
+  CloudBusinessStore,
   CloudShopStore,
   CloudTelegramStore,
   ShopOrderRow,
@@ -18,10 +19,13 @@ import type {
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { TelegramClient } from '@mezon/drivers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { SettingsService } from './settings/settings-service.js';
+import { SHOP_SETTINGS } from './shop-settings.js';
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 
 const ERROR_STATUS: Partial<Record<string, number>> = {
+  ORDER_BELOW_MINIMUM: 400,
   VALIDATION_ERROR: 400,
   INVALID_UNIT_QUANTITY: 400,
   INSUFFICIENT_STOCK: 409,
@@ -109,8 +113,35 @@ export function registerShopRoutes(
     readonly telegramClient: TelegramClient | null;
     readonly requireAdminAuth: (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
     readonly clock: { nowMs(): UnixMs };
+    /** Merchant rules (fulfilment modes, minimum order); defaults apply without it. */
+    readonly settings?: SettingsService;
+    readonly business?: CloudBusinessStore;
   },
 ): void {
+  /** The shop's rules in force: the branch's own value, else the organization's, else default. */
+  const shopRules = async (shop: { organizationId: UuidV7; storeId: string }) => {
+    if (o.settings === undefined) {
+      return {
+        fulfilmentModes: SHOP_SETTINGS.fulfilmentModes.defaultValue,
+        minOrderTotalTiyin: BigInt(SHOP_SETTINGS.minOrderTotalTiyin.defaultValue),
+      };
+    }
+    let regionId: string | null = null;
+    if (o.business !== undefined) {
+      try {
+        const branch = await o.business.getBranch(shop.organizationId, parseUuidV7(shop.storeId));
+        regionId = branch?.regionId ?? null;
+      } catch {
+        regionId = null;
+      }
+    }
+    const ctx = { organizationId: shop.organizationId, storeId: shop.storeId, regionId };
+    const [fulfilmentModes, minTotal] = await Promise.all([
+      o.settings.get(SHOP_SETTINGS.fulfilmentModes, ctx),
+      o.settings.get(SHOP_SETTINGS.minOrderTotalTiyin, ctx),
+    ]);
+    return { fulfilmentModes, minOrderTotalTiyin: BigInt(minTotal) };
+  };
   const fail = (reply: FastifyReply, err: unknown) => {
     if (err instanceof DomainError) {
       const status = ERROR_STATUS[err.code];
@@ -145,6 +176,7 @@ export function registerShopRoutes(
       if (settings === null)
         return reply.code(404).send({ error: 'NOT_FOUND', code: 'SHOP_NOT_FOUND' });
       const products = await o.store.listProducts(shop.organizationId, shop.storeId, true);
+      const rules = await shopRules(shop);
       const body: PublicShopResponseDto = {
         shop: {
           slug: settings.slug,
@@ -152,6 +184,8 @@ export function registerShopRoutes(
           phone: settings.phone,
           address: settings.address,
           about: settings.about,
+          fulfilmentModes: [...rules.fulfilmentModes],
+          minOrderTotal: rules.minOrderTotalTiyin.toString(),
         },
         products: products.map((p) => ({
           id: p.productId,
@@ -203,6 +237,15 @@ export function registerShopRoutes(
       const body = PlaceShopOrderRequestSchema.safeParse(req.body);
       if (!body.success) return bad(reply);
       const d = body.data;
+      const rules = await shopRules(shop);
+      if (!rules.fulfilmentModes.includes(d.fulfilment)) {
+        return reply.code(400).send({
+          error: 'FULFILMENT_NOT_OFFERED',
+          code: 'FULFILMENT_NOT_OFFERED',
+          message: 'This shop does not offer this way of getting the order',
+          details: { offered: rules.fulfilmentModes },
+        });
+      }
       if (d.fulfilment === 'delivery' && (d.address ?? '').length < 5) {
         return bad(reply, 'Address is required for delivery');
       }
@@ -226,6 +269,7 @@ export function registerShopRoutes(
           lines,
           accessTokenHash: sha256(accessToken),
           nowMs: o.clock.nowMs(),
+          minTotalTiyin: rules.minOrderTotalTiyin,
         });
       } catch (err) {
         return fail(reply, err);

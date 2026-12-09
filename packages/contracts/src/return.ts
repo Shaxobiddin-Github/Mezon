@@ -14,6 +14,7 @@ import {
   PositiveBoundedMoneyStringSchema,
   SaleLineDtoSchema,
   SalePaymentDtoSchema,
+  SalePaymentMethodSchema,
 } from './sale.js';
 import { SignedBigIntStringSchema } from './stock.js';
 
@@ -289,7 +290,8 @@ export const SaleListItemSchema = z.strictObject({
   lineCount: z.number().int().nonnegative(),
   status: z.enum(['completed', 'voided']),
   returnedTotal: BigIntStringSchema,
-  paymentMethods: z.array(PaymentMethodSchema),
+  /** C39: a handed-over order's sale also carries `advance` (the deposit taken earlier). */
+  paymentMethods: z.array(SalePaymentMethodSchema),
 });
 export type SaleListItemDto = z.infer<typeof SaleListItemSchema>;
 
