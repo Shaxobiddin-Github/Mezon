@@ -59,6 +59,12 @@ export const deliveryOrders = cloudSchemaRegistry.defineTable(
     index('idx_delivery_orders_store_time').on(self.organizationId, self.storeId, self.createdAtMs),
     index('idx_delivery_orders_courier').on(self.courierAccountId, self.status),
     index('idx_delivery_orders_deadline').on(self.deadlineAtMs),
+    // Anti-fraud counts earlier orders of one phone.
+    index('idx_delivery_orders_phone').on(
+      self.organizationId,
+      self.customerPhone,
+      self.createdAtMs,
+    ),
     check('chk_delivery_orders_status', sql`${self.status} IN ${STATUSES}`),
     check('chk_delivery_orders_source', sql`${self.source} IN ('customer', 'operator', 'cashier')`),
     check('chk_delivery_orders_kind', sql`${self.kind} ~ '^[a-z][a-z0-9_]{1,39}$'`),

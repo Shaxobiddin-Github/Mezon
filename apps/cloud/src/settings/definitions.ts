@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ADDRESS_SECRETS, addressSettingDefinitions } from '../addresses/address-settings.js';
 import { CATALOG_CONTROL_SETTINGS } from '../catalog/catalog-control.js';
+import { antifraudSettingDefinitions } from '../antifraud/antifraud-settings.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
 import { driverSettingDefinitions } from '../drivers/driver-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
@@ -185,6 +186,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...ledgerSettingDefinitions(),
       ...(shopSettingDefinitions as readonly SettingDefinition<unknown>[]),
       ...chatSettingDefinitions(),
+      ...antifraudSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS);
