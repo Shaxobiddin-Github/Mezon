@@ -68,6 +68,31 @@ export interface PlatformRoutesOptions {
   readonly settings?: SettingsService;
   /** Called after an organization's status changed, so the API stops trusting a cached status. */
   readonly onOrganizationStatusChanged?: (organizationId: UuidV7) => void;
+  /** Other panel modules add their routes here, behind the same session and audit journal. */
+  readonly extend?: (ctx: PlatformRouteContext) => void;
+}
+
+type PlatformPreHandler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+
+/** What a panel module needs to add routes of its own. */
+export interface PlatformRouteContext {
+  /** A live panel session. */
+  readonly guarded: { readonly preHandler: PlatformPreHandler[] };
+  /** A live panel session and a code typed within the last few minutes. */
+  readonly confirmed: { readonly preHandler: PlatformPreHandler[] };
+  readonly actorOf: (req: FastifyRequest) => { readonly id: UuidV7; readonly login: string };
+  readonly audit: (
+    req: FastifyRequest,
+    actor: { readonly id: UuidV7 | null; readonly login: string },
+    action: string,
+    outcome: PlatformAuditOutcome,
+    target?: {
+      readonly orgId?: string | null;
+      readonly type?: string | null;
+      readonly id?: string | null;
+    },
+    details?: Readonly<Record<string, string | number | boolean | null>>,
+  ) => Promise<void>;
 }
 
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
@@ -1993,4 +2018,6 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
       }),
     });
   });
+
+  o.extend?.({ guarded, confirmed, actorOf, audit });
 }

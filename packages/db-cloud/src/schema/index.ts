@@ -61,3 +61,4 @@ export { ledgerEntries, ledgerDayClosings } from './ledger-tables.js';
 export { paymentTransactions } from './payment-tables.js';
 export { orderChatMessages, orderChatReads } from './chat-tables.js';
 export { antifraudFlags } from './antifraud-tables.js';
+export { riskFundPayouts } from './finance-tables.js';

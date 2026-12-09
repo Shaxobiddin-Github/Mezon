@@ -31,6 +31,7 @@ import {
   AdminReadStore,
   CloudAddressStore,
   CloudTelegramStore,
+  CloudFinanceStore,
   CloudLicenceStore,
   CloudAuthStore,
   CloudBusinessStore,
@@ -135,6 +136,8 @@ import { registerClickRoutes } from './payments/click-routes.js';
 import { ClickShopApi } from './payments/click-shop.js';
 import { PaymeMerchantApi } from './payments/payme-merchant.js';
 import { registerPaymeRoutes } from './payments/payme-routes.js';
+import { registerFinanceRoutes } from './finance/finance-routes.js';
+import { FinanceService } from './finance/finance.js';
 import { EventRecorder, PLATFORM_EVENTS } from './runtime/events.js';
 import { registerRuntimeRoutes } from './runtime/runtime-routes.js';
 import { createTicketOperatorGuard } from './tickets/operator-guard.js';
@@ -1352,6 +1355,17 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
         legal,
         settings,
+        // Money reports and the risk fund (specification 14.1, 14.2); off until switched on.
+        extend: (ctx) =>
+          registerFinanceRoutes(
+            app,
+            ctx,
+            new FinanceService({
+              store: new CloudFinanceStore(platformConn.pool, () => idGen.nextId()),
+              settings,
+              clock,
+            }),
+          ),
       });
       // Phase 1: platform staff approve, return or block drivers (issue #87).
       registerDriverReviewRoutes(app, {

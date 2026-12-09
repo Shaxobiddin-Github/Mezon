@@ -7,6 +7,7 @@ import { driverSettingDefinitions } from '../drivers/driver-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
 import { ledgerSettingDefinitions } from '../delivery/ledger.js';
 import { chatSettingDefinitions } from '../chat/chat-settings.js';
+import { financeSettingDefinitions } from '../finance/finance.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
 import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
@@ -187,6 +188,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...(shopSettingDefinitions as readonly SettingDefinition<unknown>[]),
       ...chatSettingDefinitions(),
       ...antifraudSettingDefinitions(),
+      ...financeSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS);
