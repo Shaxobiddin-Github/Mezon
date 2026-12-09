@@ -12,18 +12,18 @@ guzar-monitor --status          # barcha qiymatlar va hozir xato bo'lgan tekshir
 
 ## Ogohlantirish qoidalari
 
-| Tekshiruv | Qachon xato | Chegara (`/etc/guzar-autodeploy.env` da o'zgartirish mumkin) |
-| --- | --- | --- |
-| `site` | `https://<domen>/` 200 emas | - |
-| `health` | `/health/ready` ok emas (API yoki baza) | - |
-| `container-*` | postgres, cloud, caddy ishlamayapti | `MONITOR_CONTAINERS` |
-| `disk` | disk band foizi chegaradan yuqori | `MONITOR_DISK_MAX_PERCENT=90` |
-| `backup` | oxirgi backup eski | `MONITOR_BACKUP_MAX_HOURS=26` |
-| `restore-test` | tiklash sinovi uzoq vaqt o'tmagan | `MONITOR_RESTORE_TEST_MAX_DAYS=8` |
-| `cert` | SSL sertifikat tugashiga oz qolgan | `MONITOR_CERT_MIN_DAYS=14` |
-| `autodeploy` | yangi commit ishlamadi, server eski versiyada | - |
-| `sync-parked` | kassadan kelgan hodisalar navbatda kutib qolgan | `MONITOR_PARKED_MAX=50`, `MONITOR_PARKED_MAX_AGE_MIN=60` |
-| `telegram-queue` | bot xabarlari yetkazilmayapti | `MONITOR_TG_FAILED_MAX_24H=5` |
+| Tekshiruv        | Qachon xato                                     | Chegara (`/etc/guzar-autodeploy.env` da o'zgartirish mumkin) |
+| ---------------- | ----------------------------------------------- | ------------------------------------------------------------ |
+| `site`           | `https://<domen>/` 200 emas                     | -                                                            |
+| `health`         | `/health/ready` ok emas (API yoki baza)         | -                                                            |
+| `container-*`    | postgres, cloud, caddy ishlamayapti             | `MONITOR_CONTAINERS`                                         |
+| `disk`           | disk band foizi chegaradan yuqori               | `MONITOR_DISK_MAX_PERCENT=90`                                |
+| `backup`         | oxirgi backup eski                              | `MONITOR_BACKUP_MAX_HOURS=26`                                |
+| `restore-test`   | tiklash sinovi uzoq vaqt o'tmagan               | `MONITOR_RESTORE_TEST_MAX_DAYS=8`                            |
+| `cert`           | SSL sertifikat tugashiga oz qolgan              | `MONITOR_CERT_MIN_DAYS=14`                                   |
+| `autodeploy`     | yangi commit ishlamadi, server eski versiyada   | -                                                            |
+| `sync-parked`    | kassadan kelgan hodisalar navbatda kutib qolgan | `MONITOR_PARKED_MAX=50`, `MONITOR_PARKED_MAX_AGE_MIN=60`     |
+| `telegram-queue` | bot xabarlari yetkazilmayapti                   | `MONITOR_TG_FAILED_MAX_24H=5`                                |
 
 Xabar ketma-ket 2 ta tekshiruvda (taxminan 10 daqiqa) xato bo'lgandan keyin keladi
 (`MONITOR_FAIL_AFTER`). Muammo davom etsa, har 6 soatda eslatiladi (`MONITOR_REMIND_HOURS`).
