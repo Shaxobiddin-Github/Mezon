@@ -254,6 +254,8 @@ describePg('@mezon/cloud - anti-fraud in PostgreSQL', { timeout: 30_000 }, () =>
     now += 25n * 3_600_000n;
     await place({ customerPhone: phone });
     expect(await flagsOf(phone)).toEqual(['orders_per_phone@new']);
+    // The rule stays on for this merchant; the tests below place several orders per phone.
+    await set(ANTIFRAUD_SETTINGS.ordersPerPhoneThreshold.key, 0);
   });
 
   it("counts the customer's own cancellations, not the merchant's", async () => {

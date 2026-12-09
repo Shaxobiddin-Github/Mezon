@@ -32,6 +32,7 @@ const rules: LedgerRules = {
   merchantLargeFromTiyin: 3_000_000,
   merchantOwnCourierFeeTiyin: 100_000,
   riskFundShareBp: 2000,
+  onlineCourierFeeSource: 'merchant_cash',
   dayOffsetMin: 300,
 };
 const ORG = '01940000-0000-7000-8000-00000000aaaa';
@@ -119,7 +120,8 @@ describe('@mezon/cloud - delivery money lines', () => {
     }
     // An own courier buys nothing: the goods are the shop's own.
     expect(ledgerLinesFor(order({ status: 'on_the_way', courierKind: 'own' }), rules)).toEqual([]);
-    expect(ledgerLinesFor(order({ paymentMethod: 'payme' }), rules)).toEqual([]);
+    // An order nobody carries yet has no money lines, however it is paid.
+    expect(ledgerLinesFor(order({ paymentMethod: 'payme', courierKind: null }), rules)).toEqual([]);
   });
 
   it('counts the day by local time', () => {
@@ -127,6 +129,47 @@ describe('@mezon/cloud - delivery money lines', () => {
     const at = unixMsFromBigInt(BigInt(Date.UTC(2026, 11, 3, 19, 30)));
     expect(businessDayOf(at, 300)).toBe('2026-12-04');
     expect(businessDayOf(at, 0)).toBe('2026-12-03');
+  });
+
+  it('keeps the customer money out of the courier pocket when the order is paid online', () => {
+    const o = order({ paymentMethod: 'payme' });
+    const pickedUp = ledgerLinesFor({ ...o, status: 'on_the_way' }, rules);
+    const delivered = ledgerLinesFor(o, rules);
+    const all = [...pickedUp, ...delivered];
+    expect(total(pickedUp)).toBe(0n);
+    expect(total(delivered)).toBe(0n);
+    // The customer paid 95 000 to the merchant's own Payme; the courier never held it.
+    expect(sumOf(all, 'customer', null)).toBe(-9_500_000n);
+    expect(sumOf(all, 'bank', ORG)).toBe(9_500_000n);
+    // The driver got the whole delivery fee from the merchant and owes the platform fee.
+    expect(sumOf(all, 'courier_cash', DRIVER)).toBe(1_000_000n);
+    expect(sumOf(all, 'merchant_cash', ORG)).toBe(-1_000_000n);
+    expect(sumOf(all, 'courier_balance', DRIVER)).toBe(-100_000n);
+    expect(sumOf(all, 'merchant_account', ORG)).toBe(-200_000n);
+    expect(sumOf(all, 'platform_income', null) + sumOf(all, 'risk_fund', null)).toBe(300_000n);
+
+    // The other setting: nothing at the counter, the fee reaches the driver's balance on
+    // delivery and the merchant owes it to the platform together with its own fee.
+    const byPayout = { ...rules, onlineCourierFeeSource: 'payout' } as const;
+    expect(ledgerLinesFor({ ...o, status: 'on_the_way' }, byPayout)).toEqual([]);
+    const paidOut = ledgerLinesFor(o, byPayout);
+    expect(total(paidOut)).toBe(0n);
+    expect(sumOf(paidOut, 'courier_cash', DRIVER)).toBe(0n);
+    expect(sumOf(paidOut, 'merchant_cash', ORG)).toBe(0n);
+    expect(sumOf(paidOut, 'courier_balance', DRIVER)).toBe(900_000n);
+    expect(sumOf(paidOut, 'merchant_account', ORG)).toBe(-1_200_000n);
+    expect(sumOf(paidOut, 'bank', ORG)).toBe(9_500_000n);
+    // The setting does not touch a cash order.
+    expect(ledgerLinesFor(order(), byPayout)).toEqual(ledgerLinesFor(order(), rules));
+
+    // The merchant's own courier: no cash moves at all, only the merchant's platform fee.
+    const own = order({ paymentMethod: 'click', courierKind: 'own', courierAccountId: OWN });
+    expect(ledgerLinesFor({ ...own, status: 'on_the_way' }, rules)).toEqual([]);
+    expect(ledgerLinesFor({ ...own, status: 'closed' }, rules)).toEqual([]);
+    const ownDelivered = ledgerLinesFor(own, rules);
+    expect(total(ownDelivered)).toBe(0n);
+    expect(sumOf(ownDelivered, 'courier_cash', OWN)).toBe(0n);
+    expect(sumOf(ownDelivered, 'merchant_account', ORG)).toBe(-100_000n);
   });
 });
 

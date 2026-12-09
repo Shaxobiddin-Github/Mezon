@@ -115,8 +115,157 @@ export const DISPATCH_SETTINGS = {
   }),
 } as const;
 
+/** Courier discipline (specification 6.3). Refusing an offer is never punished. */
+export const DISCIPLINE_SETTINGS = {
+  missedOffersOffline: defineSetting({
+    key: 'delivery.discipline.missed_offers_offline',
+    group: 'Haydovchi intizomi',
+    title:
+      "Ketma-ket shuncha taklif javobsiz qolsa haydovchi avtomatik oflayn bo'ladi (0 = o'chiq)",
+    schema: z.number().int().min(0).max(100),
+    defaultValue: 3,
+    // One clock serves every region, so this is a platform-wide number.
+    scopes: [],
+  }),
+} as const;
+
+const NO_COURIER_GROUP = 'Haydovchi topilmasa';
+const tiyin = z.number().int().min(0).max(1_000_000_000);
+
+/**
+ * What happens while nobody takes an order (specification 6.2). Every time and amount is the
+ * specification's proposal, to be measured in the pilot.
+ */
+export const NO_COURIER_SETTINGS = {
+  dispatcherAlertSec: defineSetting({
+    key: 'delivery.no_courier.dispatcher_alert_sec',
+    group: NO_COURIER_GROUP,
+    title: "Qidiruv boshidan shuncha soniyada buyurtma dispetcherda qizil bo'ladi",
+    schema: z.number().int().min(10).max(86_400),
+    defaultValue: 120,
+    scopes: ['region'],
+  }),
+  customerChoiceSec: defineSetting({
+    key: 'delivery.no_courier.customer_choice_sec',
+    group: NO_COURIER_GROUP,
+    title: 'Qidiruv boshidan shuncha soniyada xaridorga tanlov beriladi',
+    schema: z.number().int().min(10).max(86_400),
+    defaultValue: 360,
+    scopes: ['region'],
+  }),
+  autoCancelSec: defineSetting({
+    key: 'delivery.no_courier.auto_cancel_sec',
+    group: NO_COURIER_GROUP,
+    title:
+      'Qidiruv boshidan shuncha soniyada buyurtma avtomatik bekor qilinadi (0 = bekor qilinmaydi)',
+    schema: z.number().int().min(0).max(86_400),
+    defaultValue: 960,
+    scopes: ['region', 'organization'],
+  }),
+  cancelReason: defineSetting({
+    key: 'delivery.no_courier.cancel_reason',
+    group: NO_COURIER_GROUP,
+    title: "Avtomatik bekor qilish sababi (bekor qilish sabablari ro'yxatidagi kalit)",
+    schema: z.string().regex(/^[a-z][a-z0-9_]{0,59}$/),
+    defaultValue: 'no_courier',
+    scopes: ['region'],
+  }),
+  compensationBp: defineSetting({
+    key: 'delivery.no_courier.prepared_compensation_bp',
+    group: NO_COURIER_GROUP,
+    title:
+      "Tayyorlab bo'lingan buyurtma bekor bo'lsa sotuvchiga jamg'armadan qoplama (tovar summasidan, 5000 = 50%)",
+    schema: z.number().int().min(0).max(10_000),
+    defaultValue: 5000,
+    scopes: ['region'],
+  }),
+  compensationKinds: defineSetting({
+    key: 'delivery.no_courier.compensation_kinds',
+    group: NO_COURIER_GROUP,
+    title: 'Qoplama beriladigan buyurtma turlari',
+    schema: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/)).max(20),
+    defaultValue: ['food'],
+    scopes: ['region'],
+  }),
+  dispatcherBonusTiyin: defineSetting({
+    key: 'delivery.no_courier.dispatcher_bonus_tiyin',
+    group: NO_COURIER_GROUP,
+    title: "Dispetcher qo'shadigan ustama, platforma hisobidan (tiyin)",
+    schema: tiyin,
+    defaultValue: 300_000,
+    scopes: ['region'],
+  }),
+  dispatcherBonusDailyMax: defineSetting({
+    key: 'delivery.no_courier.dispatcher_bonus_daily_max',
+    group: NO_COURIER_GROUP,
+    title: "Dispetcher ustamasi: kuniga eng ko'pi (dona)",
+    schema: z.number().int().min(0).max(10_000),
+    defaultValue: 20,
+    scopes: ['region'],
+  }),
+  customerBonusTiyin: defineSetting({
+    key: 'delivery.no_courier.customer_bonus_tiyin',
+    group: NO_COURIER_GROUP,
+    title: "Xaridor o'zi qo'shadigan ustama (tiyin)",
+    schema: tiyin,
+    defaultValue: 200_000,
+    scopes: ['region'],
+  }),
+  customerExtraWaitSec: defineSetting({
+    key: 'delivery.no_courier.customer_extra_wait_sec',
+    group: NO_COURIER_GROUP,
+    title: 'Xaridor "yana kutaman" desa qo\'shiladigan vaqt (soniya)',
+    schema: z.number().int().min(0).max(86_400),
+    defaultValue: 600,
+    scopes: ['region'],
+  }),
+} as const;
+
+export interface NoCourierRules {
+  readonly dispatcherAlertSec: number;
+  readonly customerChoiceSec: number;
+  readonly autoCancelSec: number;
+  readonly cancelReason: string;
+  readonly compensationBp: number;
+  readonly compensationKinds: readonly string[];
+}
+
+export async function loadNoCourierRules(
+  settings: SettingsService,
+  context: SettingContext = {},
+): Promise<NoCourierRules> {
+  const s = NO_COURIER_SETTINGS;
+  const [
+    dispatcherAlertSec,
+    customerChoiceSec,
+    autoCancelSec,
+    cancelReason,
+    compensationBp,
+    compensationKinds,
+  ] = await Promise.all([
+    settings.get(s.dispatcherAlertSec, context),
+    settings.get(s.customerChoiceSec, context),
+    settings.get(s.autoCancelSec, context),
+    settings.get(s.cancelReason, context),
+    settings.get(s.compensationBp, context),
+    settings.get(s.compensationKinds, context),
+  ]);
+  return {
+    dispatcherAlertSec,
+    customerChoiceSec,
+    autoCancelSec,
+    cancelReason,
+    compensationBp,
+    compensationKinds,
+  };
+}
+
 export function dispatchSettingDefinitions(): SettingDefinition<unknown>[] {
-  return Object.values(DISPATCH_SETTINGS);
+  return [
+    ...Object.values(DISPATCH_SETTINGS),
+    ...Object.values(NO_COURIER_SETTINGS),
+    ...Object.values(DISCIPLINE_SETTINGS),
+  ];
 }
 
 export interface DispatchRules {

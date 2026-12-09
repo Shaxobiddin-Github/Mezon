@@ -23,6 +23,10 @@ export const CartPanel: React.FC<{
   readonly lines: readonly CartLine[];
   readonly total: bigint;
   readonly initialForm: CheckoutForm;
+  /** What the merchant offers; the form shows only these. */
+  readonly fulfilmentModes?: readonly ('pickup' | 'delivery')[];
+  /** Smallest goods total in tiyin; 0 = none. */
+  readonly minOrderTotal?: bigint;
   readonly sending: boolean;
   readonly error: string | null;
   readonly onClose: () => void;
@@ -35,6 +39,8 @@ export const CartPanel: React.FC<{
   lines,
   total,
   initialForm,
+  fulfilmentModes = ['pickup', 'delivery'],
+  minOrderTotal = 0n,
   sending,
   error,
   onClose,
@@ -53,7 +59,8 @@ export const CartPanel: React.FC<{
   const nameBad = form.name.trim().length < 2;
   const phoneBad = !isValidPhone(form.phone);
   const addressBad = form.fulfilment === 'delivery' && form.address.trim().length < 3;
-  const invalid = nameBad || phoneBad || addressBad;
+  const belowMinimum = total < minOrderTotal;
+  const invalid = nameBad || phoneBad || addressBad || belowMinimum;
   const count = lines.length;
 
   const place = () => {
@@ -214,8 +221,8 @@ export const CartPanel: React.FC<{
 
             <section className="space-y-2.5">
               <h3 className="text-sm font-bold text-slate-900">{t('shop.public.receive')}</h3>
-              <div className="grid grid-cols-2 gap-2">
-                {(['pickup', 'delivery'] as const).map((f) => {
+              <div className={`grid gap-2 ${fulfilmentModes.length > 1 ? 'grid-cols-2' : ''}`}>
+                {fulfilmentModes.map((f) => {
                   const on = form.fulfilment === f;
                   return (
                     <button
@@ -288,6 +295,14 @@ export const CartPanel: React.FC<{
               {formatSom(total.toString())}
             </span>
           </div>
+          {belowMinimum && (
+            <p
+              className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800"
+              data-testid="shop-below-minimum"
+            >
+              {t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) })}
+            </p>
+          )}
           {error && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
               {error}
@@ -296,8 +311,9 @@ export const CartPanel: React.FC<{
           {step === 'cart' ? (
             <button
               type="button"
-              className="h-12 w-full rounded-2xl bg-indigo-600 text-base font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              className="h-12 w-full rounded-2xl bg-indigo-600 text-base font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
               data-testid="shop-to-checkout"
+              disabled={belowMinimum}
               onClick={() => setStep('checkout')}
             >
               {t('shop.public.toCheckout')}

@@ -11,7 +11,7 @@ import type {
 import { type UnixMs, type UuidV7, unixMsFromBigInt } from '@mezon/domain';
 import type { SettingsService } from '../settings/settings-service.js';
 import { buildDispatchPlan, pickCouriers, stepDispatch } from './dispatch-plan.js';
-import { type DispatchStage, loadDispatchRules } from './dispatch-settings.js';
+import { DISCIPLINE_SETTINGS, type DispatchStage, loadDispatchRules } from './dispatch-settings.js';
 import { type GeoPoint, loadDeliveryPricingRules } from './pricing.js';
 
 /**
@@ -114,7 +114,17 @@ export class DispatchService {
   async tick(limit = 100): Promise<number> {
     const due = await this.o.store.listDueOrderIds(this.o.clock.nowMs(), limit);
     for (const orderId of due) await this.tickOrder(orderId);
+    await this.putUnresponsiveOffline();
     return due.length;
+  }
+
+  /**
+   * A courier who leaves several offers in a row unanswered is not at the phone: such a courier
+   * goes offline, so orders stop waiting on them, and switches back on by hand. Returns who.
+   */
+  async putUnresponsiveOffline(): Promise<string[]> {
+    const missed = await this.o.settings.get(DISCIPLINE_SETTINGS.missedOffersOffline, {});
+    return this.o.store.putUnresponsiveOffline(missed, this.o.clock.nowMs());
   }
 
   async accept(courierAccountId: string, orderId: string): Promise<AcceptOfferResult> {

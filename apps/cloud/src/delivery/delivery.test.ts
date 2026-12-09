@@ -91,6 +91,115 @@ describe('@mezon/cloud - delivery price', () => {
     });
   });
 
+  // 2026-12-04 12:00 in Tashkent (UTC+5).
+  const noon = Date.UTC(2026, 11, 4, 7, 0);
+  const tariffRules = (tariffs: unknown): DeliveryPricingRules => ({
+    ...rules,
+    tariffs: DELIVERY_PRICING_SETTINGS.tariffs.schema.parse(tariffs),
+  });
+
+  it('prices by the tariff of the service kind and transport, the most exact one first', () => {
+    const r = tariffRules([
+      { method: { type: 'fixed', feeTiyin: 500_000 } },
+      { serviceKind: 'parcel', method: { type: 'fixed', feeTiyin: 600_000 } },
+      {
+        serviceKind: 'parcel',
+        vehicleKind: 'car',
+        method: { type: 'base_per_km', baseTiyin: 800_000, perKmTiyin: 200_000, includedM: 1000 },
+      },
+    ]);
+    const total = (kind: string, vehicleKind?: string) => {
+      const q = quoteDelivery({ distanceM: 3500, kind, vehicleKind, nowMs: noon }, r);
+      return q.status === 'ok' ? q.totalTiyin : q.status;
+    };
+    expect(total('goods')).toBe(500_000);
+    expect(total('parcel')).toBe(600_000);
+    expect(total('parcel', 'bike')).toBe(600_000);
+    // 800 000 + 2.5 km past the included kilometre at 200 000 a kilometre.
+    expect(total('parcel', 'car')).toBe(1_300_000);
+    // Without a tariff that fits, the plain distance tiers stay.
+    expect(
+      quoteDelivery(
+        { distanceM: 3500, kind: 'goods', nowMs: noon },
+        tariffRules([{ serviceKind: 'parcel', method: { type: 'fixed', feeTiyin: 1 } }]),
+      ),
+    ).toMatchObject({ totalTiyin: 1_000_000 });
+  });
+
+  it('switches to a new tariff only from its start, and keeps the price inside its limits', () => {
+    const r = tariffRules([
+      { method: { type: 'fixed', feeTiyin: 500_000 } },
+      {
+        effectiveFromMs: noon + 1000,
+        method: { type: 'fixed', feeTiyin: 900_000 },
+        minTiyin: 1_000_000,
+        maxTiyin: 1_200_000,
+      },
+    ]);
+    expect(quoteDelivery({ distanceM: 100, nowMs: noon }, r)).toMatchObject({
+      totalTiyin: 500_000,
+    });
+    expect(quoteDelivery({ distanceM: 100, nowMs: noon + 1000 }, r)).toMatchObject({
+      baseFeeTiyin: 900_000,
+      totalTiyin: 1_000_000,
+    });
+    expect(quoteDelivery({ distanceM: 100, weightG: 20_000, nowMs: noon + 1000 }, r)).toMatchObject(
+      { totalTiyin: 1_200_000 },
+    );
+    expect(() =>
+      tariffRules([{ method: { type: 'fixed', feeTiyin: 1 }, minTiyin: 2, maxTiyin: 1 }]),
+    ).toThrow();
+  });
+
+  it('leaves a negotiated tariff and a distance past its tiers to the dispatcher', () => {
+    expect(
+      quoteDelivery(
+        { distanceM: 500, nowMs: noon },
+        tariffRules([{ method: { type: 'negotiated' } }]),
+      ),
+    ).toEqual({ status: 'needs_dispatcher', distanceM: 500 });
+    expect(
+      quoteDelivery(
+        { distanceM: 2100, nowMs: noon },
+        tariffRules([{ method: { type: 'tiers', tiers: [{ upToM: 2000, feeTiyin: 1 }] } }]),
+      ),
+    ).toEqual({ status: 'needs_dispatcher', distanceM: 2100 });
+  });
+
+  it('adds the floor, rush and night surcharges only where they are switched on', () => {
+    const on: DeliveryPricingRules = {
+      ...rules,
+      floorSurchargeTiyin: 100_000,
+      floorFreeFloors: 1,
+      urgentSurchargeTiyin: 300_000,
+      nightSurchargeTiyin: 200_000,
+      nightFromMinute: 1320,
+      nightToMinute: 360,
+      timezone: 'Asia/Tashkent',
+    };
+    const night = Date.UTC(2026, 11, 4, 18, 30); // 23:30 in Tashkent
+    const input = { distanceM: 1000, floor: 4, urgent: true };
+    expect(quoteDelivery({ ...input, nowMs: night }, on)).toMatchObject({
+      surcharges: [
+        { kind: 'floor', amountTiyin: 300_000 },
+        { kind: 'urgent', amountTiyin: 300_000 },
+        { kind: 'night', amountTiyin: 200_000 },
+      ],
+      totalTiyin: 1_500_000,
+    });
+    expect(quoteDelivery({ ...input, nowMs: noon }, on)).toMatchObject({ totalTiyin: 1_300_000 });
+    // 05:59 is still night, 06:00 is not.
+    const at = (h: number, m: number) =>
+      quoteDelivery({ distanceM: 1000, nowMs: Date.UTC(2026, 11, 4, h - 5, m) }, on);
+    expect(at(5, 59)).toMatchObject({ totalTiyin: 900_000 });
+    expect(at(6, 0)).toMatchObject({ totalTiyin: 700_000 });
+    // Off by default: the same order costs the plain tier.
+    expect(quoteDelivery({ ...input, nowMs: night }, rules)).toMatchObject({
+      surcharges: [],
+      totalTiyin: 700_000,
+    });
+  });
+
   it('estimates the road from the straight line', () => {
     // One thousandth of a degree of latitude is about 111 m anywhere on Earth.
     const m = straightLineMeters({ lat: 40.1, lon: 67.84 }, { lat: 40.11, lon: 67.84 });

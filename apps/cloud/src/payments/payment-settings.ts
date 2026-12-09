@@ -15,6 +15,9 @@ export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 export const PAYMENT_ENVIRONMENTS = ['sandbox', 'live'] as const;
 export type PaymentEnvironment = (typeof PAYMENT_ENVIRONMENTS)[number];
 
+export const PAYMENT_CONTRACT_MODES = ['seller', 'platform'] as const;
+export type PaymentContractMode = (typeof PAYMENT_CONTRACT_MODES)[number];
+
 const mxik = z.string().regex(/^[0-9]{17}$/);
 const packageCode = z.string().regex(/^[0-9]{1,20}$/);
 
@@ -46,6 +49,41 @@ function providerSettings(provider: PaymentProvider) {
 export const PAYMENT_SETTINGS = {
   payme: providerSettings('payme'),
   click: providerSettings('click'),
+  /**
+   * Who holds the contract with Click and Payme (addendum 28.8). `seller`: every shop has its own
+   * contract and the money goes straight to the shop. `platform`: one contract of the platform,
+   * which then settles with the shops. The second mode makes the platform a holder of other
+   * people's money, so choosing it is not enough: see `platformContractLegalOpinion`.
+   */
+  contractMode: defineSetting<PaymentContractMode>({
+    key: 'payments.contract_mode',
+    group: GROUP,
+    title: 'Click va Payme shartnomasi kimda (seller: har bir sotuvchida, platform: platformada)',
+    schema: z.enum(PAYMENT_CONTRACT_MODES),
+    defaultValue: 'seller',
+    scopes: ['region'],
+  }),
+  /**
+   * The lock of the platform mode: until the lawyer's written opinion is recorded here, the
+   * platform mode stays off whatever `contractMode` says. Platform scope only.
+   */
+  platformContractLegalOpinion: defineSetting({
+    key: 'payments.platform_contract.legal_opinion',
+    group: GROUP,
+    title: 'Platforma shartnomasi rejimi uchun yurist xulosasi (olinganmi, hujjat raqami, sanasi)',
+    schema: z.strictObject({
+      received: z.boolean(),
+      /** Number or name of the written opinion. */
+      reference: z.string().trim().min(1).max(200).nullable(),
+      /** `YYYY-MM-DD`. */
+      date: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable(),
+    }),
+    defaultValue: { received: false, reference: null, date: null },
+    scopes: [],
+  }),
   /**
    * Both providers send every paid line to the tax system, so the delivery fee needs its own
    * classifier code. Empty until the accountant names it; online payment of a delivery order
@@ -106,9 +144,37 @@ export const PAYMENT_SECRETS: readonly SecretDefinition[] = PAYMENT_PROVIDERS.fl
 export const paymentSecretKey = (provider: PaymentProvider, environment: PaymentEnvironment) =>
   `payments.${provider}.${environment}.credentials`;
 
+export interface PaymentContractState {
+  /** The mode in force. */
+  readonly mode: PaymentContractMode;
+  /** The mode that was asked for in the settings. */
+  readonly requested: PaymentContractMode;
+  /** The platform mode was asked for but the lawyer's opinion is not recorded. */
+  readonly lockedByLegal: boolean;
+}
+
+/**
+ * Which contract mode is in force here. The platform mode needs both the choice and a recorded
+ * legal opinion with its reference and date; anything less is the per-seller mode, so nobody
+ * switches it on by accident.
+ */
+export async function resolvePaymentContractMode(
+  settings: SettingsService,
+  context: SettingContext = {},
+): Promise<PaymentContractState> {
+  const [requested, opinion] = await Promise.all([
+    settings.get(PAYMENT_SETTINGS.contractMode, context),
+    settings.get(PAYMENT_SETTINGS.platformContractLegalOpinion, {}),
+  ]);
+  const cleared = opinion.received && opinion.reference !== null && opinion.date !== null;
+  const mode = requested === 'platform' && cleared ? 'platform' : 'seller';
+  return { mode, requested, lockedByLegal: requested === 'platform' && !cleared };
+}
+
 export interface PaymentProviderState {
   readonly provider: PaymentProvider;
   readonly environment: PaymentEnvironment;
+  readonly contractMode: PaymentContractMode;
   /** Switched on for this place and merchant. */
   readonly enabled: boolean;
   /** Credentials of the chosen environment are stored. */
@@ -122,17 +188,23 @@ export async function loadPaymentProviders(
   settings: SettingsService,
   context: SettingContext = {},
 ): Promise<PaymentProviderState[]> {
+  const contract = await resolvePaymentContractMode(settings, context);
   return Promise.all(
     PAYMENT_PROVIDERS.map(async (provider) => {
       const [enabled, environment] = await Promise.all([
         settings.get(PAYMENT_SETTINGS[provider].enabled, context),
         settings.get(PAYMENT_SETTINGS[provider].environment, context),
       ]);
-      const secret = await settings.getSecret(paymentSecretKey(provider, environment), context);
+      const secret = await settings.getSecret(
+        paymentSecretKey(provider, environment),
+        // Under the platform's contract a shop's own keys are not used.
+        contract.mode === 'platform' ? {} : context,
+      );
       const hasCredentials = secret !== null && secret !== '';
       return {
         provider,
         environment,
+        contractMode: contract.mode,
         enabled,
         hasCredentials,
         available: enabled && hasCredentials,
