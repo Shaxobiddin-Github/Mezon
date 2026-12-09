@@ -5,6 +5,7 @@ import {
   OneTimeSecret,
   StatusBadge,
   askReason,
+  can,
   describePlatformError,
   formatMs,
   label,
@@ -79,42 +80,71 @@ export const PlatformUsersView: React.FC = () => {
                 <p className="text-xs text-slate-500">
                   {u.login ?? '—'} · {label('platform.role', u.role)} · {u.organizationName ?? ''}
                 </p>
+                <p className="text-xs text-slate-500">
+                  {u.activeSessions === 0
+                    ? t('platform.user.noSessions')
+                    : t('platform.user.sessions', {
+                        count: u.activeSessions,
+                        time: formatMs(u.lastSessionAtMs),
+                      })}
+                </p>
               </div>
               <StatusBadge status={u.status} />
-              <button
-                type="button"
-                className="text-xs font-semibold text-indigo-700"
-                onClick={() => {
-                  const reason = askReason(t('platform.user.confirmReset', { name: u.username }));
-                  if (!reason) return;
-                  void run(async () => {
-                    const res = await platformApi.resetUserPassword(orgId, u.id, reason);
-                    setSecret({
-                      title: t('platform.user.resetDone', { name: u.username }),
-                      login: u.login,
-                      secret: res.temporaryPassword,
-                    });
-                  });
-                }}
-              >
-                {t('platform.user.reset')}
-              </button>
-              <button
-                type="button"
-                className="text-xs font-semibold text-red-600"
-                onClick={() => {
-                  const block = u.status === 'active';
-                  const reason = askReason(
-                    t(block ? 'platform.user.confirmBlock' : 'platform.user.confirmUnblock', {
-                      name: u.username,
-                    }),
-                  );
-                  if (reason)
-                    void run(() => platformApi.setUserBlocked(orgId, u.id, block, reason));
-                }}
-              >
-                {t(u.status === 'active' ? 'platform.block' : 'platform.unblock')}
-              </button>
+              {can('support') && (
+                <>
+                  {u.activeSessions !== 0 && (
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-indigo-700"
+                      onClick={() => {
+                        const reason = askReason(
+                          t('platform.user.confirmSessions', { name: u.username }),
+                        );
+                        if (reason)
+                          void run(() => platformApi.revokeUserSessions(orgId, u.id, reason));
+                      }}
+                    >
+                      {t('platform.user.endSessions')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-indigo-700"
+                    onClick={() => {
+                      const reason = askReason(
+                        t('platform.user.confirmReset', { name: u.username }),
+                      );
+                      if (!reason) return;
+                      void run(async () => {
+                        const res = await platformApi.resetUserPassword(orgId, u.id, reason);
+                        setSecret({
+                          title: t('platform.user.resetDone', { name: u.username }),
+                          login: u.login,
+                          secret: res.temporaryPassword,
+                        });
+                      });
+                    }}
+                  >
+                    {t('platform.user.reset')}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-red-600"
+                    onClick={() => {
+                      const block = u.status === 'active';
+                      const reason = askReason(
+                        t(block ? 'platform.user.confirmBlock' : 'platform.user.confirmUnblock', {
+                          name: u.username,
+                        }),
+                      );
+                      if (reason)
+                        void run(() => platformApi.setUserBlocked(orgId, u.id, block, reason));
+                    }}
+                  >
+                    {t(u.status === 'active' ? 'platform.block' : 'platform.unblock')}
+                  </button>
+                </>
+              )}
             </div>
           );
         })}

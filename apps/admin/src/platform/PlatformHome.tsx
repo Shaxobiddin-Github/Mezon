@@ -3,6 +3,7 @@ import { t } from '@mezon/i18n';
 import {
   type PlatformAttention,
   type PlatformAuditEntry,
+  type PlatformHealth,
   type PlatformTotals,
   platformApi,
 } from './api.js';
@@ -37,6 +38,76 @@ const Section: React.FC<{
   </section>
 );
 
+const Fact: React.FC<{ readonly title: string; readonly value: string }> = ({ title, value }) => (
+  <div className="px-4 py-3">
+    <p className="text-xs text-slate-500">{title}</p>
+    <p className="font-semibold text-slate-900">{value}</p>
+  </div>
+);
+
+function duration(sec: number): string {
+  const days = Math.floor(sec / 86_400);
+  const hours = Math.floor((sec % 86_400) / 3600);
+  const minutes = Math.floor((sec % 3600) / 60);
+  if (days !== 0) return t('platform.health.days', { days, hours });
+  if (hours !== 0) return t('platform.health.hours', { hours, minutes });
+  return t('platform.health.minutes', { minutes });
+}
+
+function megabytes(bytes: number): string {
+  const mb = bytes / 1_048_576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+/** The service itself: this API process and the database. Warnings come from the server. */
+const HealthCard: React.FC<{ readonly health: PlatformHealth }> = ({ health }) => {
+  const db = health.database;
+  const bad = health.warnings.filter((w) => w !== 'api_restarted');
+  return (
+    <section className={`card ${bad.length !== 0 ? 'border-red-300' : ''}`}>
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3">
+        <h2 className="flex-1 font-bold text-slate-900">{t('platform.health.title')}</h2>
+        <span
+          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+            bad.length !== 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+          }`}
+        >
+          {t(bad.length !== 0 ? 'platform.health.attention' : 'platform.health.ok')}
+        </span>
+      </div>
+      {health.warnings.length !== 0 && (
+        <ul className="space-y-1 border-b border-slate-100 px-4 py-3 text-sm">
+          {health.warnings.map((w) => (
+            <li key={w} className={w === 'api_restarted' ? 'text-amber-700' : 'text-red-700'}>
+              {label('platform.health.warning', w)}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid grid-cols-2 divide-slate-100 md:grid-cols-5">
+        <Fact title={t('platform.health.uptime')} value={duration(health.api.uptimeSec)} />
+        <Fact title={t('platform.health.memory')} value={`${health.api.memoryMb} MB`} />
+        <Fact
+          title={t('platform.health.dbLatency')}
+          value={db.ok && db.latencyMs !== undefined ? `${db.latencyMs} ms` : '—'}
+        />
+        <Fact
+          title={t('platform.health.dbSize')}
+          value={typeof db.sizeBytes === 'number' ? megabytes(db.sizeBytes) : '—'}
+        />
+        <Fact
+          title={t('platform.health.dbConnections')}
+          value={
+            typeof db.connections === 'number' && typeof db.maxConnections === 'number'
+              ? `${db.connections} / ${db.maxConnections}`
+              : '—'
+          }
+        />
+      </div>
+    </section>
+  );
+};
+
 /**
  * The panel's first screen: the platform in numbers and what needs an operator's eye right now
  * (registers that went silent, licences about to end, refused staff sign-ins, the latest actions).
@@ -47,6 +118,7 @@ export const PlatformHomeView: React.FC<{
   const [totals, setTotals] = useState<PlatformTotals | null>(null);
   const [attention, setAttention] = useState<PlatformAttention | null>(null);
   const [recent, setRecent] = useState<PlatformAuditEntry[]>([]);
+  const [health, setHealth] = useState<PlatformHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -59,6 +131,8 @@ export const PlatformHomeView: React.FC<{
       setTotals(overview.totals);
       setAttention(overview.attention);
       setRecent(audit.entries);
+      // Health is asked for separately: when it fails, the rest of the screen still shows.
+      setHealth(await platformApi.getHealth().catch(() => null));
     } catch (err) {
       setError(describePlatformError(err));
     }
@@ -80,6 +154,7 @@ export const PlatformHomeView: React.FC<{
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {health && <HealthCard health={health} />}
       {totals && attention && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

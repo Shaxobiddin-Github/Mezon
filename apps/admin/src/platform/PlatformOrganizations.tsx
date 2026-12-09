@@ -13,6 +13,7 @@ import {
   OneTimeSecret,
   StatusBadge,
   askReason,
+  can,
   describePlatformError,
   formatMs,
   label,
@@ -198,14 +199,16 @@ const OrganizationDetail: React.FC<{
         </button>
         <h1 className="page-title">{org.name}</h1>
         <StatusBadge status={blocked ? 'blocked' : 'active'} />
-        <div className="ml-auto flex gap-2">
-          <button type="button" className="btn btn-primary" onClick={enter}>
-            {t('platform.org.enter')}
-          </button>
-          <button type="button" className="btn btn-outline" onClick={toggleOrg}>
-            {t(blocked ? 'platform.org.unblock' : 'platform.org.block')}
-          </button>
-        </div>
+        {can('superadmin') && (
+          <div className="ml-auto flex gap-2">
+            <button type="button" className="btn btn-primary" onClick={enter}>
+              {t('platform.org.enter')}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={toggleOrg}>
+              {t(blocked ? 'platform.org.unblock' : 'platform.org.block')}
+            </button>
+          </div>
+        )}
       </div>
       <p className="text-xs text-slate-500">
         {t('platform.org.meta', { id: org.id, created: formatMs(org.createdAtMs) })}
@@ -222,41 +225,69 @@ const OrganizationDetail: React.FC<{
               <p className="text-xs text-slate-500">
                 {u.login ?? '—'} · {label('platform.role', u.role)}
               </p>
+              <p className="text-xs text-slate-500">
+                {u.activeSessions === 0
+                  ? t('platform.user.noSessions')
+                  : t('platform.user.sessions', {
+                      count: u.activeSessions,
+                      time: formatMs(u.lastSessionAtMs),
+                    })}
+              </p>
             </div>
             <StatusBadge status={u.status} />
-            <button
-              type="button"
-              className="text-xs font-semibold text-indigo-700"
-              onClick={() => {
-                const reason = askReason(t('platform.user.confirmReset', { name: u.username }));
-                if (!reason) return;
-                void run(async () => {
-                  const res = await platformApi.resetUserPassword(org.id, u.id, reason);
-                  setSecret({
-                    title: t('platform.user.resetDone', { name: u.username }),
-                    login: u.login,
-                    secret: res.temporaryPassword,
-                  });
-                });
-              }}
-            >
-              {t('platform.user.reset')}
-            </button>
-            <button
-              type="button"
-              className="text-xs font-semibold text-red-600"
-              onClick={() => {
-                const block = u.status === 'active';
-                const reason = askReason(
-                  t(block ? 'platform.user.confirmBlock' : 'platform.user.confirmUnblock', {
-                    name: u.username,
-                  }),
-                );
-                if (reason) void run(() => platformApi.setUserBlocked(org.id, u.id, block, reason));
-              }}
-            >
-              {t(u.status === 'active' ? 'platform.block' : 'platform.unblock')}
-            </button>
+            {can('support') && (
+              <>
+                {u.activeSessions !== 0 && (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-indigo-700"
+                    onClick={() => {
+                      const reason = askReason(
+                        t('platform.user.confirmSessions', { name: u.username }),
+                      );
+                      if (reason)
+                        void run(() => platformApi.revokeUserSessions(org.id, u.id, reason));
+                    }}
+                  >
+                    {t('platform.user.endSessions')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-700"
+                  onClick={() => {
+                    const reason = askReason(t('platform.user.confirmReset', { name: u.username }));
+                    if (!reason) return;
+                    void run(async () => {
+                      const res = await platformApi.resetUserPassword(org.id, u.id, reason);
+                      setSecret({
+                        title: t('platform.user.resetDone', { name: u.username }),
+                        login: u.login,
+                        secret: res.temporaryPassword,
+                      });
+                    });
+                  }}
+                >
+                  {t('platform.user.reset')}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-red-600"
+                  onClick={() => {
+                    const block = u.status === 'active';
+                    const reason = askReason(
+                      t(block ? 'platform.user.confirmBlock' : 'platform.user.confirmUnblock', {
+                        name: u.username,
+                      }),
+                    );
+                    if (reason)
+                      void run(() => platformApi.setUserBlocked(org.id, u.id, block, reason));
+                  }}
+                >
+                  {t(u.status === 'active' ? 'platform.block' : 'platform.unblock')}
+                </button>
+              </>
+            )}
           </div>
         ))}
       </section>
@@ -283,7 +314,7 @@ const OrganizationDetail: React.FC<{
               </p>
             </div>
             <StatusBadge status={d.status} />
-            {d.status !== 'revoked' && (
+            {d.status !== 'revoked' && can('support') && (
               <button
                 type="button"
                 className="text-xs font-semibold text-red-600"
@@ -320,41 +351,45 @@ const OrganizationDetail: React.FC<{
         {data.licence.invalidLicence && (
           <p className="text-sm text-red-600">{t('platform.licence.invalid')}</p>
         )}
-        <label className="block text-xs text-slate-600">
-          {t('platform.licence.paste')}
-          <textarea
-            className={`${input} h-24 font-mono text-xs`}
-            value={licenceText}
-            onChange={(e) => setLicenceText(e.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn-soft"
-          disabled={licenceText.trim() === ''}
-          onClick={importLicence}
-        >
-          {t('platform.licence.import')}
-        </button>
+        {can('superadmin') && (
+          <>
+            <label className="block text-xs text-slate-600">
+              {t('platform.licence.paste')}
+              <textarea
+                className={`${input} h-24 font-mono text-xs`}
+                value={licenceText}
+                onChange={(e) => setLicenceText(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-soft"
+              disabled={licenceText.trim() === ''}
+              onClick={importLicence}
+            >
+              {t('platform.licence.import')}
+            </button>
 
-        <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
-          <label className="text-xs text-slate-600">
-            {t('platform.invoice.period')}
-            <input
-              className={`${input} w-32`}
-              pattern="[0-9]{4}-(0[1-9]|1[0-2])"
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-soft"
-            onClick={() => void run(() => platformApi.issueInvoice(org.id, period))}
-          >
-            {t('platform.invoice.issue')}
-          </button>
-        </div>
+            <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+              <label className="text-xs text-slate-600">
+                {t('platform.invoice.period')}
+                <input
+                  className={`${input} w-32`}
+                  pattern="[0-9]{4}-(0[1-9]|1[0-2])"
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-soft"
+                onClick={() => void run(() => platformApi.issueInvoice(org.id, period))}
+              >
+                {t('platform.invoice.issue')}
+              </button>
+            </div>
+          </>
+        )}
         {data.invoices.map((i) => (
           <div key={i.period} className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
             <span className="font-mono">{i.period}</span>
@@ -363,7 +398,7 @@ const OrganizationDetail: React.FC<{
             <span className="text-xs text-slate-500">
               {label('platform.invoice.status', i.status)}
             </span>
-            {i.status === 'issued' && (
+            {i.status === 'issued' && can('superadmin') && (
               <button
                 type="button"
                 className="text-xs font-semibold text-indigo-700"
@@ -432,9 +467,15 @@ export const PlatformOrganizationsView: React.FC<{
             </p>
           )}
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowCreate((v) => !v)}>
-          {t('platform.org.createTitle')}
-        </button>
+        {can('superadmin') && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowCreate((v) => !v)}
+          >
+            {t('platform.org.createTitle')}
+          </button>
+        )}
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
       {secret && <OneTimeSecret {...secret} onClose={() => setSecret(null)} />}

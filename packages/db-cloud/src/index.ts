@@ -106,6 +106,7 @@ export {
   platformAdmins,
   platformSessions,
   platformAuditLog,
+  platformShifts,
   accounts,
   accountPhoneHistory,
   accountLoginCodes,
@@ -218,6 +219,7 @@ export {
 } from './catalog-control-store.js';
 export {
   CloudSettingsStore,
+  type RegionNameRow,
   type RegionParentRow,
   type SecretRow,
   type SettingRow,
@@ -242,6 +244,10 @@ export {
   PlatformStore,
   assertPlatformRole,
   type PlatformAdminRow,
+  type PlatformAdminRole,
+  type PlatformDatabaseHealth,
+  type PlatformShiftRow,
+  type PlatformStaffActionCount,
   type PlatformAdminStatus,
   type PlatformAuditEntry,
   type PlatformAuditOutcome,
