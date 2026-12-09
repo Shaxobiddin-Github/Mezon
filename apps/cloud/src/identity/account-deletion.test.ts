@@ -143,6 +143,8 @@ describePg('@mezon/cloud - delete my account, export my data (specification 12.1
       conn: appConn,
       idGen,
       clock,
+      // The tests change settings through their own service; the server must see them at once.
+      settingsCacheTtlMs: 0,
       loginCodeSender: sender,
       identityPolicy: { codeRequestsPerMinutePerIp: 1000, verifyRequestsPerMinutePerIp: 1000 },
     });
@@ -219,14 +221,14 @@ describePg('@mezon/cloud - delete my account, export my data (specification 12.1
       display_name: null,
       status: 'archived',
     });
-    const left = await adminConn.pool.query<{ n: string }>(
+    const left = await adminConn.pool.query<{ n: string | bigint }>(
       `SELECT (SELECT count(*) FROM account_phone_history WHERE account_id = $1 AND phone LIKE '+9989%')
             + (SELECT count(*) FROM account_sessions WHERE account_id = $1 AND (revoked_at_ms IS NULL OR ip <> '-' OR device_name IS NOT NULL))
             + (SELECT count(*) FROM account_memberships WHERE account_id = $1 AND status <> 'blocked')
             + (SELECT count(*) FROM account_login_codes WHERE phone = '+998901000002') AS n`,
       [me.accountId],
     );
-    expect(left.rows[0]?.n).toBe('0');
+    expect(Number(left.rows[0]?.n)).toBe(0);
     // The row that says it was asked for and done stays.
     const kept = await adminConn.pool.query<{ executed: boolean }>(
       `SELECT executed_at_ms IS NOT NULL AS executed FROM account_deletion_requests WHERE account_id = $1`,

@@ -1,0 +1,2 @@
+ALTER TABLE "platform_settings" DROP CONSTRAINT "chk_platform_settings_scope";--> statement-breakpoint
+ALTER TABLE "platform_settings" ADD CONSTRAINT "chk_platform_settings_scope" CHECK ("platform_settings"."scope_kind" IN ('platform', 'region', 'organization', 'store') AND ("platform_settings"."scope_kind" = 'platform') = ("platform_settings"."scope_id" IS NULL));

@@ -1,135 +1,9 @@
 {
-  "id": "1d7a9446-c086-4ba0-b3c6-9ef44eb41b5b",
+  "id": "e765ec71-d5e2-4d4f-b18f-a4c89bdc1bbc",
   "prevId": "21555c53-8e4d-4bdb-a306-43cf6feb962b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.account_deletion_requests": {
-      "name": "account_deletion_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_at_ms": {
-          "name": "requested_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "execute_after_ms": {
-          "name": "execute_after_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cancelled_at_ms": {
-          "name": "cancelled_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "executed_at_ms": {
-          "name": "executed_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_account_deletion_requests_account": {
-          "name": "idx_account_deletion_requests_account",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requested_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uidx_account_deletion_requests_open": {
-          "name": "uidx_account_deletion_requests_open",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"account_deletion_requests\".\"cancelled_at_ms\" IS NULL AND \"account_deletion_requests\".\"executed_at_ms\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_account_deletion_requests_due": {
-          "name": "idx_account_deletion_requests_due",
-          "columns": [
-            {
-              "expression": "execute_after_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"account_deletion_requests\".\"cancelled_at_ms\" IS NULL AND \"account_deletion_requests\".\"executed_at_ms\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_account_deletion_requests_end": {
-          "name": "chk_account_deletion_requests_end",
-          "value": "\"account_deletion_requests\".\"cancelled_at_ms\" IS NULL OR \"account_deletion_requests\".\"executed_at_ms\" IS NULL"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.account_login_codes": {
       "name": "account_login_codes",
       "schema": "",
@@ -4709,7 +4583,7 @@
         },
         "chk_platform_settings_scope": {
           "name": "chk_platform_settings_scope",
-          "value": "\"platform_settings\".\"scope_kind\" IN ('platform', 'region', 'organization') AND (\"platform_settings\".\"scope_kind\" = 'platform') = (\"platform_settings\".\"scope_id\" IS NULL)"
+          "value": "\"platform_settings\".\"scope_kind\" IN ('platform', 'region', 'organization', 'store') AND (\"platform_settings\".\"scope_kind\" = 'platform') = (\"platform_settings\".\"scope_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false

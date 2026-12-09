@@ -145,6 +145,32 @@ export const MESSAGING_SETTINGS = {
     defaultValue: 2,
     scopes: [],
   }),
+  /** Off until a channel is connected: nothing is sent and nothing is logged. */
+  dispatchEnabled: defineSetting({
+    key: 'messaging.dispatch.enabled',
+    group: MESSAGING_GROUP,
+    title: 'Xabar yuborish yoqilgan',
+    schema: z.boolean(),
+    defaultValue: false,
+    scopes: [],
+  }),
+  /** Quiet hours are local time; Uzbekistan is UTC+5 the whole year. */
+  utcOffsetMin: defineSetting({
+    key: 'messaging.marketing.utc_offset_min',
+    group: MESSAGING_GROUP,
+    title: 'Mahalliy vaqtning UTC dan farqi (daqiqa)',
+    schema: z.number().int().min(-720).max(840),
+    defaultValue: 300,
+    scopes: ['region'],
+  }),
+  logRetentionDays: defineSetting({
+    key: 'messaging.log.retention_days',
+    group: MESSAGING_GROUP,
+    title: 'Xabarlar jurnalini saqlash muddati (kun)',
+    schema: z.number().int().min(30).max(3650),
+    defaultValue: 400,
+    scopes: [],
+  }),
 } as const;
 
 const minutesOf = (hhmm: string): number =>

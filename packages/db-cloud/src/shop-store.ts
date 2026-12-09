@@ -291,6 +291,8 @@ export class CloudShopStore {
     readonly lines: readonly { readonly productId: UuidV7; readonly qtyMilli: bigint }[];
     readonly accessTokenHash: string;
     readonly nowMs: UnixMs;
+    /** Smallest goods total the merchant accepts (tiyin); 0 or absent = no minimum. */
+    readonly minTotalTiyin?: bigint;
   }): Promise<ShopOrderRow> {
     if (params.lines.length === 0 || params.lines.length > MAX_ORDER_LINES) {
       throw new DomainError('VALIDATION_ERROR', 'An order needs 1-50 lines');
@@ -352,6 +354,12 @@ export class CloudShopStore {
       if (unavailable.length > 0) {
         throw new DomainError('INSUFFICIENT_STOCK', 'Some products are not available', {
           details: { productIds: unavailable },
+        });
+      }
+      const minTotal = params.minTotalTiyin ?? 0n;
+      if (total < minTotal) {
+        throw new DomainError('ORDER_BELOW_MINIMUM', 'The order total is below the minimum', {
+          details: { minTotal: minTotal.toString(), total: total.toString() },
         });
       }
       const no = await client.query<{ n: number }>(
