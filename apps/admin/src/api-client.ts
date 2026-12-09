@@ -24,6 +24,37 @@ export interface ProductPhoto {
   readonly dataBase64: string;
 }
 
+/** Editable fields of a product, for the cabinet's product form. */
+export interface ProductDetail {
+  readonly productId: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly sku: string | null;
+  readonly categoryId: string | null;
+  readonly categoryName: string | null;
+  /** True when stock is not counted (a dish, a service). */
+  readonly unlimited: boolean;
+  readonly hasVariants: boolean;
+  readonly barcodes: readonly string[];
+}
+
+export interface CatalogCategory {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId: string | null;
+}
+
+/** What the product form sends; price is in tiyin. */
+export interface ProductFormBody {
+  name?: string;
+  unit?: string;
+  price?: string;
+  sku?: string | null;
+  categoryName?: string;
+  unlimited?: boolean;
+  barcodes?: string[];
+}
+
 export interface AdminUser {
   readonly id: string;
   readonly organizationId: string;
@@ -165,6 +196,15 @@ export class AdminApiClient {
     }
   }
 
+  /** Changes the signed-in user's own password; every other session of the user ends. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request<unknown>('/api/v1/admin/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mezon-Admin': '1' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
   async getDashboard(params?: {
     storeId?: string;
     tz?: string;
@@ -300,6 +340,40 @@ export class AdminApiClient {
     });
   }
 
+  async getCategories(): Promise<{ categories: CatalogCategory[] }> {
+    return this.request('/api/v1/admin/categories');
+  }
+
+  /** Editable fields of these products (at most 40 ids). */
+  async getProductDetails(ids: readonly string[]): Promise<{ items: ProductDetail[] }> {
+    return this.request(
+      `/api/v1/admin/products/details?ids=${ids.map(encodeURIComponent).join(',')}`,
+    );
+  }
+
+  /** A new product made in the cabinet; reaches every kassa by sync. */
+  async createProduct(body: ProductFormBody): Promise<{ productId: string }> {
+    return this.request('/api/v1/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async updateProduct(productId: string, body: ProductFormBody): Promise<{ changed: boolean }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteProduct(productId: string): Promise<{ deleted: true }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}`, {
+      method: 'DELETE',
+    });
+  }
+
   /** C29: live photos of these products (at most 40 ids). */
   async getProductImages(ids: readonly string[]): Promise<{ images: ProductPhoto[] }> {
     return this.request(
@@ -332,6 +406,25 @@ export class AdminApiClient {
   async revokeDevice(id: string): Promise<void> {
     await this.request(`/api/v1/admin/devices/${encodeURIComponent(id)}/revoke`, {
       method: 'POST',
+    });
+  }
+
+  /** The merchant's own settings; with a branch, the values in force there. */
+  async getMerchantSettings(storeId?: string | null): Promise<{ settings: MerchantSetting[] }> {
+    const q = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+    return this.request(`/api/v1/admin/settings${q}`);
+  }
+
+  /** Sets (or with `null` clears) the organization's or a branch's own value. */
+  async setMerchantSetting(
+    key: string,
+    value: unknown,
+    storeId?: string | null,
+  ): Promise<{ setting: MerchantSetting | null }> {
+    return this.request(`/api/v1/admin/settings/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value, ...(storeId ? { storeId } : {}) }),
     });
   }
 
@@ -435,6 +528,34 @@ export interface CabinetDevice {
   readonly appVersion: string;
   readonly status: string;
   readonly lastSeenAtMs: string;
+}
+
+/** One merchant setting as the cabinet shows it (see the cloud's merchant settings routes). */
+export interface MerchantSetting {
+  readonly key: string;
+  readonly group: string;
+  readonly title: string;
+  readonly hint: string | null;
+  readonly options: Readonly<Record<string, string>> | null;
+  readonly unit: 'money' | 'minutes' | 'meters' | 'percent' | 'count' | null;
+  readonly scopes: readonly ('organization' | 'store')[];
+  /** JSON Schema of the value. */
+  readonly schema: JsonSchema | null;
+  readonly defaultValue: unknown;
+  readonly value: unknown;
+  readonly source: 'platform' | 'region' | 'organization' | 'store' | 'default';
+  readonly organizationValue: unknown;
+  readonly storeValue: unknown;
+}
+
+export interface JsonSchema {
+  readonly type?: string | readonly string[];
+  readonly enum?: readonly unknown[];
+  readonly items?: JsonSchema;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly minItems?: number;
+  readonly anyOf?: readonly JsonSchema[];
 }
 
 export interface CabinetStaff {

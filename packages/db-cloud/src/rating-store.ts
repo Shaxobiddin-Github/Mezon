@@ -109,6 +109,8 @@ export class CloudRatingStore {
     private readonly nextId: () => UuidV7,
   ) {}
 
+  // PostgreSQL checks the CHECK constraints on the proposed row before it looks for a conflict,
+  // so a negative change (a rating hidden) must never be the inserted values themselves.
   private async addToTotals(
     client: pg.PoolClient,
     target: RatingTarget,
@@ -120,10 +122,10 @@ export class CloudRatingStore {
     await client.query(
       `INSERT INTO rating_aggregates (id, created_at_ms, updated_at_ms, target, target_id,
               rating_count, stars_sum)
-       VALUES ($1, $2, $2, $3, $4::uuid, $5, $6)
+       VALUES ($1, $2, $2, $3, $4::uuid, GREATEST($5::bigint, 0), GREATEST($6::bigint, 0))
        ON CONFLICT (target, target_id) DO UPDATE
-          SET rating_count = rating_aggregates.rating_count + EXCLUDED.rating_count,
-              stars_sum = rating_aggregates.stars_sum + EXCLUDED.stars_sum,
+          SET rating_count = rating_aggregates.rating_count + $5::bigint,
+              stars_sum = rating_aggregates.stars_sum + $6::bigint,
               updated_at_ms = EXCLUDED.updated_at_ms`,
       [this.nextId(), nowMs, target, targetId, count, stars],
     );

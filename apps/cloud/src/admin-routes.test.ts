@@ -573,4 +573,109 @@ describePg('@mezon/cloud - Admin Cabinet API & Security Integration (T2.7a)', ()
       expect(json.totalGrossProfit).toBe('585714');
     });
   });
+
+  // Last in the file: it changes the owner's password (and puts it back).
+  describe('3. Password change', () => {
+    const newPassword = 'YangiParol-2026-uzun!';
+    const login = (password: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/admin/auth/login',
+        payload: { login: 'owner_a@guzar.uz', password },
+      });
+    const refresh = (cookie: string) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/admin/auth/refresh',
+        headers: { 'x-mezon-admin': '1', cookie: `mezon_admin_refresh=${cookie}` },
+      });
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      /mezon_admin_refresh=([^;]+)/.exec(String(res.headers['set-cookie']))?.[1] ?? '';
+    const change = (token: string, payload: Record<string, unknown>, csrf = true) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/admin/auth/password',
+        headers: { authorization: `Bearer ${token}`, ...(csrf ? { 'x-mezon-admin': '1' } : {}) },
+        payload,
+      });
+
+    it('needs the current password, ends the other sessions, and the new password works', async () => {
+      const first = await login(passwordA);
+      const token = first.json<CloudLoginResponseDto>().accessToken;
+      // A second browser of the same owner, e.g. one a thief signed in with the old password.
+      const otherSessionCookie = cookieOf(await login(passwordA));
+
+      expect(
+        (await change('not-a-token', { currentPassword: passwordA, newPassword })).statusCode,
+      ).toBe(401);
+      expect(
+        (await change(token, { currentPassword: passwordA, newPassword }, false)).statusCode,
+      ).toBe(400);
+      const wrong = await change(token, { currentPassword: 'WrongPassword!', newPassword });
+      expect(wrong.statusCode).toBe(403);
+      expect(wrong.json<{ code: string }>().code).toBe('WRONG_CURRENT_PASSWORD');
+      expect(
+        (await change(token, { currentPassword: passwordA, newPassword: 'short' })).statusCode,
+      ).toBe(400);
+      // Nothing changed so far.
+      expect((await login(passwordA)).statusCode).toBe(200);
+
+      const ok = await change(token, { currentPassword: passwordA, newPassword });
+      expect(ok.statusCode, ok.body).toBe(200);
+      const freshCookie = cookieOf(ok);
+      expect(freshCookie).not.toBe('');
+
+      expect((await login(passwordA)).statusCode).toBe(401);
+      expect((await login(newPassword)).statusCode).toBe(200);
+      // The other session is signed out, this browser stays signed in with its new cookie.
+      expect((await refresh(otherSessionCookie)).statusCode).toBe(401);
+      expect((await refresh(freshCookie)).statusCode).toBe(200);
+
+      // The hash is never readable by the API role directly.
+      const hash = await new CloudAuthStore(appConn.pool).getPasswordHash({
+        organizationId: orgA,
+        userId: ownerA,
+      });
+      expect(hash).toMatch(/^\$argon2id\$/);
+      expect(await argon2.verify(hash ?? '', newPassword)).toBe(true);
+
+      // Put the original password back for any later run against this database.
+      const again = (await login(newPassword)).json<CloudLoginResponseDto>().accessToken;
+      expect(
+        (await change(again, { currentPassword: newPassword, newPassword: passwordA })).statusCode,
+      ).toBe(200);
+      expect((await login(passwordA)).statusCode).toBe(200);
+    });
+
+    it('the database refuses another organization and a value that is not an Argon2id hash', async () => {
+      const client = await appConn.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.organization_id', $1, true)`, [orgB]);
+        // Tenant context is B: A's hash cannot be read or replaced.
+        await expect(
+          client.query('SELECT auth_user_password_hash($1, $2)', [orgA, ownerA]),
+        ).rejects.toMatchObject({ code: '42501' });
+        await client.query('ROLLBACK');
+
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.organization_id', $1, true)`, [orgA]);
+        await expect(
+          client.query('SELECT auth_change_password($1, $2, $3, $4)', [
+            orgA,
+            ownerA,
+            'plain-text-password',
+            '1',
+          ]),
+        ).rejects.toMatchObject({ code: '22023' });
+        await client.query('ROLLBACK');
+        // Direct access stays forbidden.
+        await expect(client.query('SELECT 1 FROM cloud_login_identities')).rejects.toMatchObject({
+          code: '42501',
+        });
+      } finally {
+        client.release();
+      }
+    });
+  });
 });
