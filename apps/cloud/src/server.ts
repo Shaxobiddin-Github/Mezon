@@ -33,6 +33,7 @@ import {
   CloudLicenceStore,
   CloudAuthStore,
   CloudBusinessStore,
+  CloudDriverStore,
   CloudCabinetStore,
   CloudCatalogControlStore,
   CloudEventStore,
@@ -55,6 +56,7 @@ import {
   type CloudPgConnection,
   type VerifiedDeviceContext,
   assertNonSuperuserNonBypassRls,
+  DriverReviewStore,
   PlatformStore,
   assertPlatformRole,
   createCloudPgPool,
@@ -72,6 +74,9 @@ import { planLimitReply, registerLicenceRoutes } from './licence-routes.js';
 import { PRODUCTION_TRUSTED_LICENCE_KEYS, type TrustedLicenceKey } from '@mezon/licensing';
 import { CloudCabinetService } from './cabinet-service.js';
 import { registerBusinessRoutes } from './business/business-routes.js';
+import { DocumentBox } from './drivers/document-box.js';
+import { registerDriverReviewRoutes } from './drivers/driver-review-routes.js';
+import { registerDriverRoutes } from './drivers/driver-routes.js';
 import { registerCatalogControlRoutes } from './catalog/catalog-control-routes.js';
 import { registerMerchantSettingsRoutes } from './settings/merchant-settings-routes.js';
 import { registerCabinetRoutes } from './cabinet-routes.js';
@@ -1151,6 +1156,11 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     clock,
     onError: (err, name) => app.log.warn({ err, event: name }, 'measurement event was not written'),
   });
+  // Driver document files are encrypted with a key of their own, derived from the same
+  // environment value as provider credentials. Without it uploads are refused.
+  const driverDocumentBox = config.settingsSecretKey
+    ? new DocumentBox(config.settingsSecretKey)
+    : null;
   // What a client asks before sign-in: app version check and module switches.
   registerRuntimeRoutes(app, { settings, clock });
   // Delivery price: one server-side answer for every client (off until the module is switched on).
@@ -1293,11 +1303,13 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
     }
     if (platformReady) {
       const platformLicenceStore = new CloudLicenceStore(platformConn.pool, idGen);
+      const platformJwt = new PlatformJwtService(config.platformJwtSecret);
+      const platformStore = new PlatformStore(platformConn.pool, idGen);
       registerPlatformRoutes(app, {
         config,
         platformSecret: config.platformJwtSecret,
-        platformJwt: new PlatformJwtService(config.platformJwtSecret),
-        store: new PlatformStore(platformConn.pool, idGen),
+        platformJwt,
+        store: platformStore,
         tenantStore: new CloudTenantStore(platformConn.pool),
         licenceStore: platformLicenceStore,
         licenceService: new CloudLicenceService(platformLicenceStore, trustedLicenceKeys),
@@ -1308,6 +1320,23 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
         onOrganizationStatusChanged: (organizationId) => orgGate.invalidate(organizationId),
         legal,
         settings,
+      });
+      // Phase 1: platform staff approve, return or block drivers (issue #87).
+      registerDriverReviewRoutes(app, {
+        store: new DriverReviewStore(platformConn.pool),
+        platformStore,
+        platformJwt,
+        platformAllowedIps: config.platformAllowedIps,
+        settings,
+        documentBox: driverDocumentBox,
+        idGen,
+        clock,
+        onEvent: (e) =>
+          void events.record(
+            PLATFORM_EVENTS.driverApplicationDecided,
+            { decision: e.decision },
+            { accountId: e.accountId, regionId: e.regionId },
+          ),
       });
     }
   }
@@ -1385,6 +1414,25 @@ export async function buildCloudServer(options: BuildServerOptions): Promise<Fas
       service: legal,
       authenticate: (token) => identityService.authenticate(token),
       clock,
+    });
+    // Phase 1: a person applies to become a driver (issue #87). Closed until
+    // `drivers.registration.enabled` is switched on for a region.
+    registerDriverRoutes(app, {
+      store: new CloudDriverStore(conn.pool),
+      settings,
+      authenticate: (token) => identityService.authenticate(token),
+      documentBox: driverDocumentBox,
+      idGen,
+      clock,
+      onEvent: (e) => {
+        if (e.name === 'driver.application_submitted') {
+          void events.record(
+            PLATFORM_EVENTS.driverApplicationSubmitted,
+            { transport: e.transport },
+            { accountId: e.accountId, regionId: e.regionId },
+          );
+        }
+      },
     });
   }
   // T2.6: parked push events of the calling hub's store (device token). View, retry, acknowledge.

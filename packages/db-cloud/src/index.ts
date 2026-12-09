@@ -213,6 +213,21 @@ export {
   type SaveBranchProfileParams,
 } from './business-store.js';
 export {
+  CloudDriverStore,
+  DriverReviewStore,
+  type DriverActor,
+  type DriverActorKind,
+  type DriverApplicationBundle,
+  type DriverApplicationEventRow,
+  type DriverApplicationRow,
+  type DriverApplicationStatus,
+  type DriverDecisionResult,
+  type DriverDocumentRow,
+  type DriverDocumentStatus,
+  type DriverReviewListRow,
+  type DriverTransport,
+} from './driver-store.js';
+export {
   CloudDeliveryStore,
   type CreateDeliveryOrderParams,
   type DeliveryActorKind,

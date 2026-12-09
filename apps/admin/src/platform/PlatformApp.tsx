@@ -7,6 +7,7 @@ import { LoginView } from '../components/LoginView.js';
 import { type PlatformAdmin, platformApi } from './api.js';
 import { PlatformAuditView, PlatformUsersView } from './PlatformLists.js';
 import { askCode } from './shared.js';
+import { PlatformDriversView } from './PlatformDrivers.js';
 import { PlatformLegalView } from './PlatformLegal.js';
 import { PlatformHomeView } from './PlatformHome.js';
 import { PlatformSettingsView } from './PlatformSettings.js';
@@ -19,6 +20,7 @@ type Tab =
   | 'home'
   | 'organizations'
   | 'users'
+  | 'drivers'
   | 'support'
   | 'settings'
   | 'staff'
@@ -30,6 +32,7 @@ const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
   { id: 'home', label: 'platform.nav.home' },
   { id: 'organizations', label: 'platform.nav.organizations' },
   { id: 'users', label: 'platform.nav.users' },
+  { id: 'drivers', label: 'platform.nav.drivers' },
   { id: 'legal', label: 'platform.nav.legal' },
   { id: 'support', label: 'platform.nav.support' },
   { id: 'settings', label: 'platform.nav.settings' },
@@ -133,6 +136,7 @@ export const PlatformApp: React.FC = () => {
         )}
         {tab === 'organizations' && <PlatformOrganizationsView openId={openOrg} />}
         {tab === 'users' && <PlatformUsersView />}
+        {tab === 'drivers' && <PlatformDriversView />}
         {tab === 'legal' && <PlatformLegalView />}
         {tab === 'support' && (
           <PlatformSupportView

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CATALOG_CONTROL_SETTINGS } from '../catalog/catalog-control.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
+import { driverSettingDefinitions } from '../drivers/driver-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
 import { ledgerSettingDefinitions } from '../delivery/ledger.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
@@ -171,6 +172,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
+      ...driverSettingDefinitions(),
       PAYME_SETTINGS.allowedIps,
       ...deliveryPricingSettingDefinitions(),
       ...deliveryOrderSettingDefinitions(),

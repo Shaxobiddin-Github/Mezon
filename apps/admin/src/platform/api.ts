@@ -1,3 +1,4 @@
+import type { DriverReviewDetailResponseDto, DriverReviewListItemDto } from '@mezon/contracts';
 /**
  * Client of the platform superadmin API (`/api/v1/platform/*`). Deliberately separate from the
  * cabinet's client: another token, another refresh cookie, another CSRF header. The access token
@@ -344,8 +345,17 @@ export class PlatformApiClient {
   }
 
   private async request<T>(endpoint: string, init: RequestInit = {}, retry = true): Promise<T> {
+    return (await this.send(endpoint, init, 'application/json', retry)).json() as Promise<T>;
+  }
+
+  private async send(
+    endpoint: string,
+    init: RequestInit,
+    accept: string,
+    retry = true,
+  ): Promise<Response> {
     const headers = new Headers(init.headers ?? {});
-    headers.set('Accept', 'application/json');
+    headers.set('Accept', accept);
     if (init.body !== undefined) headers.set('Content-Type', 'application/json');
     if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
 
@@ -358,7 +368,7 @@ export class PlatformApiClient {
         this.onUnauthorized?.();
         throw new PlatformApiError(401, null, 'Unauthorized');
       }
-      return this.request<T>(endpoint, init, false);
+      return this.send(endpoint, init, accept, false);
     }
     if (!res.ok) {
       let code: string | null = null;
@@ -372,7 +382,7 @@ export class PlatformApiClient {
       }
       throw new PlatformApiError(res.status, code, message);
     }
-    return res.json() as Promise<T>;
+    return res;
   }
 
   /** Asks the admin for a fresh authenticator code; `null` when they cancel. */
@@ -650,6 +660,43 @@ export class PlatformApiClient {
       `/api/v1/platform/organizations/${orgId}/devices/${deviceId}/${blocked ? 'block' : 'unblock'}`,
       { reason },
     );
+  }
+
+  listDriverApplications(params: {
+    status?: string;
+    q?: string;
+    beforeMs?: number;
+  }): Promise<{ applications: DriverReviewListItemDto[]; nextBeforeMs: number | null }> {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.q) q.set('q', params.q);
+    if (params.beforeMs !== undefined) q.set('beforeMs', String(params.beforeMs));
+    const qs = q.toString();
+    return this.request(`/api/v1/platform/drivers/applications${qs ? `?${qs}` : ''}`);
+  }
+
+  getDriverApplication(id: string): Promise<DriverReviewDetailResponseDto> {
+    return this.request(`/api/v1/platform/drivers/applications/${id}`);
+  }
+
+  /** The file of one document. Every call is written to the journal by the server. */
+  async getDriverDocumentFile(id: string): Promise<Blob> {
+    return (await this.send(`/api/v1/platform/drivers/documents/${id}/file`, {}, '*/*')).blob();
+  }
+
+  reviewDriverDocument(
+    id: string,
+    body: { decision: 'accept' } | { decision: 'reject'; reason: string },
+  ): Promise<DriverReviewDetailResponseDto> {
+    return this.post(`/api/v1/platform/drivers/documents/${id}/review`, body);
+  }
+
+  decideDriver(
+    id: string,
+    decision: 'approve' | 'reject' | 'block' | 'unblock',
+    body: { reasonCode?: string; reasonText?: string; note?: string },
+  ): Promise<DriverReviewDetailResponseDto> {
+    return this.post(`/api/v1/platform/drivers/applications/${id}/${decision}`, body);
   }
 
   getLegal(): Promise<{ enabled: boolean; versions: PlatformLegalVersion[] }> {

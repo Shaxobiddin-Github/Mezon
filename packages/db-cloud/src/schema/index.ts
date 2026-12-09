@@ -46,6 +46,12 @@ export {
 export { businessTypes, merchantProfiles, branchProfiles } from './business-tables.js';
 export { platformSettings, platformSecrets } from './settings-tables.js';
 export { platformEvents } from './event-tables.js';
+export {
+  driverApplications,
+  driverDocuments,
+  driverDocumentFiles,
+  driverApplicationEvents,
+} from './driver-tables.js';
 export { legalDocumentVersions, legalConsents } from './legal-tables.js';
 export { deliveryOrders, deliveryOrderTransitions } from './delivery-tables.js';
 export { courierPresence, deliveryDispatches, deliveryOffers } from './dispatch-tables.js';

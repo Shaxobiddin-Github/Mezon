@@ -218,6 +218,13 @@
       "when": 1796796307737,
       "tag": "0030_legal_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796797587651,
+      "tag": "0031_driver_registration",
+      "breakpoints": true
     }
   ]
 }
