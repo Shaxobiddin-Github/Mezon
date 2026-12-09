@@ -382,12 +382,15 @@ const OrganizationDetail: React.FC<{
 };
 
 /** Every organization on the platform, with search; a row opens the organization's card. */
-export const PlatformOrganizationsView: React.FC = () => {
+export const PlatformOrganizationsView: React.FC<{
+  /** Opens this organization's page at once (a link from the home screen). */
+  readonly openId?: string | null;
+}> = ({ openId = null }) => {
   const [rows, setRows] = useState<PlatformOrganization[]>([]);
   const [totals, setTotals] = useState<PlatformTotals | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(openId);
   const [secret, setSecret] = useState<Secret | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 

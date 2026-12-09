@@ -166,9 +166,13 @@ export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked
 export {
   type CabinetActor,
   type CabinetCommand,
+  type CabinetProductDetail,
   CloudCabinetStore,
   cabinetAttributionUserCommand,
+  categoryCreateCommand,
   priceChangeCommands,
+  productCreateCommands,
+  productDeleteCommands,
   type SyncRowPayload,
   syncPayloadKeys,
 } from './cabinet-store.js';

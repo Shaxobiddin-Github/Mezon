@@ -61,6 +61,11 @@ const SESSION_IDLE_MS = 30 * 60 * 1000;
  * code typed within the last 5 minutes; signing in counts as the first confirmation.
  */
 const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
+/** Home screen windows: a register is "silent" after a day, a licence "ends soon" in two weeks. */
+const ATTENTION_SILENT_MS = 24 * 60 * 60 * 1000;
+const ATTENTION_LICENCE_MS = 14 * 24 * 60 * 60 * 1000;
+const ATTENTION_NEW_MS = 7 * 24 * 60 * 60 * 1000;
+const ATTENTION_FAILED_MS = 24 * 60 * 60 * 1000;
 const LOCK_AFTER_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60 * 1000;
 /** Lifetime of the cabinet token a superadmin enters an organization with (not refreshable). */
@@ -526,7 +531,34 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
   // ------------------------------------------------------------------ overview and lists
 
   app.get('/api/v1/platform/overview', guarded, async (_req, reply) => {
-    return reply.code(200).send({ totals: await store.getTotals() });
+    const [totals, attention] = await Promise.all([
+      store.getTotals(),
+      store.getAttention({
+        nowMs: o.clock.nowMs(),
+        silentMs: ATTENTION_SILENT_MS,
+        licenceMs: ATTENTION_LICENCE_MS,
+        newMs: ATTENTION_NEW_MS,
+        failedMs: ATTENTION_FAILED_MS,
+      }),
+    ]);
+    return reply.code(200).send({
+      totals,
+      attention: {
+        silentDevicesCount: attention.silentDevicesCount,
+        silentDevices: attention.silentDevices.map((d) => ({
+          ...d,
+          lastSeenAtMs: Number(d.lastSeenAtMs),
+        })),
+        expiringLicencesCount: attention.expiringLicencesCount,
+        expiringLicences: attention.expiringLicences.map((l) => ({
+          ...l,
+          validUntilMs: Number(l.validUntilMs),
+        })),
+        lockedUsers: attention.lockedUsers,
+        newOrganizations: attention.newOrganizations,
+        failedStaffLogins: attention.failedStaffLogins,
+      },
+    });
   });
 
   app.get('/api/v1/platform/organizations', guarded, async (req, reply) => {

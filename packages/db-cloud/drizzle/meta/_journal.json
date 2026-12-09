@@ -141,6 +141,13 @@
       "when": 1796305644054,
       "tag": "0019_platform_events",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796382302294,
+      "tag": "0020_merchant_settings_store_scope",
+      "breakpoints": true
     }
   ]
 }
