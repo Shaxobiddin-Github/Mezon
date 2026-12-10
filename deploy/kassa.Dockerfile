@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # C26 cloud kassa ("kompyutersiz rejim"): the shop's hub on the server, one container per shop.
 # Debian (glibc) on purpose: better-sqlite3 and argon2 ship ready binaries for it.
-FROM node:24-bookworm-slim AS builder
+FROM node:25-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN pnpm exec turbo run build --filter=@mezon/hub...
 # Keep only what the hub needs at run time.
 RUN pnpm --filter @mezon/hub deploy --prod --legacy /out
 
-FROM node:24-bookworm-slim AS kassa
+FROM node:25-bookworm-slim AS kassa
 
 WORKDIR /app
 ENV NODE_ENV=production
