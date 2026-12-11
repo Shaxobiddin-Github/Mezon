@@ -1,5 +1,6 @@
 import type {
   CloudSettingsStore,
+  RegionNameRow,
   SecretRow,
   SettingRow,
   SettingScope,
@@ -345,6 +346,11 @@ export class SettingsService {
       throw new SettingsError('UNKNOWN_KEY', `Unknown setting: ${key}`);
     }
     return this.deps.store.history(key, scope);
+  }
+
+  /** The regions a value can be set for, with their names. Read on demand: only the panel asks. */
+  async regions(): Promise<RegionNameRow[]> {
+    return this.deps.store.listRegions();
   }
 
   /** Stores a credential encrypted. `value: null` removes it. */

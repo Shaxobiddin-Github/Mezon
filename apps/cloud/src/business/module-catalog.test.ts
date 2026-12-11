@@ -21,7 +21,7 @@ describe('stage 10: module catalog and business type presets', () => {
   it('the presets seeded by the migration name merchant settings with values that fit', () => {
     const require = createRequire(import.meta.url);
     const dir = path.join(path.dirname(require.resolve('@mezon/db-cloud/package.json')), 'drizzle');
-    const sql = fs.readFileSync(path.join(dir, '0031_business_types_platform.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(dir, '0052_business_types_platform.sql'), 'utf8');
     const presets = [...sql.matchAll(/'(\{"[a-z0-9_.]+":[^']*\})'/g)].map(
       (m) => JSON.parse(m[1] ?? '{}') as Record<string, unknown>,
     );

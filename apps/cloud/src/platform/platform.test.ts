@@ -13,6 +13,7 @@ import * as argon2 from '@node-rs/argon2';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildStaffWork } from './staff-work.js';
 import { provisionAppRole } from '../../../../packages/db-cloud/ops/provision-app-role.mjs';
 import { runCloudMigrations } from '../cli/migrate.js';
 import { runSuperadminCommand } from '../cli/superadmin.js';
@@ -59,6 +60,83 @@ describe('@mezon/cloud - platform TOTP', () => {
     expect(env).not.toContain('GEZDGNBVGY3TQOJQ');
     expect(decryptTotpSecret(env, key)).toBe('GEZDGNBVGY3TQOJQ');
     expect(() => decryptTotpSecret(env, `${key}x`)).toThrow();
+  });
+});
+
+describe('@mezon/cloud - staff work report', () => {
+  const HOUR = 3_600_000;
+  const person = {
+    id: 'a',
+    login: 'operator',
+    name: 'Operator',
+    role: 'support',
+    status: 'active',
+  };
+  const shift = (over: Record<string, unknown>) =>
+    ({
+      id: 's1',
+      adminId: 'a',
+      startedAtMs: 0n,
+      endedAtMs: BigInt(8 * HOUR),
+      endedBy: 'self',
+      breakStartedAtMs: null,
+      breakTotalMs: BigInt(HOUR),
+      breakCount: 1,
+      lastActivityAtMs: BigInt(8 * HOUR),
+      idleMarks: 2,
+      idleTotalMs: BigInt(HOUR / 2),
+      ...over,
+    }) as never;
+
+  it('counts hours without breaks, work without sign-ins, and the pace per hour', () => {
+    const report = buildStaffWork({
+      people: [person, { ...person, id: 'b', login: 'idle' }],
+      shifts: [shift({})],
+      actions: [
+        { adminId: 'a', action: 'support.note', count: 30 },
+        { adminId: 'a', action: 'user.block', count: 4 },
+        { adminId: 'a', action: 'device.unblock', count: 1 },
+        { adminId: 'a', action: 'auth.login', count: 9 },
+        { adminId: 'a', action: 'shift.start', count: 1 },
+      ] as never,
+      nowMs: 9 * HOUR,
+      longShiftMs: 12 * HOUR,
+      actionsPerHourLimit: 4,
+    });
+    const [row, nobody] = report.staff;
+    expect(row).toMatchObject({
+      shifts: 1,
+      workedMs: 7 * HOUR,
+      breakMs: HOUR,
+      idleMarks: 2,
+      actions: 35,
+      supportNotes: 30,
+      userHelp: 5,
+      actionsPerHour: 5,
+      overloaded: true,
+      onShift: false,
+    });
+    expect(nobody).toMatchObject({ shifts: 0, workedMs: 0, actions: 0, actionsPerHour: null });
+  });
+
+  it('an open shift runs up to now, a running break is not work, a forgotten shift is marked', () => {
+    const report = buildStaffWork({
+      people: [person],
+      shifts: [
+        shift({
+          endedAtMs: null,
+          endedBy: null,
+          breakStartedAtMs: BigInt(12 * HOUR),
+          breakTotalMs: 0n,
+        }),
+      ],
+      actions: [],
+      nowMs: 13 * HOUR,
+      longShiftMs: 12 * HOUR,
+      actionsPerHourLimit: 12,
+    });
+    expect(report.shifts[0]).toMatchObject({ workedMs: 12 * HOUR, breakMs: HOUR, long: true });
+    expect(report.staff[0]).toMatchObject({ onShift: true, onBreak: true });
   });
 });
 
@@ -457,6 +535,70 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(json<{ totals: { organizations: number } }>(overview).totals.organizations).toBe(2);
   });
 
+  it('the overview names what needs attention: silent registers, ending licences, refused sign-ins', async () => {
+    const token = await platformToken();
+    const store = await adminConn.pool.query<{ id: string }>(
+      'SELECT id FROM cloud_stores WHERE organization_id = $1 LIMIT 1',
+      [orgA],
+    );
+    const storeId = store.rows[0]?.id;
+    const day = 24 * 60 * 60 * 1000;
+    const silentId = idGen.nextId();
+    const freshId = idGen.nextId();
+    const insert = `INSERT INTO cloud_devices (id, organization_id, store_id, device_id, name, platform,
+        app_version, status, last_seen_at_ms, created_at_ms, updated_at_ms)
+      VALUES ($1, $2, $3, $4, $5, 'windows', '1.0.0', 'active', $6, $6, $6)`;
+    await adminConn.pool.query(insert, [
+      silentId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa jim',
+      String(BigInt(nowMs) - BigInt(2 * day)),
+    ]);
+    await adminConn.pool.query(insert, [
+      freshId,
+      orgA,
+      storeId,
+      idGen.nextId(),
+      'Kassa faol',
+      String(BigInt(nowMs) - 60_000n),
+    ]);
+    try {
+      await platformLogin({ login: 'ghost', password: 'wrong-password-123', code: '000000' });
+      const res = await call('GET', '/api/v1/platform/overview', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      const body = json<{
+        totals: { activeDevices: number };
+        attention: {
+          silentDevicesCount: number;
+          silentDevices: Array<{ organizationId: string; deviceName: string; storeName: string }>;
+          expiringLicencesCount: number;
+          lockedUsers: number;
+          newOrganizations: number;
+          failedStaffLogins: number;
+        };
+      }>(res);
+      expect(body.totals.activeDevices).toBe(2);
+      expect(body.attention.silentDevicesCount).toBe(1);
+      expect(body.attention.silentDevices).toMatchObject([
+        { organizationId: orgA, deviceName: 'Kassa jim' },
+      ]);
+      expect(body.attention.silentDevices[0]?.storeName).not.toBe('');
+      expect(body.attention.expiringLicencesCount).toBe(0);
+      expect(body.attention.failedStaffLogins).toBeGreaterThanOrEqual(1);
+      expect(body.attention.newOrganizations).toBeGreaterThanOrEqual(0);
+      // The tenant runtime role still cannot reach the journal the counters read.
+      await expect(
+        appConn.pool.query('SELECT 1 FROM platform_audit_log LIMIT 1'),
+      ).rejects.toThrow();
+    } finally {
+      await adminConn.pool.query('DELETE FROM cloud_devices WHERE id = ANY($1::uuid[])', [
+        [silentId, freshId],
+      ]);
+    }
+  });
+
   it('blocking an organization stops its sign-in and its open cabinet at once; unblocking restores', async () => {
     const token = await platformToken();
     const cabinet = json<{ accessToken: string }>(
@@ -536,6 +678,65 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
       (await call('POST', `${url}/unblock`, token, { reason: 'Tekshirildi' })).statusCode,
     ).toBe(200);
     expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
+  });
+
+  it('ends every cabinet sign-in of one user without touching the password', async () => {
+    const token = await platformToken();
+    type Users = {
+      users: Array<{ id: string; activeSessions: number; lastSessionAtMs: number | null }>;
+    };
+    const sessionsOf = async () =>
+      json<Users>(await call('GET', '/api/v1/platform/users?search=plat_b', token)).users.find(
+        (u) => u.id === ownerB,
+      )!;
+    await q('UPDATE cloud_refresh_tokens SET revoked_at_ms = 1 WHERE user_id = $1', [ownerB]);
+    expect(await sessionsOf()).toMatchObject({ activeSessions: 0, lastSessionAtMs: null });
+    const first = await cabinetLogin('plat_b@guzar.uz', ownerPassword);
+    const second = await cabinetLogin('plat_b@guzar.uz', ownerPassword);
+    expect([first.statusCode, second.statusCode]).toEqual([200, 200]);
+    const before = await sessionsOf();
+    expect(before.activeSessions).toBe(2);
+    expect(before.lastSessionAtMs).toBe(Number(nowMs));
+    const detail = json<Users>(await call('GET', `/api/v1/platform/organizations/${orgB}`, token));
+    expect(detail.users.find((u) => u.id === ownerB)!.activeSessions).toBe(2);
+
+    const url = `/api/v1/platform/organizations/${orgB}/users/${ownerB}/sessions/revoke`;
+    expect((await call('POST', url, token, {})).statusCode).toBe(400);
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/v1/platform/organizations/${orgA}/users/${ownerB}/sessions/revoke`,
+          token,
+          { reason: 'boshqa tashkilot' },
+        )
+      ).statusCode,
+    ).toBe(404);
+    const res = await call('POST', url, token, { reason: 'Telefon yoʻqolgan' });
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(json<{ revoked: number }>(res).revoked).toBe(2);
+    expect((await sessionsOf()).activeSessions).toBe(0);
+    // The old sign-in cannot be continued; the password still works.
+    const cookie = first.cookies.find((c) => c.value.length > 20);
+    if (cookie) {
+      const refreshed = await server.inject({
+        method: 'POST',
+        url: '/api/v1/admin/auth/refresh',
+        headers: { 'x-mezon-admin': '1' },
+        cookies: { [cookie.name]: cookie.value },
+      });
+      expect(refreshed.statusCode).toBe(401);
+    }
+    expect((await cabinetLogin('plat_b@guzar.uz', ownerPassword)).statusCode).toBe(200);
+    const journal = await q<{ details_json: string; target_org_id: string }>(
+      "SELECT details_json, target_org_id FROM platform_audit_log WHERE action = 'user.sessions_revoke'",
+    );
+    expect(journal).toHaveLength(1);
+    expect(journal[0].target_org_id).toBe(orgB);
+    expect(JSON.parse(journal[0].details_json)).toEqual({
+      reason: 'Telefon yoʻqolgan',
+      revoked: 2,
+    });
   });
 
   it('dangerous actions need a code typed within the last 5 minutes', async () => {
@@ -681,7 +882,7 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     // Every setting, with its value in force and where it comes from.
     const list = await call('GET', '/api/v1/platform/settings', token);
     expect(list.statusCode, list.payload).toBe(200);
-    type View = { key: string; value: unknown; source: string; ownValue: unknown };
+    type View = { key: string; value: unknown; source: string };
     const views = json<{ settings: View[] }>(list).settings;
     expect(views.find((v) => v.key === 'licence.online_kinds')).toMatchObject({
       value: [],
@@ -689,19 +890,19 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     });
 
     // A platform-only setting changes from the panel (it needed the CLI before), with a reason.
-    const noReason = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
-      scope: { kind: 'platform' },
+    const noReason = await call('POST', '/api/v1/platform/settings', token, {
+      key: 'licence.online_kinds',
       value: ['alcohol'],
     });
     expect(noReason.statusCode).toBe(400);
-    const bad = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
-      scope: { kind: 'platform' },
+    const bad = await call('POST', '/api/v1/platform/settings', token, {
+      key: 'licence.online_kinds',
       value: 'alcohol',
       reason: 'Hududda ruxsat berildi',
     });
     expect(json<{ code: string }>(bad).code).toBe('SETTING_INVALID_VALUE');
-    const set = await call('POST', '/api/v1/platform/settings/licence.online_kinds', token, {
-      scope: { kind: 'platform' },
+    const set = await call('POST', '/api/v1/platform/settings', token, {
+      key: 'licence.online_kinds',
       value: ['alcohol'],
       reason: 'Hududda ruxsat berildi',
     });
@@ -710,12 +911,12 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(after.settings.find((v) => v.key === 'licence.online_kinds')).toMatchObject({
       value: ['alcohol'],
       source: 'platform',
-      ownValue: ['alcohol'],
     });
     // An organization's own override, seen and removed.
     expect(
       (
-        await call('POST', '/api/v1/platform/settings/booking.slot_step_min', token, {
+        await call('POST', '/api/v1/platform/settings', token, {
+          key: 'booking.slot_step_min',
           scope: { kind: 'organization', id: orgB },
           value: 30,
           reason: 'Sotuvchi soʻradi',
@@ -728,7 +929,6 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
     expect(forOrg.settings.find((v) => v.key === 'booking.slot_step_min')).toMatchObject({
       value: 30,
       source: 'organization',
-      ownValue: 30,
     });
 
     // A new business type without a release: modules from the catalog and a settings preset.
@@ -812,6 +1012,796 @@ describePg('@mezon/cloud - platform superadmin panel', () => {
       await call('GET', '/api/v1/business/types', cabinet),
     );
     expect(cabTypes2.businessTypes.map((t) => t.key)).not.toContain('bakery');
+  });
+
+  it('legal documents: drafted, published and withdrawn from the panel, each step journalled', async () => {
+    const token = await platformToken();
+    const list = async () =>
+      json<{
+        enabled: boolean;
+        versions: Array<{ id: string; kind: string; version: number; status: string }>;
+      }>(await call('GET', '/api/v1/platform/legal', token));
+    expect(await list()).toMatchObject({ enabled: false, versions: [] });
+
+    const seeded = await call('POST', '/api/v1/platform/legal/seed', token, { reason: 'boshlash' });
+    expect(seeded.statusCode, seeded.payload).toBe(200);
+    const kinds = json<{ created: string[] }>(seeded).created;
+    expect(kinds.length).toBeGreaterThan(0);
+    expect((await list()).versions.every((v) => v.status === 'draft')).toBe(true);
+
+    const kind = kinds[0] ?? '';
+    const draft = (document: Record<string, unknown>, reason = 'matn yangilandi') =>
+      call('POST', '/api/v1/platform/legal/draft', token, { document, reason });
+    // A document without a text, and a request without a reason: refused.
+    const invalid = await draft({ kind, title: { 'uz-Latn': 'Sarlavha' } });
+    expect(json<{ code: string }>(invalid).code).toBe('LEGAL_INVALID_DOCUMENT');
+    expect(
+      (await call('POST', '/api/v1/platform/legal/draft', token, { document: { kind } }))
+        .statusCode,
+    ).toBe(400);
+    const saved = await draft({
+      kind,
+      title: { 'uz-Latn': 'Ommaviy oferta', ru: 'Публичная оферта' },
+      body: { 'uz-Latn': '# Oferta. Sinov matni.', ru: '# Оферта. Тестовый текст.' },
+    });
+    expect(saved.statusCode, saved.payload).toBe(200);
+    const version = json<{ id: string; version: number; status: string }>(saved);
+    expect(version).toMatchObject({ version: 1, status: 'draft' });
+
+    const full = json<{ title: Record<string, string>; body: Record<string, string> }>(
+      await call('GET', `/api/v1/platform/legal/versions/${version.id}`, token),
+    );
+    expect(full.title.ru).toBe('Публичная оферта');
+    expect(full.body['uz-Latn']).toContain('Sinov matni');
+
+    const published = await call('POST', '/api/v1/platform/legal/publish', token, {
+      kind,
+      urgent: true,
+      reason: 'yurist tasdiqladi',
+    });
+    expect(published.statusCode, published.payload).toBe(200);
+    expect(json<{ status: string }>(published).status).toBe('published');
+    // Nothing left to publish for this kind.
+    const again = await call('POST', '/api/v1/platform/legal/publish', token, {
+      kind,
+      urgent: true,
+      reason: 'takror',
+    });
+    expect(again.statusCode).toBe(404);
+    expect(json<{ code: string }>(again).code).toBe('LEGAL_NO_DRAFT');
+
+    const withdrawn = await call(
+      'POST',
+      `/api/v1/platform/legal/versions/${version.id}/withdraw`,
+      token,
+      { reason: 'xato matn chiqib ketdi' },
+    );
+    expect(withdrawn.statusCode, withdrawn.payload).toBe(200);
+    expect((await list()).versions.find((v) => v.id === version.id)?.status).toBe('withdrawn');
+
+    const journal = await q<{ action: string; target_id: string | null; details_json: string }>(
+      `SELECT action, target_id, details_json FROM platform_audit_log
+        WHERE action LIKE 'legal.%' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual([
+      'legal.seed',
+      'legal.draft',
+      'legal.publish',
+      'legal.withdraw',
+    ]);
+    expect(journal[2]).toMatchObject({ target_id: kind });
+    expect(journal[2]?.details_json).toContain('yurist tasdiqladi');
+    // Without the panel's token nothing here answers.
+    expect((await call('GET', '/api/v1/platform/legal', '')).statusCode).toBe(401);
+  });
+
+  it('staff are managed from the panel: created with one-time credentials, reset, disabled; never oneself', async () => {
+    const token = await platformToken();
+    const created = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'Operator.One',
+      name: 'Operator One',
+      role: 'superadmin',
+      reason: 'yangi xodim',
+    });
+    expect(created.statusCode, created.payload).toBe(201);
+    const creds = json<{ login: string; password: string; totpSecret: string; totpUri: string }>(
+      created,
+    );
+    expect(creds.login).toBe('operator.one');
+    expect(creds.totpUri).toContain('otpauth://totp/');
+    expect(creds.totpUri).toContain(creds.totpSecret);
+
+    const again = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'operator.one',
+      name: 'Twice',
+      reason: 'takror',
+    });
+    expect(again.statusCode).toBe(409);
+    expect(json<{ code: string }>(again).code).toBe('LOGIN_TAKEN');
+    // No reason, no account.
+    expect(
+      (await call('POST', '/api/v1/platform/staff', token, { login: 'no.reason', name: 'X' }))
+        .statusCode,
+    ).toBe(400);
+
+    // The new staff member signs in with exactly what was shown once.
+    tick();
+    const staffCode = () => totpCodeForStep(creds.totpSecret, totpStepAt(nowMs));
+    const signIn = await platformLogin({
+      login: 'operator.one',
+      password: creds.password,
+      code: staffCode(),
+    });
+    expect(signIn.statusCode, signIn.payload).toBe(200);
+    const staffToken = json<{ accessToken: string }>(signIn).accessToken;
+
+    const list = await call('GET', '/api/v1/platform/staff', staffToken);
+    expect(
+      json<{ staff: Array<{ login: string; self: boolean; status: string }> }>(list).staff,
+    ).toMatchObject([
+      { login: 'operator.one', self: true, status: 'active' },
+      { login: 'root', self: false, status: 'active' },
+    ]);
+    expect(list.payload).not.toContain('argon2');
+    expect(list.payload).not.toContain(creds.totpSecret);
+
+    // Nobody disables or resets their own account from the panel.
+    for (const action of ['disable', 'reset']) {
+      const self = await call('POST', `/api/v1/platform/staff/operator.one/${action}`, staffToken, {
+        reason: 'oʻzimni',
+      });
+      expect(self.statusCode, action).toBe(409);
+      expect(json<{ code: string }>(self).code).toBe('STAFF_SELF');
+    }
+    expect(
+      (await call('POST', '/api/v1/platform/staff/ghost.user/disable', token, { reason: 'yoʻq' }))
+        .statusCode,
+    ).toBe(404);
+
+    // Reset: the old password and secret die together with the open session.
+    const reset = await call('POST', '/api/v1/platform/staff/operator.one/reset', token, {
+      reason: 'telefon yoʻqoldi',
+    });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    const fresh = json<{ password: string; totpSecret: string }>(reset);
+    expect(fresh.password).not.toBe(creds.password);
+    expect(fresh.totpSecret).not.toBe(creds.totpSecret);
+    expect((await call('GET', '/api/v1/platform/me', staffToken)).statusCode).toBe(401);
+    tick();
+    const freshSignIn = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(freshSignIn.statusCode, freshSignIn.payload).toBe(200);
+    const freshToken = json<{ accessToken: string }>(freshSignIn).accessToken;
+
+    // Disable: the session stops at once and sign-in is refused; enable brings it back.
+    const disabled = await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'ishdan ketdi',
+    });
+    expect(disabled.statusCode, disabled.payload).toBe(200);
+    expect((await call('GET', '/api/v1/platform/me', freshToken)).statusCode).toBe(401);
+    tick();
+    const refused = await platformLogin({
+      login: 'operator.one',
+      password: fresh.password,
+      code: totpCodeForStep(fresh.totpSecret, totpStepAt(nowMs)),
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff/operator.one/enable', token, {
+          reason: 'qaytdi',
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // Every step is in the journal, with the reason and without any secret.
+    const journal = await q<{ action: string; details_json: string }>(
+      `SELECT action, details_json FROM platform_audit_log
+        WHERE target_type = 'platform_admin' AND target_id = 'operator.one' ORDER BY created_at_ms, id`,
+    );
+    expect(journal.map((j) => j.action)).toEqual([
+      'platform_admin.create',
+      'platform_admin.reset',
+      'platform_admin.disable',
+      'platform_admin.enable',
+    ]);
+    const text = JSON.stringify(journal);
+    expect(text).toContain('telefon yoʻqoldi');
+    expect(text).not.toContain(fresh.password);
+    expect(text).not.toContain(fresh.totpSecret);
+    await call('POST', '/api/v1/platform/staff/operator.one/disable', token, {
+      reason: 'tozalash',
+    });
+  });
+
+  it('platform settings: listed, changed with a reason, validated, reset; credentials never come back', async () => {
+    const token = await platformToken();
+    type View = { key: string; value: unknown; defaultValue: unknown; source: string };
+    const read = async () => {
+      const res = await call('GET', '/api/v1/platform/settings', token);
+      expect(res.statusCode, res.payload).toBe(200);
+      return json<{ settings: View[]; secrets: Array<{ key: string; isSet: boolean }> }>(res);
+    };
+    const before = (await read()).settings.find((s) => s.key === 'identity.code.ttl_sec');
+    expect(before).toMatchObject({ source: 'default' });
+    expect(before?.value).toBe(before?.defaultValue);
+
+    const change = (payload: Record<string, unknown>) =>
+      call('POST', '/api/v1/platform/settings', token, payload);
+    // No reason, an unknown key, a value outside the allowed range: all refused.
+    expect((await change({ key: 'identity.code.ttl_sec', value: 600 })).statusCode).toBe(400);
+    const unknown = await change({ key: 'no.such_key', value: 1, reason: 'sinov' });
+    expect(json<{ code: string }>(unknown).code).toBe('SETTING_UNKNOWN_KEY');
+    const bad = await change({ key: 'identity.code.ttl_sec', value: 5, reason: 'sinov' });
+    expect(bad.statusCode).toBe(400);
+    expect(json<{ code: string }>(bad).code).toBe('SETTING_INVALID_VALUE');
+
+    const ok = await change({
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'kod sekin kelyapti',
+    });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: 600,
+      source: 'platform',
+    });
+    const reset = await change({ key: 'identity.code.ttl_sec', value: null, reason: 'qaytarildi' });
+    expect(reset.statusCode, reset.payload).toBe(200);
+    expect((await read()).settings.find((s) => s.key === 'identity.code.ttl_sec')).toMatchObject({
+      value: before?.defaultValue,
+      source: 'default',
+    });
+
+    const journal = await q<{ action: string; admin_login: string; details_json: string }>(
+      `SELECT action, admin_login, details_json FROM platform_audit_log
+        WHERE target_type = 'setting' AND target_id = 'identity.code.ttl_sec'
+        ORDER BY created_at_ms, id`,
+    );
+    // Only this key: the stage 10 test changes other settings in the same database.
+    expect(journal.map((j) => j.action)).toEqual(['setting.change', 'setting.reset']);
+    expect(journal[0]).toMatchObject({ admin_login: 'root' });
+    expect(journal[0]?.details_json).toContain('kod sekin kelyapti');
+    // The cabinet token opens nothing here.
+    const cabinet = json<{ accessToken: string }>(
+      await cabinetLogin('plat_a@guzar.uz', ownerPassword),
+    ).accessToken;
+    expect((await call('GET', '/api/v1/platform/settings', cabinet)).statusCode).toBe(401);
+  });
+
+  it('platform settings by scope: a region or an organization overrides the platform, with history', async () => {
+    const token = await platformToken();
+    const regionId = idGen.nextId();
+    await q(
+      `INSERT INTO platform_regions (id, created_at_ms, updated_at_ms, parent_id, kind, code, name_json)
+       VALUES ($1, 1, 1, NULL, 'country', 'zz', $2)`,
+      [regionId, JSON.stringify({ 'uz-Latn': 'Sinov hududi', ru: 'Тестовый регион' })],
+    );
+    type View = { key: string; value: unknown; source: string; scopes: string[] };
+    const read = async (query = '') => {
+      const res = await call('GET', `/api/v1/platform/settings${query}`, token);
+      expect(res.statusCode, res.payload).toBe(200);
+      return json<{ scope: { kind: string; id: string | null }; settings: View[] }>(res);
+    };
+    const KEY = 'billing.trial.days';
+    const trial = async (query = '') => (await read(query)).settings.find((s) => s.key === KEY);
+    const change = (payload: Record<string, unknown>) =>
+      call('POST', '/api/v1/platform/settings', token, { key: KEY, ...payload });
+
+    const regions = json<{ regions: Array<{ id: string; code: string; names: object }> }>(
+      await call('GET', '/api/v1/platform/settings/regions', token),
+    ).regions;
+    expect(regions.find((r) => r.id === regionId)).toMatchObject({
+      code: 'zz',
+      names: { 'uz-Latn': 'Sinov hududi' },
+    });
+
+    const base = await trial();
+    expect(base?.scopes).toEqual(expect.arrayContaining(['region', 'organization']));
+    const platformValue = base?.value as number;
+
+    // A scope nobody has, a platform scope with an id, a key that has no such scope: refused.
+    const ghost = await change({
+      value: platformValue + 1,
+      reason: 'sinov',
+      scope: { kind: 'organization', id: idGen.nextId() },
+    });
+    expect(json<{ code: string }>(ghost).code).toBe('SETTING_SCOPE_UNKNOWN');
+    expect(
+      (await change({ value: 1, reason: 'sinov', scope: { kind: 'platform', id: orgA } }))
+        .statusCode,
+    ).toBe(400);
+    const notScoped = await call('POST', '/api/v1/platform/settings', token, {
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'sinov',
+      scope: { kind: 'organization', id: orgA },
+    });
+    expect(json<{ code: string }>(notScoped).code).toBe('SETTING_SCOPE_NOT_ALLOWED');
+    expect(
+      (await call('GET', `/api/v1/platform/settings?regionId=${idGen.nextId()}`, token)).statusCode,
+    ).toBe(400);
+
+    const forRegion = await change({
+      value: platformValue + 5,
+      reason: 'hudud uchun uzunroq sinov',
+      urgent: true,
+      scope: { kind: 'region', id: regionId },
+    });
+    expect(forRegion.statusCode, forRegion.payload).toBe(200);
+    tick(1000);
+    const forOrg = await change({
+      value: platformValue + 9,
+      reason: 'kelishuv boʻyicha',
+      urgent: true,
+      scope: { kind: 'organization', id: orgA },
+    });
+    expect(forOrg.statusCode, forOrg.payload).toBe(200);
+
+    // The platform keeps its value; each scope sees its own.
+    expect(await trial()).toMatchObject({ value: platformValue });
+    expect(await trial(`?regionId=${regionId}`)).toMatchObject({
+      value: platformValue + 5,
+      source: 'region',
+    });
+    expect(await trial(`?organizationId=${orgA}`)).toMatchObject({
+      value: platformValue + 9,
+      source: 'organization',
+    });
+    expect(await trial(`?organizationId=${orgB}`)).toMatchObject({ value: platformValue });
+
+    tick(1000);
+    expect(
+      (
+        await change({
+          value: null,
+          reason: 'kelishuv tugadi',
+          urgent: true,
+          scope: { kind: 'organization', id: orgA },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(await trial(`?organizationId=${orgA}`)).toMatchObject({ value: platformValue });
+
+    const history = json<{
+      history: Array<{ value: unknown; note: string | null; changedByName: string }>;
+    }>(
+      await call(
+        'GET',
+        `/api/v1/platform/settings/history?key=${KEY}&scopeKind=organization&scopeId=${orgA}`,
+        token,
+      ),
+    ).history;
+    expect(history.map((h) => h.value)).toEqual([null, platformValue + 9]);
+    expect(history[1]).toMatchObject({ note: 'kelishuv boʻyicha' });
+    expect(
+      json<{ history: unknown[] }>(
+        await call('GET', `/api/v1/platform/settings/history?key=${KEY}`, token),
+      ).history,
+    ).toEqual([]);
+    const unknownKey = await call(
+      'GET',
+      '/api/v1/platform/settings/history?key=no.such_key',
+      token,
+    );
+    expect(json<{ code: string }>(unknownKey).code).toBe('SETTING_UNKNOWN_KEY');
+
+    // The journal ties an organization's change to that organization.
+    const journal = await q<{ target_org_id: string | null; details_json: string }>(
+      `SELECT target_org_id, details_json FROM platform_audit_log
+        WHERE target_type = 'setting' AND target_id = $1 ORDER BY created_at_ms, id`,
+      [KEY],
+    );
+    expect(journal.map((j) => j.target_org_id)).toEqual([null, orgA, orgA]);
+    expect(journal[0]?.details_json).toContain(regionId);
+  });
+
+  it('server health: this process and the database, for any signed-in staff member only', async () => {
+    expect((await call('GET', '/api/v1/platform/health', '')).statusCode).toBe(401);
+    const res = await call('GET', '/api/v1/platform/health', await platformToken());
+    expect(res.statusCode, res.payload).toBe(200);
+    const health = json<{
+      api: { uptimeSec: number; memoryMb: number; node: string };
+      database: {
+        ok: boolean;
+        latencyMs: number;
+        sizeBytes: number | null;
+        connections: number | null;
+        maxConnections: number | null;
+        version: string | null;
+      };
+      warnings: string[];
+    }>(res);
+    expect(health.api.memoryMb).toBeGreaterThan(0);
+    expect(health.api.node).toBe(process.version);
+    expect(health.database.ok).toBe(true);
+    expect(health.database.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(health.database.sizeBytes).toBeGreaterThan(0);
+    expect(health.database.connections).toBeGreaterThan(0);
+    expect(health.database.maxConnections).toBeGreaterThan(0);
+    expect(health.database.version).toMatch(/^\d+/);
+    expect(health.warnings).not.toContain('db_down');
+  });
+
+  it('support notes: written about an organization, listed newest first, never editable', async () => {
+    const token = await platformToken();
+    const note = (text: string, contact?: string) =>
+      call('POST', `/api/v1/platform/organizations/${orgA}/notes`, token, {
+        text,
+        ...(contact ? { contact } : {}),
+      });
+    expect(
+      (await note('Kassa ulanmayapti, qayta juftlash tushuntirildi', '+998901112233')).statusCode,
+    ).toBe(201);
+    tick(1000);
+    expect((await note('Qayta qoʻngʻiroq: hammasi ishladi')).statusCode).toBe(201);
+    expect((await note('x')).statusCode).toBe(400);
+    expect(
+      (
+        await call('POST', `/api/v1/platform/organizations/${idGen.nextId()}/notes`, token, {
+          text: 'yoʻq tashkilot',
+        })
+      ).statusCode,
+    ).toBe(404);
+
+    const list = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgA}&action=support.note`,
+      token,
+    );
+    const entries = json<{
+      entries: Array<{ adminLogin: string; details: { text: string; contact: string | null } }>;
+    }>(list).entries;
+    expect(entries.map((e) => e.details.text)).toEqual([
+      'Qayta qoʻngʻiroq: hammasi ishladi',
+      'Kassa ulanmayapti, qayta juftlash tushuntirildi',
+    ]);
+    expect(entries[1]).toMatchObject({
+      adminLogin: 'root',
+      details: { contact: '+998901112233' },
+    });
+    // Another organization's page does not show them.
+    const other = await call(
+      'GET',
+      `/api/v1/platform/audit?organizationId=${orgB}&action=support.note`,
+      token,
+    );
+    expect(json<{ entries: unknown[] }>(other).entries).toEqual([]);
+    await expect(
+      platformConn.pool.query(`UPDATE platform_audit_log SET details_json = '{}'`),
+    ).rejects.toThrow();
+  });
+
+  it('shifts: started, paused and finished by the staff member; silence is marked; the report counts it', async () => {
+    type Own = {
+      shift: {
+        id: string;
+        onBreak: boolean;
+        breakMs: number;
+        idleMarks: number;
+        idleMs: number;
+        endedAtMs: number | null;
+      } | null;
+      idleMinutes: number;
+    };
+    const MINUTE = 60_000;
+    let token = await platformToken();
+    expect(json<Own>(await call('GET', '/api/v1/platform/shift', token))).toEqual({
+      shift: null,
+      idleMinutes: 15,
+    });
+    expect((await call('POST', '/api/v1/platform/shift/end', token)).statusCode).toBe(409);
+    expect(
+      (await call('POST', '/api/v1/platform/shift/break', token, { on: true })).statusCode,
+    ).toBe(409);
+    const started = await call('POST', '/api/v1/platform/shift/start', token);
+    expect(started.statusCode, started.payload).toBe(201);
+    const shiftId = json<Own>(started).shift!.id;
+    const again = await call('POST', '/api/v1/platform/shift/start', token);
+    expect(again.statusCode).toBe(409);
+    expect(json<{ code: string }>(again).code).toBe('SHIFT_ALREADY_OPEN');
+
+    const shiftRow = async () =>
+      (
+        await q<{ idle_marks: number; idle_total_ms: string; break_total_ms: string }>(
+          'SELECT idle_marks, idle_total_ms, break_total_ms FROM platform_shifts WHERE id = $1',
+          [shiftId],
+        )
+      )[0];
+    /** Activity is noted beside the request, not inside it: wait until it has landed. */
+    const settled = async (marks: number) => {
+      for (let i = 0; i < 100 && (await shiftRow()).idle_marks !== marks; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return shiftRow();
+    };
+
+    // Ten minutes of silence is not idleness; twenty is one mark with its length.
+    tick(10 * MINUTE);
+    token = await platformToken();
+    await call('GET', '/api/v1/platform/overview', token);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await shiftRow()).idle_marks).toBe(0);
+    tick(20 * MINUTE);
+    token = await platformToken();
+    await call('GET', '/api/v1/platform/overview', token);
+    const idle = await settled(1);
+    expect(idle.idle_marks).toBe(1);
+    expect(Number(idle.idle_total_ms)).toBeGreaterThanOrEqual(20 * MINUTE);
+
+    // A break is not idleness, however long.
+    const paused = await call('POST', '/api/v1/platform/shift/break', token, { on: true });
+    expect(paused.statusCode, paused.payload).toBe(200);
+    expect(json<Own>(paused).shift!.onBreak).toBe(true);
+    expect(
+      (await call('POST', '/api/v1/platform/shift/break', token, { on: true })).statusCode,
+    ).toBe(409);
+    tick(30 * MINUTE);
+    token = await platformToken();
+    const resumed = await call('POST', '/api/v1/platform/shift/break', token, { on: false });
+    expect(resumed.statusCode, resumed.payload).toBe(200);
+    expect(json<Own>(resumed).shift!.breakMs).toBeGreaterThanOrEqual(30 * MINUTE);
+    await call('GET', '/api/v1/platform/overview', token);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await shiftRow()).idle_marks).toBe(1);
+
+    // Any role keeps its own shift; closing someone else's is the superadmin's, with a reason.
+    const hired = await call('POST', '/api/v1/platform/staff', token, {
+      login: 'shift.viewer',
+      name: 'Smena Kuzatuvchi',
+      reason: 'smena sinovi',
+    });
+    expect(hired.statusCode, hired.payload).toBe(201);
+    const creds = json<{ password: string; totpSecret: string }>(hired);
+    tick();
+    const signIn = await platformLogin({
+      login: 'shift.viewer',
+      password: creds.password,
+      code: totpCodeForStep(creds.totpSecret, totpStepAt(nowMs)),
+    });
+    const viewer = json<{ accessToken: string }>(signIn).accessToken;
+    expect((await call('POST', '/api/v1/platform/shift/start', viewer)).statusCode).toBe(201);
+    const refused = await call('POST', '/api/v1/platform/staff/root/shift/end', viewer, {
+      reason: 'ruxsatsiz urinish',
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(
+      (await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {})).statusCode,
+    ).toBe(400);
+    const forced = await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {
+      reason: 'tugatishni unutgan',
+    });
+    expect(forced.statusCode, forced.payload).toBe(200);
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff/shift.viewer/shift/end', token, {
+          reason: 'ikkinchi marta',
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      await q('SELECT ended_by FROM platform_shifts WHERE ended_by IS NOT NULL ORDER BY id'),
+    ).toEqual([{ ended_by: 'superadmin' }]);
+
+    tick(5 * MINUTE);
+    const ended = await call('POST', '/api/v1/platform/shift/end', token);
+    expect(ended.statusCode, ended.payload).toBe(200);
+    expect(json<Own>(ended).shift).toBeNull();
+
+    // The report: hours without the break, the idle mark, and work counted from the journal.
+    const report = await call('GET', '/api/v1/platform/staff/work', viewer);
+    expect(report.statusCode, report.payload).toBe(200);
+    const body = json<{
+      targets: Record<string, number>;
+      staff: Array<{
+        login: string;
+        shifts: number;
+        workedMs: number;
+        breakMs: number;
+        idleMarks: number;
+        actions: number;
+        onShift: boolean;
+      }>;
+      shifts: Array<{ login: string; endedBy: string | null }>;
+    }>(report);
+    expect(body.targets).toMatchObject({
+      idleMinutes: 15,
+      longShiftHours: 12,
+      firstResponseMinutes: 5,
+      resolveHoursNormal: 24,
+      resolveHoursUrgent: 1,
+      reopenDays: 3,
+      actionsPerHourLimit: 12,
+    });
+    const root = body.staff.find((s) => s.login === 'root')!;
+    expect(root).toMatchObject({ shifts: 1, idleMarks: 1, onShift: false });
+    expect(root.breakMs).toBeGreaterThanOrEqual(30 * MINUTE);
+    expect(root.workedMs).toBeGreaterThanOrEqual(35 * MINUTE);
+    expect(root.workedMs).toBeLessThan(45 * MINUTE);
+    expect(root.actions).toBeGreaterThanOrEqual(2);
+    expect(body.shifts.map((s) => [s.login, s.endedBy]).sort()).toEqual([
+      ['root', 'self'],
+      ['shift.viewer', 'superadmin'],
+    ]);
+    // A period with nothing in it, and periods that make no sense.
+    const empty = json<typeof body>(
+      await call('GET', '/api/v1/platform/staff/work?fromMs=1000&toMs=2000', token),
+    );
+    expect(empty.shifts).toEqual([]);
+    expect(empty.staff.find((s) => s.login === 'root')).toMatchObject({ shifts: 0, actions: 0 });
+    for (const bad of ['fromMs=2000&toMs=1000', `fromMs=0&toMs=${String(93 * 86_400_000)}`]) {
+      expect((await call('GET', `/api/v1/platform/staff/work?${bad}`, token)).statusCode).toBe(400);
+    }
+
+    // The tenant runtime role has no way into the timesheet, and nobody deletes from it.
+    await expect(appConn.pool.query('SELECT 1 FROM platform_shifts')).rejects.toThrow(/permission/);
+    await expect(platformConn.pool.query('DELETE FROM platform_shifts')).rejects.toThrow(
+      /permission/,
+    );
+    expect(
+      (
+        await q<{ action: string }>(
+          "SELECT DISTINCT action FROM platform_audit_log WHERE action LIKE 'shift.%' ORDER BY 1",
+        )
+      ).map((r) => r.action),
+    ).toEqual([
+      'shift.break_end',
+      'shift.break_start',
+      'shift.end',
+      'shift.force_end',
+      'shift.start',
+    ]);
+    // Disabling needs a fresh code; it also closes the account's sessions.
+    const cleanup = await call(
+      'POST',
+      '/api/v1/platform/staff/shift.viewer/disable',
+      await platformToken(),
+      { reason: 'sinov tugadi' },
+    );
+    expect(cleanup.statusCode, cleanup.payload).toBe(200);
+  });
+
+  it('roles: a viewer only reads, the support desk does support work, the rest is superadmin-only', async () => {
+    const token = await platformToken();
+    const hire = async (login: string, role?: string) => {
+      const res = await call('POST', '/api/v1/platform/staff', token, {
+        login,
+        name: login,
+        reason: 'rol sinovi',
+        ...(role ? { role } : {}),
+      });
+      expect(res.statusCode, res.payload).toBe(201);
+      const creds = json<{ password: string; totpSecret: string }>(res);
+      tick();
+      const signIn = await platformLogin({
+        login,
+        password: creds.password,
+        code: totpCodeForStep(creds.totpSecret, totpStepAt(nowMs)),
+      });
+      expect(signIn.statusCode, signIn.payload).toBe(200);
+      return json<{ accessToken: string; admin: { role: string } }>(signIn);
+    };
+    // Without a role a new account gets the least power.
+    const viewer = await hire('role.viewer');
+    expect(viewer.admin.role).toBe('viewer');
+    const support = await hire('role.support', 'support');
+    expect(support.admin.role).toBe('support');
+    expect(
+      (
+        await call('POST', '/api/v1/platform/staff', token, {
+          login: 'role.bad',
+          name: 'x',
+          role: 'root',
+          reason: 'notoʻgʻri rol',
+        })
+      ).statusCode,
+    ).toBe(400);
+
+    const denied = async (who: string, method: 'GET' | 'POST', url: string, body?: object) => {
+      const res = await call(method, url, who, body as Record<string, unknown> | undefined);
+      expect(res.statusCode, `${method} ${url}: ${res.payload}`).toBe(403);
+      expect(json<{ code: string }>(res).code).toBe('ROLE_FORBIDDEN');
+    };
+    const reason = { reason: 'rol sinovi' };
+    const note = { text: 'rol sinovi yozuvi' };
+
+    // Viewer: every screen opens, nothing changes.
+    for (const url of ['overview', 'organizations', 'users', 'staff', 'settings', 'audit']) {
+      const res = await call('GET', `/api/v1/platform/${url}`, viewer.accessToken);
+      expect(res.statusCode, url).toBe(200);
+    }
+    expect(
+      json<{ admin: { role: string } }>(
+        await call('GET', '/api/v1/platform/me', viewer.accessToken),
+      ).admin.role,
+    ).toBe('viewer');
+    await denied(viewer.accessToken, 'POST', `/api/v1/platform/organizations/${orgA}/notes`, note);
+    await denied(
+      viewer.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/block`,
+      reason,
+    );
+    await denied(viewer.accessToken, 'POST', '/api/v1/platform/staff/role.support/disable', reason);
+
+    // Support desk: notes and a user's password, but no organization, staff or settings power.
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/v1/platform/organizations/${orgA}/notes`,
+          support.accessToken,
+          note,
+        )
+      ).statusCode,
+    ).toBe(201);
+    const resetUser = await call(
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/users/${ownerA}/reset-password`,
+      support.accessToken,
+      reason,
+    );
+    expect(resetUser.statusCode, resetUser.payload).toBe(200);
+    // Put the owner's password back for the tests that follow.
+    await q('UPDATE cloud_login_identities SET password_hash = $2 WHERE user_id = $1', [
+      ownerA,
+      await argon2.hash(ownerPassword),
+    ]);
+    await denied(
+      support.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/block`,
+      reason,
+    );
+    await denied(
+      support.accessToken,
+      'POST',
+      `/api/v1/platform/organizations/${orgA}/enter`,
+      reason,
+    );
+    await denied(support.accessToken, 'POST', '/api/v1/platform/organizations', { name: 'x' });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/staff', {
+      login: 'role.self.made',
+      name: 'x',
+      role: 'superadmin',
+      reason: 'oʻzimga huquq',
+    });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/staff/role.viewer/role', {
+      role: 'superadmin',
+      reason: 'oʻzimga huquq',
+    });
+    await denied(support.accessToken, 'POST', '/api/v1/platform/settings', {
+      key: 'identity.code.ttl_sec',
+      value: 600,
+      reason: 'rol sinovi',
+    });
+
+    // A superadmin changes a role: the open session ends, the new role works after sign-in.
+    const promoted = await call('POST', '/api/v1/platform/staff/role.viewer/role', token, {
+      role: 'support',
+      reason: 'aloqa markaziga oʻtdi',
+    });
+    expect(promoted.statusCode, promoted.payload).toBe(200);
+    expect((await call('GET', '/api/v1/platform/me', viewer.accessToken)).statusCode).toBe(401);
+    expect(
+      (await call('POST', '/api/v1/platform/staff/root/role', token, { role: 'viewer', ...reason }))
+        .statusCode,
+    ).toBe(409);
+
+    const journal = await q<{ action: string; admin_login: string }>(
+      `SELECT action, admin_login FROM platform_audit_log
+        WHERE action IN ('auth.role_denied', 'platform_admin.role')
+          AND admin_login <> 'shift.viewer'
+        ORDER BY created_at_ms, id`,
+    );
+    expect(journal.filter((j) => j.action === 'auth.role_denied').length).toBe(9);
+    expect(journal.at(-1)).toMatchObject({ action: 'platform_admin.role', admin_login: 'root' });
+    for (const login of ['role.viewer', 'role.support']) {
+      await call('POST', `/api/v1/platform/staff/${login}/disable`, token, { reason: 'tozalash' });
+    }
   });
 
   it('five wrong attempts lock the superadmin for 15 minutes; `superadmin reset` replaces everything', async () => {

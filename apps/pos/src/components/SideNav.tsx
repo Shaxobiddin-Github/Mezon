@@ -45,8 +45,21 @@ export function SideNav(props: {
     { key: 'sale', label: t('nav.sale'), icon: 'sale' },
     { key: 'shopOrders', label: t('nav.shopOrders'), icon: 'cloud' },
     { key: 'receipts', label: t('nav.receipts'), icon: 'receipts' },
+    { key: 'orders', label: t('nav.orders'), icon: 'clock' },
     ...(isManager
       ? [{ key: 'products' as const, label: t('nav.products'), icon: 'products' as const }]
+      : []),
+    ...(isManager
+      ? [{ key: 'promotions' as const, label: t('nav.promotions'), icon: 'percent' as const }]
+      : []),
+    ...(isManager
+      ? [{ key: 'receivings' as const, label: t('nav.receivings'), icon: 'arrowIn' as const }]
+      : []),
+    ...(isManager
+      ? [{ key: 'stock' as const, label: t('nav.stock'), icon: 'stack' as const }]
+      : []),
+    ...(isManager
+      ? [{ key: 'reports' as const, label: t('nav.reports'), icon: 'list' as const }]
       : []),
     { key: 'shift', label: t('nav.shift'), hint: 'F8', icon: 'shift' },
   ];
@@ -54,6 +67,7 @@ export function SideNav(props: {
     ...(fiscalMode && isManager
       ? [{ key: 'fiscal' as const, label: t('nav.fiscal'), icon: 'fiscal' as const }]
       : []),
+    ...(isManager ? [{ key: 'staff' as const, label: t('nav.staff'), icon: 'user' as const }] : []),
     ...(isManager
       ? [{ key: 'settings' as const, label: t('nav.settings'), icon: 'settings' as const }]
       : []),

@@ -42,6 +42,37 @@ export interface ProductPhoto {
   readonly dataBase64: string;
 }
 
+/** Editable fields of a product, for the cabinet's product form. */
+export interface ProductDetail {
+  readonly productId: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly sku: string | null;
+  readonly categoryId: string | null;
+  readonly categoryName: string | null;
+  /** True when stock is not counted (a dish, a service). */
+  readonly unlimited: boolean;
+  readonly hasVariants: boolean;
+  readonly barcodes: readonly string[];
+}
+
+export interface CatalogCategory {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId: string | null;
+}
+
+/** What the product form sends; price is in tiyin. */
+export interface ProductFormBody {
+  name?: string;
+  unit?: string;
+  price?: string;
+  sku?: string | null;
+  categoryName?: string;
+  unlimited?: boolean;
+  barcodes?: string[];
+}
+
 export interface AdminUser {
   readonly id: string;
   readonly organizationId: string;
@@ -181,6 +212,15 @@ export class AdminApiClient {
     } finally {
       this.accessToken = null;
     }
+  }
+
+  /** Changes the signed-in user's own password; every other session of the user ends. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request<unknown>('/api/v1/admin/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mezon-Admin': '1' },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
   }
 
   async getDashboard(params?: {
@@ -500,6 +540,40 @@ export class AdminApiClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    });
+  }
+
+  async getCategories(): Promise<{ categories: CatalogCategory[] }> {
+    return this.request('/api/v1/admin/categories');
+  }
+
+  /** Editable fields of these products (at most 40 ids). */
+  async getProductDetails(ids: readonly string[]): Promise<{ items: ProductDetail[] }> {
+    return this.request(
+      `/api/v1/admin/products/details?ids=${ids.map(encodeURIComponent).join(',')}`,
+    );
+  }
+
+  /** A new product made in the cabinet; reaches every kassa by sync. */
+  async createProduct(body: ProductFormBody): Promise<{ productId: string }> {
+    return this.request('/api/v1/admin/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async updateProduct(productId: string, body: ProductFormBody): Promise<{ changed: boolean }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async deleteProduct(productId: string): Promise<{ deleted: true }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}`, {
+      method: 'DELETE',
     });
   }
 

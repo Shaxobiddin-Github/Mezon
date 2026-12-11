@@ -13,7 +13,12 @@ import { provisionAppRole } from '../../../../packages/db-cloud/ops/provision-ap
 import { createSettingsRegistry } from '../settings/definitions.js';
 import { SecretBox } from '../settings/secret-box.js';
 import { SettingsService } from '../settings/settings-service.js';
-import { PAYMENT_SETTINGS, loadPaymentProviders, paymentSecretKey } from './payment-settings.js';
+import {
+  PAYMENT_SETTINGS,
+  loadPaymentProviders,
+  paymentSecretKey,
+  resolvePaymentContractMode,
+} from './payment-settings.js';
 import { buildReceiptLines, receiptLineProblems } from './receipt-lines.js';
 
 const describePg = shouldRunPgTests() ? describe : describe.skip;
@@ -112,6 +117,7 @@ describePg('@mezon/cloud - payment providers are switched on per merchant', () =
       {
         provider: 'payme',
         environment: 'sandbox',
+        contractMode: 'seller',
         enabled: false,
         hasCredentials: false,
         available: false,
@@ -119,6 +125,7 @@ describePg('@mezon/cloud - payment providers are switched on per merchant', () =
       {
         provider: 'click',
         environment: 'sandbox',
+        contractMode: 'seller',
         enabled: false,
         hasCredentials: false,
         available: false,
@@ -154,5 +161,77 @@ describePg('@mezon/cloud - payment providers are switched on per merchant', () =
     expect(
       JSON.stringify(await loadPaymentProviders(settings, { organizationId: ORG })),
     ).not.toContain('test-key');
+  });
+
+  it('keeps the platform contract mode locked until the legal opinion is recorded', async () => {
+    const platform = { kind: 'platform', id: null } as const;
+    const at = { organizationId: OTHER };
+    expect(await resolvePaymentContractMode(settings, at)).toEqual({
+      mode: 'seller',
+      requested: 'seller',
+      lockedByLegal: false,
+    });
+    // Choosing the mode alone changes nothing.
+    await settings.set({
+      key: PAYMENT_SETTINGS.contractMode.key,
+      scope: platform,
+      value: 'platform',
+      actor,
+    });
+    expect(await resolvePaymentContractMode(settings, at)).toEqual({
+      mode: 'seller',
+      requested: 'platform',
+      lockedByLegal: true,
+    });
+    // "Received" without the document's reference and date is not a record.
+    const opinion = PAYMENT_SETTINGS.platformContractLegalOpinion.key;
+    await settings.set({
+      key: opinion,
+      scope: platform,
+      value: { received: true, reference: null, date: null },
+      actor,
+    });
+    expect((await resolvePaymentContractMode(settings, at)).mode).toBe('seller');
+    // The opinion is a platform decision: a shop cannot record it for itself.
+    await expect(
+      settings.set({
+        key: opinion,
+        scope: { kind: 'organization', id: OTHER },
+        value: { received: true, reference: 'X-1', date: '2026-12-01' },
+        actor,
+      }),
+    ).rejects.toThrow();
+
+    await settings.set({
+      key: opinion,
+      scope: platform,
+      value: { received: true, reference: 'Yurist xulosasi 12', date: '2026-12-20' },
+      actor,
+    });
+    expect(await resolvePaymentContractMode(settings, at)).toEqual({
+      mode: 'platform',
+      requested: 'platform',
+      lockedByLegal: false,
+    });
+    // Under the platform's contract a shop's own keys do not make a provider available.
+    await settings.set({
+      key: PAYMENT_SETTINGS.payme.environment.key,
+      scope: platform,
+      value: 'sandbox',
+      actor,
+    });
+    expect(await payme(ORG)).toMatchObject({
+      contractMode: 'platform',
+      enabled: true,
+      hasCredentials: false,
+      available: false,
+    });
+    await settings.set({
+      key: PAYMENT_SETTINGS.contractMode.key,
+      scope: platform,
+      value: 'seller',
+      actor,
+    });
+    expect(await payme(ORG)).toMatchObject({ contractMode: 'seller', available: true });
   });
 });

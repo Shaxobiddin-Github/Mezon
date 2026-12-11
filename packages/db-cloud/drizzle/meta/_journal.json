@@ -152,78 +152,225 @@
     {
       "idx": 21,
       "version": "7",
-      "when": 1796382618009,
-      "tag": "0021_store_product_overrides",
+      "when": 1796621422600,
+      "tag": "0021_cabinet_password_change",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1796383867298,
-      "tag": "0022_product_sale_rules",
+      "when": 1796793115582,
+      "tag": "0022_platform_admin_roles",
       "breakpoints": true
     },
     {
       "idx": 23,
       "version": "7",
-      "when": 1796385244949,
-      "tag": "0023_shop_order_channel",
+      "when": 1796793117305,
+      "tag": "0023_platform_shifts",
       "breakpoints": true
     },
     {
       "idx": 24,
       "version": "7",
-      "when": 1796385931627,
-      "tag": "0024_shop_delivery_payment",
+      "when": 1796795059196,
+      "tag": "0024_delivery_orders",
       "breakpoints": true
     },
     {
       "idx": 25,
       "version": "7",
-      "when": 1796386487217,
-      "tag": "0025_shop_courier_events",
+      "when": 1796795060704,
+      "tag": "0025_courier_dispatch",
       "breakpoints": true
     },
     {
       "idx": 26,
       "version": "7",
-      "when": 1796387645615,
-      "tag": "0026_shop_product_menus",
+      "when": 1796795062226,
+      "tag": "0026_delivery_ledger",
       "breakpoints": true
     },
     {
       "idx": 27,
       "version": "7",
-      "when": 1796388515354,
-      "tag": "0027_shop_weighed_lines",
+      "when": 1796795063718,
+      "tag": "0027_payment_transactions",
       "breakpoints": true
     },
     {
       "idx": 28,
       "version": "7",
-      "when": 1796389512503,
-      "tag": "0028_booking",
+      "when": 1796795065257,
+      "tag": "0028_payment_seq_no",
       "breakpoints": true
     },
     {
       "idx": 29,
       "version": "7",
-      "when": 1796390481691,
-      "tag": "0029_trade_permits",
+      "when": 1796795066845,
+      "tag": "0029_delivery_deadlines",
       "breakpoints": true
     },
     {
       "idx": 30,
       "version": "7",
-      "when": 1796391063791,
-      "tag": "0030_b2b_buyers",
+      "when": 1796796307737,
+      "tag": "0030_legal_documents",
       "breakpoints": true
     },
     {
       "idx": 31,
       "version": "7",
-      "when": 1796392142745,
-      "tag": "0031_business_types_platform",
+      "when": 1796797587651,
+      "tag": "0031_driver_registration",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796798916821,
+      "tag": "0032_support_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796800036734,
+      "tag": "0033_order_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796801115720,
+      "tag": "0034_addresses_landmarks",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796802369949,
+      "tag": "0035_antifraud_flags",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796803757534,
+      "tag": "0036_finance_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796805081581,
+      "tag": "0037_message_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796806214490,
+      "tag": "0038_account_deletion",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796807554802,
+      "tag": "0039_delivery_ratings",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796984020052,
+      "tag": "0040_delivery_returns",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796985132322,
+      "tag": "0041_fiscal_receipt_queue",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796986399281,
+      "tag": "0042_store_product_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796987832518,
+      "tag": "0043_product_sale_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796987835522,
+      "tag": "0044_shop_order_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796987838562,
+      "tag": "0045_shop_delivery_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796987841625,
+      "tag": "0046_shop_courier_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796987844572,
+      "tag": "0047_shop_product_menus",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796987847785,
+      "tag": "0048_shop_weighed_lines",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796987851048,
+      "tag": "0049_booking",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796987854163,
+      "tag": "0050_trade_permits",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796987857318,
+      "tag": "0051_b2b_buyers",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796987860573,
+      "tag": "0052_business_types_platform",
       "breakpoints": true
     }
   ]
