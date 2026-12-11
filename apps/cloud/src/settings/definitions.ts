@@ -11,6 +11,7 @@ import { financeSettingDefinitions } from '../finance/finance.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
 import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
 import { ACCOUNT_DELETION_SETTINGS } from '../identity/account-deletion-service.js';
+import { FISCAL_SECRETS, fiscalSettingDefinitions } from '../fiscal/fiscal-settings.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
 import { LEGAL_SETTINGS } from '../legal/legal-settings.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
@@ -184,6 +185,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...paymentSettingDefinitions(),
       ...addressSettingDefinitions(),
       ...driverSettingDefinitions(),
+      ...fiscalSettingDefinitions(),
       PAYME_SETTINGS.allowedIps,
       ...deliveryPricingSettingDefinitions(),
       ...deliveryOrderSettingDefinitions(),
@@ -197,7 +199,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...returnSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
-    .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS);
+    .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS, ...FISCAL_SECRETS);
 }
 
 /**

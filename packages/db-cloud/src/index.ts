@@ -329,6 +329,14 @@ export {
   type ReturnStatus,
 } from './return-store.js';
 export {
+  CloudFiscalQueueStore,
+  type FiscalEnvironmentKey,
+  type FiscalQueueCounts,
+  type FiscalQueueRow,
+  type FiscalQueueState,
+  type FiscalReceiptKind,
+} from './fiscal-queue-store.js';
+export {
   CloudSettingsStore,
   type RegionNameRow,
   type RegionParentRow,

@@ -288,6 +288,13 @@
       "when": 1796984020052,
       "tag": "0040_delivery_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796985132322,
+      "tag": "0041_fiscal_receipt_queue",
+      "breakpoints": true
     }
   ]
 }

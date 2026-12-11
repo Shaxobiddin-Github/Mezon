@@ -66,3 +66,4 @@ export { messageLog } from './message-tables.js';
 export { accountDeletionRequests } from './account-deletion-tables.js';
 export { deliveryRatings, ratingAggregates } from './rating-tables.js';
 export { deliveryReturns } from './return-tables.js';
+export { fiscalReceiptQueue } from './fiscal-tables.js';
