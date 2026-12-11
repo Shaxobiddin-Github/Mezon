@@ -4017,3 +4017,127 @@ html.pos-camera-live .pos-live * {
     aspect-ratio: 16 / 9;
   }
 }
+
+/* Sale rules: age-limited goods (18+ etc.) on tiles and cart lines, and the cart's reminder. */
+.pos-age-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-danger) 14%, transparent);
+  color: var(--text-danger);
+  font-size: 0.75em;
+  font-weight: 700;
+}
+
+.pos-age-warning {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-warning) 18%, transparent);
+  color: var(--text-danger);
+  font-weight: 600;
+}
+
+/* Stage 4: online orders at the kassa */
+.pos-shop-orders-offline,
+.pos-shop-orders-dropped {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background-color: var(--bg-warning);
+  color: var(--warning-text);
+  font-size: 14px;
+}
+
+.pos-shop-orders-dropped {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pos-shop-orders-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pos-shop-order {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+}
+
+.pos-shop-order-new {
+  border-color: var(--bg-accent);
+}
+
+.pos-shop-order-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pos-shop-order-lines {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.pos-shop-order-lines li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.pos-shop-order-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pos-shop-order-link {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.pos-shop-order-courier-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pos-shop-order-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.pos-shop-order-options {
+  display: block;
+}
+
+.shop-order-age {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--bg-warning);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-weight: 700;
+  font-size: 12px;
+}

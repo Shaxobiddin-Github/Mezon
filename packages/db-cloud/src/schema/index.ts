@@ -27,7 +27,12 @@ export {
   cloudShopProducts,
   cloudShopOrders,
   cloudShopOrderLines,
+  cloudShopCourierEvents,
+  cloudShopProductMenus,
+  cloudB2bBuyers,
 } from './shop-tables.js';
+export { cloudTradePermits } from './permit-tables.js';
+export { cloudBookingResources, cloudBookingServices, cloudBookings } from './booking-tables.js';
 export {
   platformAdmins,
   platformSessions,

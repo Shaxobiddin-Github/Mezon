@@ -125,6 +125,11 @@ export const ProductCard: React.FC<{
         {t('shop.public.per', { unit: unitLabel(product.unit) })}
       </div>
       <h3 className="line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug text-slate-700">
+        {product.minAge ? (
+          <span className="mr-1 rounded bg-red-50 px-1 text-[11px] font-bold text-red-700">
+            {product.minAge}+
+          </span>
+        ) : null}
         {product.name}
       </h3>
       <div className="mt-auto pt-2">

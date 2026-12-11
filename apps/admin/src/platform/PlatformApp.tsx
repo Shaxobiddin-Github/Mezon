@@ -15,6 +15,7 @@ import { PlatformStaffView } from './PlatformStaff.js';
 import { PlatformSupportView } from './PlatformSupport.js';
 import { PlatformWorkView, ShiftControl } from './PlatformWork.js';
 import { PlatformOrganizationsView } from './PlatformOrganizations.js';
+import { PlatformBusinessTypesView } from './PlatformSetup.js';
 import { PlatformTicketsView } from './PlatformTickets.js';
 
 type Tab =
@@ -25,6 +26,7 @@ type Tab =
   | 'tickets'
   | 'support'
   | 'settings'
+  | 'types'
   | 'staff'
   | 'work'
   | 'legal'
@@ -34,6 +36,7 @@ const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: I18nKey }> = [
   { id: 'home', label: 'platform.nav.home' },
   { id: 'organizations', label: 'platform.nav.organizations' },
   { id: 'users', label: 'platform.nav.users' },
+  { id: 'types', label: 'platform.nav.types' },
   { id: 'tickets', label: 'platform.nav.tickets' },
   { id: 'drivers', label: 'platform.nav.drivers' },
   { id: 'legal', label: 'platform.nav.legal' },
@@ -139,6 +142,7 @@ export const PlatformApp: React.FC = () => {
         )}
         {tab === 'organizations' && <PlatformOrganizationsView openId={openOrg} />}
         {tab === 'users' && <PlatformUsersView />}
+        {tab === 'types' && <PlatformBusinessTypesView />}
         {tab === 'tickets' && <PlatformTicketsView />}
         {tab === 'drivers' && <PlatformDriversView />}
         {tab === 'legal' && <PlatformLegalView />}

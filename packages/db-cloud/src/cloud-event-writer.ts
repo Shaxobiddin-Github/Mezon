@@ -52,6 +52,9 @@ export const CLOUD_VIRTUAL_DEVICE_STATUS = 'system';
  *   code a hub push takes (tenant, schema, Zod payload, references / parking, MONOTONE rules,
  *   dedup, positions). Store-scoped entities are refused up front: only the hub of a store writes
  *   them (single-writer rule).
+ * - **Branch without a kassa.** With `storeId`, the writer acts as that branch's single writer
+ *   (stream `store_id = storeId`) and accepts only store-scoped `FACT` entities (append-only, such
+ *   as stock moves). The caller must make sure no kassa (hub) is paired to that branch.
  */
 export class CloudEventWriter {
   constructor(
@@ -64,8 +67,11 @@ export class CloudEventWriter {
     readonly organizationId: UuidV7;
     readonly commands: readonly CloudCommand[];
     readonly nowMs: UnixMs;
+    /** A branch without a kassa: write its store-scoped FACT rows (see the class comment). */
+    readonly storeId?: UuidV7;
   }): Promise<CloudEventWriteResult> {
     const org = parseUuidV7(params.organizationId);
+    const stream = params.storeId === undefined ? org : parseUuidV7(params.storeId);
     const results: (SyncEventResultDto & { hlc?: string })[] = [];
     const allowed: CloudCommand[] = [];
     const eventIds = new Map<CloudCommand, UuidV7>();
@@ -73,16 +79,20 @@ export class CloudEventWriter {
       const eventId = this.idGen.nextId();
       eventIds.set(c, eventId);
       const meta = cloudSchemaRegistry.get(c.entity);
-      if (
-        meta === undefined ||
-        meta.tableClass === 'LOCAL' ||
-        meta.tenantScope !== 'organization'
-      ) {
+      const ok =
+        meta !== undefined &&
+        (params.storeId === undefined
+          ? meta.tableClass !== 'LOCAL' && meta.tenantScope === 'organization'
+          : meta.tableClass === 'FACT' && meta.tenantScope === 'store');
+      if (!ok) {
         results.push({
           eventId,
           status: 'rejected',
           reason: 'VALIDATION_ERROR',
-          error: `ORG_STREAM_STORE_ENTITY: "${c.entity}" is not an organization table the cloud may write`,
+          error:
+            params.storeId === undefined
+              ? `ORG_STREAM_STORE_ENTITY: "${c.entity}" is not an organization table the cloud may write`
+              : `STORE_STREAM_ENTITY: "${c.entity}" is not a store FACT table the cloud may write`,
         });
         continue;
       }
@@ -168,7 +178,7 @@ export class CloudEventWriter {
     const events: SyncEventEnvelopeDto[] = allocated.out.map(({ command, hlc, seq }) => ({
       eventId: eventIds.get(command)!,
       organizationId: org,
-      storeId: org,
+      storeId: stream,
       deviceId: allocated.deviceId,
       deviceSeq: seq.toString(),
       hlc,
@@ -187,7 +197,7 @@ export class CloudEventWriter {
     }));
     const context: VerifiedDeviceContext = {
       organizationId: org,
-      storeId: org,
+      storeId: stream,
       deviceId: allocated.deviceId,
       deviceName: 'Bulut (kabinet)',
       status: 'active', // in-process caller; the stored device row stays `system` (no token)

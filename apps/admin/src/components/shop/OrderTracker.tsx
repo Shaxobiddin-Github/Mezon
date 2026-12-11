@@ -43,6 +43,14 @@ export const OrderTracker: React.FC<{
         </span>
       </div>
       <div className="px-4 py-4 sm:px-5">
+        {order.lines.some((l) => l.weighed) && order.status !== 'cancelled' && (
+          <p
+            className="mb-3 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-800"
+            data-testid="shop-order-weighed"
+          >
+            {t('shop.public.weighed', { total: formatSom(order.total) })}
+          </p>
+        )}
         {order.status === 'cancelled' ? (
           <p className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
             {t('shop.public.status.cancelled')}
@@ -74,6 +82,22 @@ export const OrderTracker: React.FC<{
               );
             })}
           </ol>
+        )}
+        {order.courierName && !closed && (
+          <p
+            className="mt-4 rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900"
+            data-testid="shop-courier"
+          >
+            {t('shop.public.courier', { name: order.courierName })}
+            {order.courierPhone && (
+              <>
+                {' · '}
+                <a className="font-semibold underline" href={`tel:${order.courierPhone}`}>
+                  {order.courierPhone}
+                </a>
+              </>
+            )}
+          </p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
           {shopPhone && (

@@ -53,6 +53,7 @@ export type PosSection =
   | 'sale'
   | 'receipts'
   | 'orders'
+  | 'shopOrders'
   | 'products'
   | 'promotions'
   | 'receivings'

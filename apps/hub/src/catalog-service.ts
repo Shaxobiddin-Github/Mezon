@@ -16,6 +16,10 @@ import type {
   ListPriceChangesResponseDto,
   ListPriceTiersResponseDto,
   ListStoreOverridesResponseDto,
+  ListSaleRulesResponseDto,
+  ProductSaleRulesDto,
+  SaleRulesValuesDto,
+  SetSaleRulesResponseDto,
   SetStoreOverrideRequestDto,
   SetStoreOverrideResponseDto,
   StoreOverrideDto,
@@ -46,12 +50,14 @@ import type {
   StoredPriceChangeRecord,
   StoredPriceTierRecord,
   StoredStoreOverrideRecord,
+  StoredSaleRulesRecord,
   StoredProductBarcodeRecord,
   StoredProductRecord,
   StoredProductVariantRecord,
 } from '@mezon/db-local';
 import {
   DomainError,
+  type ProductSaleRuleValues,
   type UuidV7,
   moneyFromTiyin,
   moneyToTiyin,
@@ -132,6 +138,30 @@ function toStoreOverrideDto(o: StoredStoreOverrideRecord): StoreOverrideDto {
     variantId: o.variantId,
     salePrice: o.salePrice === null ? null : moneyToTiyin(o.salePrice).toString(),
     isAvailable: o.isAvailable,
+  };
+}
+
+function toSaleRulesDto(r: StoredSaleRulesRecord): ProductSaleRulesDto {
+  return {
+    productId: r.productId,
+    minAge: r.minAge,
+    prescriptionRequired: r.prescriptionRequired,
+    onlineSaleAllowed: r.onlineSaleAllowed,
+    deliveryAllowed: r.deliveryAllowed,
+    qtyStep: r.qtyStep === null ? null : r.qtyStep.toString(),
+    minQty: r.minQty === null ? null : r.minQty.toString(),
+    approxWeight: r.approxWeight,
+    markingRequired: r.markingRequired,
+    licenceKind: r.licenceKind,
+  };
+}
+
+/** Request DTO to domain values (milli-unit strings to bigint). */
+export function saleRuleValuesFromDto(d: SaleRulesValuesDto): ProductSaleRuleValues {
+  return {
+    ...d,
+    qtyStep: d.qtyStep === null ? null : BigInt(d.qtyStep),
+    minQty: d.minQty === null ? null : BigInt(d.minQty),
   };
 }
 
@@ -330,6 +360,20 @@ export class HubCatalogService {
       isAvailable: input.isAvailable,
     });
     return { override: row === null ? null : toStoreOverrideDto(row) };
+  }
+
+  /** Sale rules of some or all products (products without rules are left out). */
+  async listSaleRules(productIds?: readonly UuidV7[]): Promise<ListSaleRulesResponseDto> {
+    const rows = await this.store.listSaleRules(productIds);
+    return { rules: rows.map(toSaleRulesDto) };
+  }
+
+  async setSaleRules(
+    productId: UuidV7,
+    input: SaleRulesValuesDto,
+  ): Promise<SetSaleRulesResponseDto> {
+    const row = await this.store.setSaleRules(productId, saleRuleValuesFromDto(input));
+    return { rules: toSaleRulesDto(row) };
   }
 
   async listImageStamps(productIds?: readonly UuidV7[]): Promise<ProductImageStampsResponseDto> {

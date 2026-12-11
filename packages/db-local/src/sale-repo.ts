@@ -42,6 +42,7 @@ import {
   isMarkedMxik,
   readMarkingPrefixesSync,
 } from './marking-repo.js';
+import { readSaleRulesSync } from './sale-rules-repo.js';
 import { consumeUzqrPaymentInTxSync } from './payment-intent-repo.js';
 import {
   assertFiscalSaleAllowedInTxSync,
@@ -723,6 +724,18 @@ export function completeSaleCoreInTxSync(
   const rulesLines: SaleRulesCheckLine[] = [];
 
   const markingPrefixes = readMarkingPrefixesSync(session.internalGetSqlite());
+  // A product can also need marking by its own sale rule (`marking_required`), not only by MXIK.
+  const markedByRule = new Set(
+    [
+      ...readSaleRulesSync(
+        session.db,
+        input.organizationId,
+        evaluated.lines.flatMap((l) => (l.productId === null ? [] : [l.productId])),
+      ).values(),
+    ]
+      .filter((r) => r.markingRequired)
+      .map((r) => r.productId),
+  );
   for (const line of evaluated.lines) {
     let lineCostTiyin = 0n;
     const lineLegs: { expiryDateMs: bigint | null; qtyMilli: bigint }[] = [];
@@ -802,7 +815,7 @@ export function completeSaleCoreInTxSync(
     if (
       line.lineKind === 'catalog' &&
       line.productId !== null &&
-      isMarkedMxik(line.mxikSnapshot, markingPrefixes)
+      (isMarkedMxik(line.mxikSnapshot, markingPrefixes) || markedByRule.has(line.productId))
     ) {
       consumeCartMarksForSaleLineInTxSync(session.internalGetSqlite(), {
         organizationId: input.organizationId,

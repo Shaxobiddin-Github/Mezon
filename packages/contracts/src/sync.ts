@@ -321,6 +321,28 @@ export const ProductPriceTiersPayloadSchema = z
   .strict();
 
 /** A branch's own price and availability (ATTR). */
+export const ProductSaleRulesPayloadSchema = z
+  .object({
+    id: UuidV7Schema,
+    organizationId: UuidV7Schema,
+    deviceId: UuidV7Schema,
+    hlc: z.string().length(58),
+    createdAtMs: UnixMsPayloadSchema,
+    updatedAtMs: UnixMsPayloadSchema,
+    deletedAtMs: UnixMsPayloadSchema.nullable().optional(),
+    productId: UuidV7Schema,
+    minAge: z.number().int().min(1).max(99).nullable().optional(),
+    prescriptionRequired: z.boolean(),
+    onlineSaleAllowed: z.boolean(),
+    deliveryAllowed: z.boolean(),
+    qtyStep: QuantityPayloadSchema.nullable().optional(),
+    minQty: QuantityPayloadSchema.nullable().optional(),
+    approxWeight: z.boolean(),
+    markingRequired: z.boolean(),
+    licenceKind: z.string().min(1).max(40).nullable().optional(),
+  })
+  .strict();
+
 export const StoreProductOverridesPayloadSchema = z
   .object({
     id: UuidV7Schema,
@@ -1184,6 +1206,7 @@ export const SYNC_PAYLOAD_SCHEMAS: Readonly<Record<string, z.ZodType<Record<stri
   product_barcodes: ProductBarcodesPayloadSchema,
   product_price_tiers: ProductPriceTiersPayloadSchema,
   store_product_overrides: StoreProductOverridesPayloadSchema,
+  product_sale_rules: ProductSaleRulesPayloadSchema,
   product_images: ProductImagesPayloadSchema,
   loyalty_ledger: LoyaltyLedgerPayloadSchema,
   price_changes: PriceChangesPayloadSchema,
@@ -1577,6 +1600,7 @@ export const SYNC_FOREIGN_REFERENCES: Readonly<Record<string, readonly ForeignKe
     { payloadKey: 'productId', targetEntity: 'products' },
     { payloadKey: 'variantId', targetEntity: 'product_variants' },
   ],
+  product_sale_rules: [{ payloadKey: 'productId', targetEntity: 'products' }],
   product_images: [{ payloadKey: 'productId', targetEntity: 'products' }],
   loyalty_ledger: [
     { payloadKey: 'customerId', targetEntity: 'customers' },

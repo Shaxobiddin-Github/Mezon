@@ -14,6 +14,8 @@ import {
   SetFiscalModeResponseSchema,
   type LicenceStatusResponseDto,
   LicenceStatusResponseSchema,
+  type HubShopOrdersViewDto,
+  HubShopOrdersViewSchema,
   type FiscalDocDto,
   FiscalDocResponseSchema,
   type FiscalStatusResponse,
@@ -104,6 +106,10 @@ import {
   ListProductsResponseSchema,
   type ListPriceTiersResponseDto,
   ListPriceTiersResponseSchema,
+  type ListSaleRulesResponseDto,
+  ListSaleRulesResponseSchema,
+  type ListStoreOverridesResponseDto,
+  ListStoreOverridesResponseSchema,
   type ReplacePriceTiersRequestDto,
   type FavoriteProductsResponseDto,
   type CustomerLoyaltyResponseDto,
@@ -1147,6 +1153,28 @@ export class HubApiClient {
     });
   }
 
+  // --- Branch prices and sale rules ---
+
+  /** This kassa's branch prices and online availability (only overridden products). */
+  async listStoreOverrides(productIds?: readonly string[]): Promise<ListStoreOverridesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/catalog/store-overrides',
+      query: { productIds: productIds !== undefined ? productIds.join(',') : undefined },
+      responseSchema: ListStoreOverridesResponseSchema,
+    });
+  }
+
+  /** Sale rules (18+, weighed at hand-over, ...) of the given products. */
+  async listSaleRules(productIds?: readonly string[]): Promise<ListSaleRulesResponseDto> {
+    return this.request({
+      method: 'GET',
+      path: '/catalog/sale-rules',
+      query: { productIds: productIds !== undefined ? productIds.join(',') : undefined },
+      responseSchema: ListSaleRulesResponseSchema,
+    });
+  }
+
   // --- C21 product photos ---
 
   async listImageStamps(productIds?: readonly string[]): Promise<ProductImageStampsResponseDto> {
@@ -1381,6 +1409,63 @@ export class HubApiClient {
       method: 'GET',
       path: '/licence/status',
       responseSchema: LicenceStatusResponseSchema,
+    });
+  }
+
+  /** Stage 4: the branch's shop orders (the last list when offline, with queued steps). */
+  async getShopOrders(refresh = false): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: refresh ? 'POST' : 'GET',
+      path: refresh ? '/shop-orders/refresh' : '/shop-orders',
+      ...(refresh ? { body: {} } : {}),
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async setShopOrderStatus(
+    orderId: string,
+    status: 'accepted' | 'ready' | 'done' | 'cancelled',
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/status`,
+      body: { status },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async setShopOrderCourier(
+    orderId: string,
+    courier: { readonly name: string; readonly phone?: string } | null,
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/courier`,
+      body: { courier },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  /** Stage 6: weighed quantities (milli-units) of an order's goods sold by measure. */
+  async weighShopOrder(
+    orderId: string,
+    lines: readonly { readonly lineId: string; readonly qty: string }[],
+    allowOver: boolean,
+  ): Promise<HubShopOrdersViewDto> {
+    return this.request({
+      method: 'POST',
+      path: `/shop-orders/${encodeURIComponent(orderId)}/weights`,
+      body: { lines, ...(allowOver ? { allowOver: true } : {}) },
+      responseSchema: HubShopOrdersViewSchema,
+    });
+  }
+
+  async clearDroppedShopOrderSteps(): Promise<void> {
+    await this.request({
+      method: 'POST',
+      path: '/shop-orders/dropped/clear',
+      body: {},
+      responseSchema: z.object({ ok: z.literal(true) }),
     });
   }
 

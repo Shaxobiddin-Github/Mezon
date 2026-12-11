@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  type CloudBusinessStore,
   type CloudLicenceStore,
   type CloudTenantStore,
   type LegalVersionRow,
@@ -24,9 +25,12 @@ import { z } from 'zod';
 import type { CloudConfig } from '../config.js';
 import type { CloudJwtService } from '../jwt.js';
 import { type CloudLicenceService, nodeEd25519LicenceVerifier } from '../licence-service.js';
+import { SaveBusinessTypeRequestSchema } from '@mezon/contracts';
+import { toBusinessTypeDto } from '../business/business-routes.js';
+import { MODULE_CATALOG } from '../business/module-catalog.js';
+import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import { type LegalDraftInput, LegalError, type LegalService } from '../legal/legal-service.js';
 import type { SettingDefinition } from '../settings/registry.js';
-import { SettingsError, type SettingsService } from '../settings/settings-service.js';
 import type { PlatformJwtPayload, PlatformJwtService } from './platform-jwt.js';
 import { STAFF_WORK_SETTINGS } from './staff-settings.js';
 import { buildStaffWork, shiftView } from './staff-work.js';
@@ -68,6 +72,8 @@ export interface PlatformRoutesOptions {
   readonly settings?: SettingsService;
   /** Called after an organization's status changed, so the API stops trusting a cached status. */
   readonly onOrganizationStatusChanged?: (organizationId: UuidV7) => void;
+  /** Stage 10: business types bound to the PLATFORM pool (it may write them). */
+  readonly businessTypes?: CloudBusinessStore;
   /** Other panel modules add their routes here, behind the same session and audit journal. */
   readonly extend?: (ctx: PlatformRouteContext) => void;
 }
@@ -94,6 +100,10 @@ export interface PlatformRouteContext {
     details?: Readonly<Record<string, string | number | boolean | null>>,
   ) => Promise<void>;
 }
+
+const SaveBusinessTypeBody = SaveBusinessTypeRequestSchema.extend({
+  reason: z.string().trim().min(3).max(300),
+});
 
 const SESSION_LIFETIME_MS = 8 * 60 * 60 * 1000;
 /**
@@ -1306,6 +1316,70 @@ export function registerPlatformRoutes(app: FastifyInstance, o: PlatformRoutesOp
     guarded,
     setDeviceStatus('active', 'device.unblock'),
   );
+
+  // ------------------------------------------------------------------ business types (stage 10)
+
+  const businessTypes = o.businessTypes;
+  if (businessTypes !== undefined) {
+    app.get('/api/v1/platform/business-types', guarded, async (_req, reply) => {
+      const rows = await businessTypes.listBusinessTypes(false);
+      return reply
+        .code(200)
+        .send({ businessTypes: rows.map(toBusinessTypeDto), moduleCatalog: MODULE_CATALOG });
+    });
+
+    /**
+     * Creates or changes a business type (a template of modules). Its settings preset may only
+     * name settings a merchant could set for itself, with values that fit them.
+     */
+    app.post('/api/v1/platform/business-types', confirmed, async (req, reply) => {
+      const body = SaveBusinessTypeBody.safeParse(req.body);
+      if (!body.success) return badRequest(reply);
+      const preset = body.data.settingsPreset ?? {};
+      const badPreset: string[] = [];
+      for (const [key, value] of Object.entries(preset)) {
+        const def = o.settings?.registry.setting(key);
+        const fits =
+          def !== undefined &&
+          def.merchantEditable === true &&
+          def.scopes.includes('organization') &&
+          def.schema.safeParse(value).success;
+        if (!fits) badPreset.push(key);
+      }
+      if (badPreset.length > 0) {
+        return reply.code(400).send({
+          error: 'Validation Error',
+          code: 'PRESET_INVALID',
+          details: { keys: badPreset },
+        });
+      }
+      const modules = [...new Set(body.data.modules)];
+      const { row, created } = await businessTypes.saveBusinessType({
+        key: body.data.key,
+        nameJson: JSON.stringify(body.data.name),
+        modulesJson: JSON.stringify(modules),
+        requiredDocumentsJson: JSON.stringify(body.data.requiredDocuments),
+        settingsPresetJson: JSON.stringify(preset),
+        sortOrder: body.data.sortOrder ?? 0,
+        isActive: body.data.isActive,
+        nowMs: clock.nowMs(),
+      });
+      await audit(
+        req,
+        actorOf(req),
+        created ? 'business_type.create' : 'business_type.update',
+        'ok',
+        { type: 'business_type', id: row.key },
+        {
+          modules: modules.join(','),
+          active: body.data.isActive,
+          preset: Object.keys(preset).join(','),
+          reason: body.data.reason,
+        },
+      );
+      return reply.code(created ? 201 : 200).send({ businessType: toBusinessTypeDto(row) });
+    });
+  }
 
   // ------------------------------------------------------------------ legal documents
 

@@ -2,7 +2,10 @@ import {
   type BarcodeFormat,
   DomainError,
   type Money,
+  type ProductSaleRuleValues,
   type ProductUnit,
+  NO_SALE_RULES,
+  isUnrestricted,
   type Quantity,
   type UnixMs,
   type UuidV7,
@@ -39,6 +42,7 @@ import {
   productImages,
   productPriceTiers,
   storeProductOverrides,
+  productSaleRules,
   productVariants,
   products,
   stockMoves,
@@ -50,6 +54,7 @@ import {
 } from './uow.js';
 import { insertAttr, insertFact, tombstoneAttr, updateAttr } from './writers.js';
 import { readStoreOverridesSync } from './store-price.js';
+import { readSaleRulesSync, saleRuleValuesOf } from './sale-rules-repo.js';
 
 export interface CatalogRuntimeContext {
   readonly uow: SqliteUnitOfWork;
@@ -170,6 +175,11 @@ export interface StoredStoreOverrideRecord {
   readonly isAvailable: boolean;
 }
 
+/** A product's sale rules (no record = no restriction). */
+export interface StoredSaleRulesRecord extends ProductSaleRuleValues {
+  readonly productId: UuidV7;
+}
+
 export interface StoredPriceTierRecord {
   readonly id: UuidV7;
   readonly productId: UuidV7;
@@ -279,6 +289,21 @@ function toStoredVariant(
     createdAtMs: row.createdAtMs,
     updatedAtMs: row.updatedAtMs,
   };
+}
+
+const bigintJson = (_k: string, v: unknown): unknown => (typeof v === 'bigint' ? v.toString() : v);
+
+/** Rejects impossible sale rules (age outside 1-99, non-positive step or minimum, long licence). */
+export function validateSaleRuleValues(v: ProductSaleRuleValues): void {
+  const bad = (message: string) => new DomainError('VALIDATION_ERROR', message);
+  if (v.minAge !== null && (!Number.isInteger(v.minAge) || v.minAge < 1 || v.minAge > 99)) {
+    throw bad('minAge must be 1-99');
+  }
+  if (v.qtyStep !== null && v.qtyStep <= 0n) throw bad('qtyStep must be positive');
+  if (v.minQty !== null && v.minQty <= 0n) throw bad('minQty must be positive');
+  if (v.licenceKind !== null && (v.licenceKind.trim() === '' || v.licenceKind.length > 40)) {
+    throw bad('licenceKind must be 1-40 characters');
+  }
 }
 
 function toStoredStoreOverride(
@@ -2161,6 +2186,77 @@ export class SqliteCatalogStore {
         schemaVersion: 1,
       });
       return Promise.resolve(toStoredStoreOverride(res.row));
+    });
+  }
+
+  /** Live sale rules (18+, prescription, online/delivery, quantity step) of some or all products. */
+  async listSaleRules(productIds?: readonly UuidV7[]): Promise<readonly StoredSaleRulesRecord[]> {
+    const { uow, organizationId } = this.requireContext();
+    const ids = productIds?.map((id) => parseUuidV7(id));
+    return uow.runReadOnly(() => {
+      const rows = readSaleRulesSync(this.connection.db, organizationId, ids);
+      return Promise.resolve(
+        [...rows.values()].map((r) => ({ productId: r.productId, ...saleRuleValuesOf(r) })),
+      );
+    });
+  }
+
+  /**
+   * Sets a product's sale rules. Values equal to "no restriction" remove the row, so a product
+   * without rules carries no row at all.
+   */
+  async setSaleRules(
+    productIdRaw: UuidV7,
+    values: ProductSaleRuleValues,
+  ): Promise<StoredSaleRulesRecord> {
+    const { uow, organizationId } = this.requireContext();
+    const productId = parseUuidV7(productIdRaw);
+    validateSaleRuleValues(values);
+    return uow.execute((session) => {
+      this.requireActiveProductSync(session, organizationId, productId);
+      const live = readSaleRulesSync(session.db, organizationId, [productId]).get(productId);
+      if (isUnrestricted(values)) {
+        if (live) {
+          tombstoneAttr(session, productSaleRules, {
+            id: live.id,
+            organizationId,
+            eventType: 'product_sale_rules.deleted',
+            schemaVersion: 1,
+          });
+        }
+        return Promise.resolve({ productId, ...NO_SALE_RULES });
+      }
+      const row = {
+        minAge: values.minAge,
+        prescriptionRequired: values.prescriptionRequired,
+        onlineSaleAllowed: values.onlineSaleAllowed,
+        deliveryAllowed: values.deliveryAllowed,
+        qtyStep: values.qtyStep === null ? null : quantityFromMilli(values.qtyStep),
+        minQty: values.minQty === null ? null : quantityFromMilli(values.minQty),
+        approxWeight: values.approxWeight,
+        markingRequired: values.markingRequired,
+        licenceKind: values.licenceKind,
+      };
+      if (live) {
+        const same =
+          JSON.stringify(saleRuleValuesOf(live), bigintJson) === JSON.stringify(values, bigintJson);
+        if (same) return Promise.resolve({ productId, ...saleRuleValuesOf(live) });
+        const res = updateAttr(session, productSaleRules, {
+          id: live.id,
+          organizationId,
+          values: row,
+          eventType: 'product_sale_rules.updated',
+          schemaVersion: 1,
+        });
+        return Promise.resolve({ productId, ...saleRuleValuesOf(res.row) });
+      }
+      const res = insertAttr(session, productSaleRules, {
+        organizationId,
+        values: { productId, ...row },
+        eventType: 'product_sale_rules.created',
+        schemaVersion: 1,
+      });
+      return Promise.resolve({ productId, ...saleRuleValuesOf(res.row) });
     });
   }
 

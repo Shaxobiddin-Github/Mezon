@@ -48,6 +48,7 @@ const ERROR_KEYS: Readonly<Record<string, I18nKey>> = {
   VALIDATION_ERROR: 'platform.error.validation',
   PLATFORM_IP_DENIED: 'platform.login.ipDenied',
   CONFIRM_CANCELLED: 'platform.confirm.cancelled',
+  PRESET_INVALID: 'platform.error.presetInvalid',
   LEGAL_INVALID_DOCUMENT: 'platform.legal.error.invalid',
   LEGAL_NO_DRAFT: 'platform.legal.error.noDraft',
   LEGAL_NOT_PUBLISHED: 'platform.legal.error.notPublished',

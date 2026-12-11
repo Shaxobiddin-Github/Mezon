@@ -69,6 +69,7 @@ export {
   productBarcodes,
   productPriceTiers,
   storeProductOverrides,
+  productSaleRules,
   loyaltyLedger,
   productImages,
   priceChanges,
@@ -173,6 +174,8 @@ export { CloudSyncPullStore, ForeignStoreError } from './sync-pull-store.js';
 export { CloudSyncParkedStore, type CloudParkedEventRecord } from './sync-parked-store.js';
 export {
   type CabinetActor,
+  type BranchStockRow,
+  type BranchStockMoveRow,
   type CabinetCommand,
   type CabinetProductDetail,
   CloudCabinetStore,
@@ -369,11 +372,23 @@ export { isDockerAvailable, shouldRunPgTests } from './pg-test-helper.js';
 export {
   CloudShopStore,
   SHOP_ORDER_TRANSITIONS,
+  b2bUnitPrice,
+  type PriceTier,
+  inServedHours,
+  tashkentMinuteOfDay,
+  type ShopMenuGroup,
+  type ShopOrderLineOption,
+  type ShopProductMenuRow,
   type ShopFulfilment,
+  type ShopPaymentMethod,
   type ShopLookup,
   type ShopOrderLineRow,
   type ShopOrderRow,
   type ShopOrderStatus,
+  type ShopCourierEffects,
+  type ShopCourierEventInput,
+  type ShopCourierEventKind,
+  type ShopCourierEventRow,
   type ShopProductRow,
   type ShopSettings,
 } from './shop-store.js';
@@ -399,6 +414,35 @@ export {
   type PlatformUserRow,
 } from './platform-store.js';
 export { syncPgRolePassword } from './role-sync.js';
+export {
+  CloudBookingStore,
+  BOOKING_TRANSITIONS,
+  type BookingResourceKind,
+  type BookingResourceRow,
+  type BookingRow,
+  type BookingServiceRow,
+  type BookingStatus,
+} from './booking-store.js';
+export {
+  freeStarts,
+  slotFree,
+  tashkentDate,
+  tashkentDayStartMs,
+  tashkentWeekday,
+  withinHours,
+  type BusySpan,
+  type DayInterval,
+  type SlotResource,
+  type WeeklyHours,
+} from './booking-slots.js';
+export { CloudPermitStore, permitInForce, type TradePermitRow } from './permit-store.js';
+export {
+  CloudB2bStore,
+  creditLeft,
+  type B2bBuyerRow,
+  type B2bCredit,
+  type B2bCustomerPick,
+} from './b2b-store.js';
 export {
   CloudAddressStore,
   type AddressStore,

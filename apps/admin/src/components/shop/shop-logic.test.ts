@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_QTY_MILLI,
   bumpQty,
+  cartMinAge,
+  pickupOnlyLines,
   cartLines,
   cartTotal,
   categoryCounts,
@@ -11,6 +13,7 @@ import {
   isValidPhone,
   lineTotal,
   sortProducts,
+  wholesalePrice,
 } from './shop-logic.js';
 
 const p = (
@@ -109,5 +112,51 @@ describe('C33 shop logic', () => {
     expect(isValidPhone('+998 90 123 45 67')).toBe(true);
     expect(isValidPhone('+998 90 123 45')).toBe(false);
     expect(isValidPhone('+7 912 345 67 89')).toBe(false);
+  });
+
+  it('sale rules: the step and minimum drive "+" and "−"; age and pickup-only are found', () => {
+    const wine = {
+      ...LIST[0],
+      id: 'w',
+      qtyStep: '2000',
+      minQty: '4000',
+      minAge: 18,
+      deliveryAllowed: false,
+    };
+    let cart = bumpQty({}, wine, 1);
+    expect(cart.w).toBe(4000);
+    cart = bumpQty(cart, wine, 1);
+    expect(cart.w).toBe(6000);
+    cart = bumpQty(cart, wine, -1);
+    cart = bumpQty(cart, wine, -1);
+    expect(cart.w).toBeUndefined();
+    const line = (product: PublicShopProductDto, qty: number) => ({
+      key: product.id,
+      product,
+      options: [],
+      unitPrice: product.price,
+      qty,
+      total: 0n,
+    });
+    const lines = [line(wine, 4000), line(LIST[1], 1000)];
+    expect(cartMinAge(lines)).toBe(18);
+    expect(pickupOnlyLines(lines).map((l) => l.product.id)).toEqual(['w']);
+  });
+
+  it('stage 9: a wholesale tier counts the product across lines (as the server does)', () => {
+    const w = p('w', 'Shakar', '1000000', {
+      wholesaleTiers: [
+        { minQty: '5000', price: '800000' },
+        { minQty: '10000', price: '700000' },
+      ],
+    });
+    expect(wholesalePrice(w, 4000)).toBe('1000000');
+    expect(wholesalePrice(w, 5000)).toBe('800000');
+    expect(wholesalePrice(w, 12000)).toBe('700000');
+    const byId = new Map([[w.id, w]]);
+    const lines = cartLines({ w: 3000, 'w|x': 2000 }, byId);
+    // 'w|x' drops out (unknown option); only 3 left, no tier.
+    expect(lines.map((l) => l.unitPrice)).toEqual(['1000000']);
+    expect(cartTotal(cartLines({ w: 6000 }, byId))).toBe(4_800_000n);
   });
 });

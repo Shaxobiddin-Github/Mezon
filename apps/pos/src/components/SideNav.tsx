@@ -43,6 +43,7 @@ export function SideNav(props: {
       ? [{ key: 'dashboard' as const, label: t('nav.dashboard'), icon: 'chart' as const }]
       : []),
     { key: 'sale', label: t('nav.sale'), icon: 'sale' },
+    { key: 'shopOrders', label: t('nav.shopOrders'), icon: 'cloud' },
     { key: 'receipts', label: t('nav.receipts'), icon: 'receipts' },
     { key: 'orders', label: t('nav.orders'), icon: 'clock' },
     ...(isManager

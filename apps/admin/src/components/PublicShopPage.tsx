@@ -18,6 +18,7 @@ import {
   SHOP_SORTS,
   type ShopSort,
   bumpQty,
+  hasModifiers,
   cartLines,
   cartTotal,
   categoryCounts,
@@ -36,6 +37,37 @@ const NO_ORDER: OrderRef = null;
 const NO_FAVS: readonly string[] = [];
 const NO_SHOPPER: Shopper = { name: '', phone: '', address: '' };
 const PAGE = 30;
+/** Stage 9: request header carrying a B2B buyer's personal link token. */
+const B2B_HEADER = 'x-guzar-b2b';
+
+/**
+ * Stage 9: a B2B buyer opens the shop with `?b2b=<token>` once; the token is kept in this browser
+ * (per shop) and taken out of the address bar, so it is not shared by copying the URL.
+ */
+function takeB2bToken(slug: string): string | null {
+  const key = `guzar.b2b.${slug}`;
+  try {
+    const url = new URL(window.location.href);
+    const fromUrl = url.searchParams.get('b2b');
+    if (fromUrl !== null && /^[A-Za-z0-9_-]{16,128}$/.test(fromUrl)) {
+      localStorage.setItem(key, fromUrl);
+      url.searchParams.delete('b2b');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      return fromUrl;
+    }
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function forgetB2bToken(slug: string) {
+  try {
+    localStorage.removeItem(`guzar.b2b.${slug}`);
+  } catch {
+    // Storage may be blocked; nothing to forget then.
+  }
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -82,20 +114,31 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
   const [order, setOrder] = useState<ShopOrderDto | null>(null);
   const [thanks, setThanks] = useState<number | null>(null);
   const [showTop, setShowTop] = useState(false);
+  const [b2bToken, setB2bToken] = useState<string | null>(() => takeB2bToken(slug));
+  const b2bHeaders = useMemo<Record<string, string>>(() => {
+    const h: Record<string, string> = {};
+    if (b2bToken) h[B2B_HEADER] = b2bToken;
+    return h;
+  }, [b2bToken]);
 
   useEffect(() => {
-    void fetch(`/api/v1/public/shops/${encodeURIComponent(slug)}`)
+    void fetch(`/api/v1/public/shops/${encodeURIComponent(slug)}`, { headers: b2bHeaders })
       .then(async (r) => {
         if (!r.ok) {
           setMissing(true);
           return;
         }
         const body = (await r.json()) as PublicShopResponseDto;
+        // A link the merchant renewed or switched off: back to the ordinary window.
+        if (b2bToken !== null && body.shop.b2b === undefined) {
+          forgetB2bToken(slug);
+          setB2bToken(null);
+        }
         setData(body);
         document.title = body.shop.title;
       })
       .catch(() => setMissing(true));
-  }, [slug]);
+  }, [slug, b2bHeaders, b2bToken]);
 
   useEffect(() => writeJson(`guzar.cart.${slug}`, cart), [cart, slug]);
   useEffect(() => writeJson(`guzar.favs.${slug}`, favs), [favs, slug]);
@@ -146,7 +189,14 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
   // A new filter starts from the first page of goods again.
   useEffect(() => setLimit(PAGE), [category, search, sort, onlyAvailable, favView]);
 
-  const bump = (p: PublicShopProductDto, dir: 1 | -1) => setCart((c) => bumpQty(c, p, dir));
+  const bump = (p: PublicShopProductDto, dir: 1 | -1, key?: string) => {
+    // A dish with modifiers is chosen in its card first.
+    if (key === undefined && dir === 1 && hasModifiers(p)) {
+      setOpened(p);
+      return;
+    }
+    setCart((c) => bumpQty(c, p, dir, key ?? p.id));
+  };
   const toggleFav = (id: string) =>
     setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const resetFilters = () => {
@@ -176,24 +226,58 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
     try {
       const r = await fetch(`/api/v1/public/shops/${encodeURIComponent(slug)}/orders`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...b2bHeaders },
         body: JSON.stringify({
           customerName: form.name.trim(),
           customerPhone: form.phone,
           fulfilment: form.fulfilment,
           ...(form.fulfilment === 'delivery' ? { address: form.address.trim() } : {}),
           ...(form.note.trim() ? { note: form.note.trim() } : {}),
-          lines: lines.map((l) => ({ productId: l.product.id, qty: String(l.qty) })),
+          lines: lines.map((l) => ({
+            productId: l.product.id,
+            qty: String(l.qty),
+            ...(l.options.length > 0 ? { options: l.options.map((o) => o.id) } : {}),
+          })),
+          ...(form.ageConfirmed ? { ageConfirmed: true } : {}),
+          ...(form.fulfilment === 'delivery' && form.deliveryZone
+            ? { deliveryZone: form.deliveryZone }
+            : {}),
+          ...(form.paymentMethod ? { paymentMethod: form.paymentMethod } : {}),
         }),
       });
       if (r.status === 409) {
+        const err = (await r.json().catch(() => ({}))) as { code?: string };
+        // Stage 9: the order is over the buyer's credit left.
+        if (err.code === 'CREDIT_LIMIT_EXCEEDED') {
+          setError(t('shop.public.b2b.overLimit'));
+          return;
+        }
+        // OPTION_NOT_AVAILABLE or INSUFFICIENT_STOCK: something ran out meanwhile.
         setError(t('shop.public.unavailable'));
         return;
       }
       if (r.status === 400) {
-        const err = (await r.json().catch(() => ({}))) as { code?: string };
+        const err = (await r.json().catch(() => ({}))) as {
+          code?: string;
+          details?: { minTotal?: string };
+        };
         if (err.code === 'ORDER_BELOW_MINIMUM') {
-          setError(t('shop.public.belowMinimum', { amount: formatSom(minOrderTotal.toString()) }));
+          const amount = err.details?.minTotal ?? minOrderTotal.toString();
+          setError(t('shop.public.belowMinimum', { amount: formatSom(amount) }));
+          return;
+        }
+        const ruleMessage: Record<string, string> = {
+          AGE_CONFIRMATION_REQUIRED: t('shop.public.ageRequired'),
+          DELIVERY_NOT_ALLOWED: t('shop.public.pickupOnly'),
+          QTY_RULE_VIOLATION: t('shop.public.qtyRule'),
+          DELIVERY_ZONE_REQUIRED: t('shop.public.zoneRequired'),
+          PAYMENT_METHOD_NOT_OFFERED: t('shop.public.checkForm'),
+          NOT_SERVED_NOW: t('shop.public.notServedNow'),
+          OPTIONS_INVALID: t('shop.public.optionsInvalid'),
+          SHOP_CLOSED: t('shop.public.closedNow'),
+        };
+        if (err.code !== undefined && ruleMessage[err.code] !== undefined) {
+          setError(ruleMessage[err.code]);
           return;
         }
       }
@@ -359,6 +443,37 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
       </header>
 
       <main className="mx-auto max-w-6xl space-y-4 px-4 py-4 sm:space-y-5 sm:py-5">
+        {shop?.b2b && (
+          <section
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-indigo-50 px-4 py-3 text-sm text-indigo-950 ring-1 ring-indigo-200"
+            data-testid="shop-b2b"
+          >
+            <div>
+              <div className="font-bold">
+                {t('shop.public.b2b.title', { company: shop.b2b.companyName })}
+              </div>
+              <div className="text-indigo-800">
+                {shop.b2b.discountBp > 0 &&
+                  `${t('shop.public.b2b.discount', { percent: String(shop.b2b.discountBp / 100) })} · `}
+                {shop.b2b.creditAllowed
+                  ? shop.b2b.overdue
+                    ? t('shop.public.b2b.overdue')
+                    : t('shop.public.b2b.creditLeft', { amount: formatSom(shop.b2b.creditLeft) })
+                  : t('shop.public.b2b.noCredit')}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200"
+              onClick={() => {
+                forgetB2bToken(slug);
+                setB2bToken(null);
+              }}
+            >
+              {t('shop.public.b2b.leave')}
+            </button>
+          </section>
+        )}
         {order && (
           <OrderTracker
             order={order}
@@ -409,6 +524,16 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
                       <ShopIcon name="pin" className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{shop.address}</span>
                     </span>
+                  )}
+                  {shop.bookingEnabled && (
+                    <a
+                      href={`/bron/${slug}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-amber-300 px-3 py-1.5 font-semibold text-slate-900 hover:bg-amber-200"
+                      data-testid="shop-book"
+                    >
+                      <ShopIcon name="clock" className="h-3.5 w-3.5" />
+                      {t('shop.public.book')}
+                    </a>
                   )}
                   {shop.phone && (
                     <a
@@ -508,7 +633,7 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
                 <ProductCard
                   key={p.id}
                   product={p}
-                  qty={cart[p.id] ?? 0}
+                  qty={hasModifiers(p) ? 0 : (cart[p.id] ?? 0)}
                   favourite={favSet.has(p.id)}
                   onOpen={() => setOpened(p)}
                   onBump={(dir) => bump(p, dir)}
@@ -592,11 +717,11 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
       {opened && (
         <ProductSheet
           product={opened}
-          qty={cart[opened.id] ?? 0}
+          cart={cart}
           favourite={favSet.has(opened.id)}
           similar={similar}
           onClose={closeProduct}
-          onBump={(dir) => bump(opened, dir)}
+          onBump={(dir, key) => bump(opened, dir, key)}
           onToggleFavourite={() => toggleFav(opened.id)}
           onOpenCart={() => {
             setOpened(null);
@@ -613,6 +738,13 @@ export const PublicShopPage: React.FC<{ readonly slug: string }> = ({ slug }) =>
           initialForm={initialForm}
           fulfilmentModes={fulfilmentModes}
           minOrderTotal={minOrderTotal}
+          ageConfirmationRequired={data?.shop.ageConfirmationRequired ?? true}
+          delivery={{
+            fee: BigInt(data?.shop.deliveryFee ?? '0'),
+            freeFrom: BigInt(data?.shop.deliveryFreeFrom ?? '0'),
+            zones: data?.shop.deliveryZones ?? [],
+          }}
+          paymentMethods={data?.shop.paymentMethods ?? ['cash']}
           sending={sending}
           error={error}
           onClose={closeCart}

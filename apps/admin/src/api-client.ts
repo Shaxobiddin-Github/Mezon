@@ -1,8 +1,26 @@
 import type {
+  BusinessTypeListResponseDto,
+  MerchantProfileResponseDto,
+  SaveMerchantProfileRequestDto,
+  B2bBuyersResponseDto,
+  B2bCustomersResponseDto,
+  SaveB2bBuyerRequestDto,
+  SaveB2bBuyerResponseDto,
+  SaveTradePermitRequestDto,
+  TradePermitsResponseDto,
+  BookingDto,
+  BookingResourceDto,
+  BookingServiceDto,
+  BookingSetupResponseDto,
+  BookingStatusDto,
+  CreateCabinetBookingRequestDto,
+  SaveBookingResourceRequestDto,
+  SaveBookingServiceRequestDto,
   AdminShopProductDto,
   AdminShopSettingsDto,
   SaveAdminShopRequestDto,
   ShopOrderDto,
+  ShopProductMenuDto,
   ShopOrderStatusDto,
   AdminCustomerDetailResponseDto,
   AdminCustomersQueryDto,
@@ -300,8 +318,156 @@ export class AdminApiClient {
     });
   }
 
+  /** Stage 5: every product's menu card (modifiers, served hours, preparation minutes). */
+  // ---- stage 10: business type and modules ----
+  async getBusinessTypes(): Promise<BusinessTypeListResponseDto> {
+    return this.request('/api/v1/business/types');
+  }
+
+  async getBusinessProfile(): Promise<MerchantProfileResponseDto> {
+    return this.request('/api/v1/business/profile');
+  }
+
+  async saveBusinessProfile(
+    body: SaveMerchantProfileRequestDto,
+  ): Promise<MerchantProfileResponseDto> {
+    return this.request('/api/v1/business/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  // ---- stage 9: online B2B buyers ----
+  async getB2bBuyers(): Promise<B2bBuyersResponseDto> {
+    return this.request('/api/v1/admin/b2b/buyers');
+  }
+
+  async searchB2bCustomers(q: string): Promise<B2bCustomersResponseDto> {
+    return this.request(`/api/v1/admin/b2b/customers?q=${encodeURIComponent(q)}`);
+  }
+
+  async saveB2bBuyer(body: SaveB2bBuyerRequestDto): Promise<SaveB2bBuyerResponseDto> {
+    return this.request('/api/v1/admin/b2b/buyers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  // ---- stage 8: trade permits ----
+  async getPermits(): Promise<TradePermitsResponseDto> {
+    return this.request('/api/v1/admin/permits');
+  }
+
+  async savePermit(body: SaveTradePermitRequestDto): Promise<unknown> {
+    return this.request('/api/v1/admin/permits', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  // ---- stage 7: services and booking ----
+  async getBookingSetup(): Promise<BookingSetupResponseDto> {
+    return this.request('/api/v1/admin/booking/setup');
+  }
+
+  async saveBookingResource(
+    body: SaveBookingResourceRequestDto,
+  ): Promise<{ resource: BookingResourceDto }> {
+    return this.request('/api/v1/admin/booking/resources', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async saveBookingService(
+    body: SaveBookingServiceRequestDto,
+  ): Promise<{ service: BookingServiceDto }> {
+    return this.request('/api/v1/admin/booking/services', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async getBookings(fromMs: number, toMs: number): Promise<{ bookings: BookingDto[] }> {
+    return this.request(`/api/v1/admin/bookings?from=${String(fromMs)}&to=${String(toMs)}`);
+  }
+
+  async createBooking(body: CreateCabinetBookingRequestDto): Promise<{ booking: BookingDto }> {
+    return this.request('/api/v1/admin/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async setBookingStatus(id: string, status: BookingStatusDto): Promise<{ booking: BookingDto }> {
+    return this.request(`/api/v1/admin/bookings/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async getShopMenus(): Promise<{ menus: (ShopProductMenuDto & { productId: string })[] }> {
+    return this.request('/api/v1/admin/shop/menus');
+  }
+
+  async saveShopMenu(productId: string, menu: ShopProductMenuDto): Promise<unknown> {
+    return this.request(`/api/v1/admin/shop/products/${encodeURIComponent(productId)}/menu`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(menu),
+    });
+  }
+
+  /** The kitchen's stop list: an option ran out, or is back. */
+  async setMenuOptionAvailable(
+    productId: string,
+    optionId: string,
+    available: boolean,
+  ): Promise<unknown> {
+    return this.request(
+      `/api/v1/admin/shop/products/${encodeURIComponent(productId)}/menu/options/${encodeURIComponent(optionId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ available }),
+      },
+    );
+  }
+
+  /** Stage 6: the weighed quantities of goods sold by measure (milli-units). */
+  async weighShopOrder(
+    id: string,
+    lines: readonly { lineId: string; qty: string }[],
+    allowOver = false,
+  ): Promise<{ order: ShopOrderDto }> {
+    return this.request(`/api/v1/admin/shop/orders/${encodeURIComponent(id)}/weights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lines, ...(allowOver ? { allowOver: true } : {}) }),
+    });
+  }
+
   async getShopOrders(status: 'open' | 'all' = 'open'): Promise<{ orders: ShopOrderDto[] }> {
     return this.request(`/api/v1/admin/shop/orders?status=${status}`);
+  }
+
+  /** The merchant's own courier for an order (null clears it). */
+  async setShopOrderCourier(
+    id: string,
+    courier: { name: string; phone: string | null } | null,
+  ): Promise<{ order: ShopOrderDto; courierPath?: string | null }> {
+    return this.request(`/api/v1/admin/shop/orders/${encodeURIComponent(id)}/courier`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courier }),
+    });
   }
 
   async setShopOrderStatus(
@@ -312,6 +478,43 @@ export class AdminApiClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
+    });
+  }
+
+  /** Staff enter an order taken by phone or at the counter. */
+  async createShopOrder(body: {
+    customerName: string;
+    customerPhone: string;
+    fulfilment: 'pickup' | 'delivery';
+    address?: string;
+    note?: string;
+    lines: { productId: string; qty: string }[];
+    deliveryZone?: string;
+    paymentMethod?: 'cash' | 'card' | 'transfer';
+  }): Promise<{ order: ShopOrderDto }> {
+    return this.request('/api/v1/admin/shop/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** A branch's stock (kept in the cabinet when the branch has no kassa). */
+  async getBranchStock(storeId: string): Promise<BranchStock> {
+    return this.request(`/api/v1/admin/stock?storeId=${encodeURIComponent(storeId)}`);
+  }
+
+  async recordBranchStock(body: {
+    storeId: string;
+    kind: 'receive' | 'writeoff';
+    reason: string;
+    note: string | null;
+    lines: { productId: string; variantId: string | null; qty: string; unitCost?: string }[];
+  }): Promise<{ entryId: string; moves: number }> {
+    return this.request('/api/v1/admin/stock/moves', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
   }
 
@@ -412,6 +615,21 @@ export class AdminApiClient {
   /** A product's own price, its variants and every branch override. */
   async getBranchPrices(productId: string): Promise<BranchPrices> {
     return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/branch-prices`);
+  }
+
+  async getSaleRules(productId: string): Promise<{ rules: SaleRules }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/sale-rules`);
+  }
+
+  async setSaleRules(
+    productId: string,
+    rules: Omit<SaleRules, 'productId'>,
+  ): Promise<{ rules: SaleRules }> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/sale-rules`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rules),
+    });
   }
 
   /** Sets (price null + on sale = clears) a branch's price and availability. */
@@ -557,6 +775,50 @@ export interface BranchOverride {
   readonly variantId: string | null;
   readonly salePrice: string | null;
   readonly isAvailable: boolean;
+}
+
+/** A product's sale rules (quantities in milli-units as strings, 1000 = 1 unit). */
+export interface SaleRules {
+  readonly productId: string;
+  readonly minAge: number | null;
+  readonly prescriptionRequired: boolean;
+  readonly onlineSaleAllowed: boolean;
+  readonly deliveryAllowed: boolean;
+  readonly qtyStep: string | null;
+  readonly minQty: string | null;
+  readonly approxWeight: boolean;
+  readonly markingRequired: boolean;
+  readonly licenceKind: string | null;
+}
+
+export interface BranchStockItem {
+  readonly productId: string;
+  readonly variantId: string | null;
+  readonly name: string;
+  readonly variantName: string | null;
+  readonly unit: string;
+  readonly trackBatches: boolean;
+  /** Milli-units. */
+  readonly qty: string;
+  /** Average cost of one unit, tiyin. */
+  readonly avgCost: string | null;
+}
+
+export interface BranchStock {
+  readonly storeId: string;
+  readonly hasKassa: boolean;
+  readonly items: readonly BranchStockItem[];
+  readonly moves: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly unit: string;
+    readonly qty: string;
+    readonly cost: string;
+    readonly reason: string;
+    readonly sourceType: string;
+    readonly note: string | null;
+    readonly createdAtMs: string;
+  }[];
 }
 
 export interface BranchPrices {

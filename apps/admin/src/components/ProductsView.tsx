@@ -19,6 +19,7 @@ import {
 } from '../utils/format.js';
 import { preparePhoto } from '../utils/photo.js';
 import { BranchPricesEditor } from './BranchPricesEditor.js';
+import { SaleRulesEditor } from './SaleRulesEditor.js';
 
 const UNITS = ['dona', 'kg', 'g', 'litr', 'metr', 'm2', 'qadoq'] as const;
 
@@ -447,7 +448,7 @@ export const ProductsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<{
     id: string;
-    kind: 'price' | 'photo' | 'edit' | 'branches';
+    kind: 'price' | 'photo' | 'edit' | 'branches' | 'rules';
   } | null>(null);
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [details, setDetails] = useState<Record<string, ProductDetail>>({});
@@ -513,7 +514,7 @@ export const ProductsView: React.FC = () => {
     }
   };
 
-  const toggle = (id: string, kind: 'price' | 'photo' | 'edit' | 'branches') =>
+  const toggle = (id: string, kind: 'price' | 'photo' | 'edit' | 'branches' | 'rules') =>
     setOpen(open !== null && open.id === id && open.kind === kind ? null : { id, kind });
 
   const load = async (reset: boolean) => {
@@ -638,6 +639,14 @@ export const ProductsView: React.FC = () => {
                 <button
                   type="button"
                   className="text-xs font-semibold text-indigo-600"
+                  data-testid="sale-rules-open"
+                  onClick={() => toggle(p.id, 'rules')}
+                >
+                  {t('admin.saleRules.open')}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-600"
                   data-testid="product-edit"
                   onClick={() => toggle(p.id, 'edit')}
                 >
@@ -670,6 +679,13 @@ export const ProductsView: React.FC = () => {
             )}
             {open?.id === p.id && open.kind === 'branches' && (
               <BranchPricesEditor productId={p.id} onClose={() => setOpen(null)} />
+            )}
+            {open?.id === p.id && open.kind === 'rules' && (
+              <SaleRulesEditor
+                productId={p.id}
+                unit={unitLabel(p.unit)}
+                onClose={() => setOpen(null)}
+              />
             )}
             {open?.id === p.id && open.kind === 'edit' && (
               <ProductForm

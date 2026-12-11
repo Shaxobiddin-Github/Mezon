@@ -1,3 +1,8 @@
+import type {
+  BusinessModuleInfoDto,
+  BusinessTypeDto,
+  SaveBusinessTypeRequestDto,
+} from '@mezon/contracts';
 import type { DriverReviewDetailResponseDto, DriverReviewListItemDto } from '@mezon/contracts';
 /**
  * Client of the platform superadmin API (`/api/v1/platform/*`). Deliberately separate from the
@@ -577,6 +582,20 @@ export class PlatformApiClient {
 
   importLicence(id: string, envelope: unknown): Promise<{ plan: string; imported: boolean }> {
     return this.post(`/api/v1/platform/organizations/${id}/licences`, { envelope });
+  }
+
+  // ---- stage 10: business types ----
+  getBusinessTypes(): Promise<{
+    businessTypes: BusinessTypeDto[];
+    moduleCatalog: BusinessModuleInfoDto[];
+  }> {
+    return this.request('/api/v1/platform/business-types');
+  }
+
+  saveBusinessType(
+    body: SaveBusinessTypeRequestDto & { reason: string },
+  ): Promise<{ businessType: BusinessTypeDto }> {
+    return this.post('/api/v1/platform/business-types', body);
   }
 
   issueInvoice(id: string, period: string): Promise<{ issued: boolean }> {

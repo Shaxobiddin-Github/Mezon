@@ -3,6 +3,8 @@ import { t } from '@mezon/i18n';
 import { formatTiyinToSom, parseSomInputToTiyinString } from '@mezon/ui';
 import { type JsonSchema, type MerchantSetting, adminApi } from '../api-client.js';
 import { describeApiError } from '../utils/format.js';
+import { BusinessProfilePanel } from './BusinessProfilePanel.js';
+import { PermitsPanel } from './PermitsPanel.js';
 
 type Kind =
   | { readonly kind: 'boolean' }
@@ -231,6 +233,7 @@ export const SettingsView: React.FC = () => {
   const [storeId, setStoreId] = useState<string>('');
   const [settings, setSettings] = useState<MerchantSetting[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     adminApi
@@ -246,7 +249,7 @@ export const SettingsView: React.FC = () => {
       .getMerchantSettings(storeId || null)
       .then((r) => setSettings(r.settings))
       .catch((err: unknown) => setError(describeApiError(err)));
-  }, [storeId]);
+  }, [storeId, reload]);
 
   const groups = useMemo(() => {
     const map = new Map<string, MerchantSetting[]>();
@@ -285,6 +288,7 @@ export const SettingsView: React.FC = () => {
           </label>
         )}
       </header>
+      <BusinessProfilePanel onApplied={() => setReload((n) => n + 1)} />
       {error && <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {settings === null && !error && (
         <p className="text-sm text-slate-500">{t('admin.settings.loading')}</p>
@@ -297,6 +301,7 @@ export const SettingsView: React.FC = () => {
           ))}
         </section>
       ))}
+      <PermitsPanel />
     </div>
   );
 };

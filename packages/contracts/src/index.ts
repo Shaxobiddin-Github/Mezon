@@ -142,6 +142,14 @@ export {
   type SetStoreOverrideRequestDto,
   SetStoreOverrideResponseSchema,
   type SetStoreOverrideResponseDto,
+  SaleRulesValuesSchema,
+  type SaleRulesValuesDto,
+  ProductSaleRulesSchema,
+  type ProductSaleRulesDto,
+  ListSaleRulesResponseSchema,
+  type ListSaleRulesResponseDto,
+  SetSaleRulesResponseSchema,
+  type SetSaleRulesResponseDto,
   FavoriteProductsResponseSchema,
   type FavoriteProductsResponseDto,
   SetFavoriteRequestSchema,
@@ -989,12 +997,46 @@ export {
   SetShopProductsRequestSchema,
   AdminShopOrdersResponseSchema,
   SetShopOrderStatusRequestSchema,
+  CreateCabinetShopOrderRequestSchema,
+  SetShopOrderCourierRequestSchema,
+  type SetShopOrderCourierRequestDto,
+  ShopPaymentMethodSchema,
+  PublicDeliveryZoneSchema,
+  type PublicDeliveryZoneDto,
+  type CreateCabinetShopOrderRequestDto,
+  SetShopOrderCourierResponseSchema,
+  type SetShopOrderCourierResponseDto,
+  ShopCourierEventKindSchema,
+  type ShopCourierEventKindDto,
+  ShopCourierEventSchema,
+  type ShopCourierEventDto,
+  PostShopCourierEventsRequestSchema,
+  type PostShopCourierEventsRequestDto,
+  ShopCourierOrderResponseSchema,
+  type ShopCourierOrderResponseDto,
+  DeviceShopOrdersResponseSchema,
+  type DeviceShopOrdersResponseDto,
+  HubShopOrdersViewSchema,
+  ShopModifierOptionSchema,
+  type ShopModifierOptionDto,
+  ShopModifierGroupSchema,
+  type ShopModifierGroupDto,
+  ShopProductMenuSchema,
+  type ShopProductMenuDto,
+  ShopMenusResponseSchema,
+  WeighShopOrderRequestSchema,
+  type WeighShopOrderRequestDto,
+  type HubShopOrdersViewDto,
+  type HubShopOrderDto,
 } from './shop.js';
 
 // Phase 0 platform foundation (unified account, business core). Additive.
 export * from './platform-common.js';
 export * from './identity.js';
 export * from './business.js';
+export * from './booking.js';
+export * from './permits.js';
+export * from './b2b.js';
 // Phase 1 driver registration and approval. Additive.
 export * from './drivers.js';
 export * from './legal.js';

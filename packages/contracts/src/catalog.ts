@@ -476,6 +476,38 @@ export const SetStoreOverrideResponseSchema = z.strictObject({
 export type SetStoreOverrideResponseDto = z.infer<typeof SetStoreOverrideResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// Product sale rules (product_sale_rules)
+// ---------------------------------------------------------------------------
+
+/**
+ * A product's sale rules. Quantities are milli-units as strings (1000 = 1 unit). All defaults
+ * (null / false / true for the two "allowed" flags) mean no restriction.
+ */
+export const SaleRulesValuesSchema = z.strictObject({
+  minAge: z.number().int().min(1).max(99).nullable(),
+  prescriptionRequired: z.boolean(),
+  onlineSaleAllowed: z.boolean(),
+  deliveryAllowed: z.boolean(),
+  qtyStep: BigIntStringSchema.nullable(),
+  minQty: BigIntStringSchema.nullable(),
+  approxWeight: z.boolean(),
+  markingRequired: z.boolean(),
+  licenceKind: z.string().trim().min(1).max(40).nullable(),
+});
+export type SaleRulesValuesDto = z.infer<typeof SaleRulesValuesSchema>;
+
+export const ProductSaleRulesSchema = SaleRulesValuesSchema.extend({ productId: UuidV7Schema });
+export type ProductSaleRulesDto = z.infer<typeof ProductSaleRulesSchema>;
+
+export const ListSaleRulesResponseSchema = z.strictObject({
+  rules: z.array(ProductSaleRulesSchema),
+});
+export type ListSaleRulesResponseDto = z.infer<typeof ListSaleRulesResponseSchema>;
+
+export const SetSaleRulesResponseSchema = z.strictObject({ rules: ProductSaleRulesSchema });
+export type SetSaleRulesResponseDto = z.infer<typeof SetSaleRulesResponseSchema>;
+
+// ---------------------------------------------------------------------------
 // C20: wholesale price tiers and favourite products
 // ---------------------------------------------------------------------------
 
