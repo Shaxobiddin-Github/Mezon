@@ -307,6 +307,16 @@ export {
   type RiskFundTotals,
 } from './finance-store.js';
 export {
+  CloudRatingStore,
+  type DeliveryRatingPatch,
+  type DeliveryRatingRow,
+  type RatingAppealStatus,
+  type RatingChangeDecision,
+  type RatingChangeResult,
+  type RatingTarget,
+  type RatingTotals,
+} from './rating-store.js';
+export {
   CloudSettingsStore,
   type RegionNameRow,
   type RegionParentRow,
