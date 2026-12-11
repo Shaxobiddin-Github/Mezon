@@ -48,7 +48,7 @@ export const useBusinessStore = create<BusinessState>((set) => ({
  */
 export function hiddenTabs(
   profile: Pick<MerchantProfileDto, 'modules'> | null,
-  catalog: readonly Pick<BusinessModuleInfoDto, 'key' | 'cabinetTabs'>[],
+  catalog: readonly { readonly key: string; readonly cabinetTabs: readonly string[] }[],
 ): ReadonlySet<string> {
   if (profile === null || catalog.length === 0) return new Set();
   const optional = new Set(catalog.flatMap((m) => m.cabinetTabs));

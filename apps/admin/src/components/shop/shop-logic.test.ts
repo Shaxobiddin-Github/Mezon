@@ -130,10 +130,15 @@ describe('C33 shop logic', () => {
     cart = bumpQty(cart, wine, -1);
     cart = bumpQty(cart, wine, -1);
     expect(cart.w).toBeUndefined();
-    const lines = [
-      { product: wine, qty: 4000, total: 0n },
-      { product: LIST[1], qty: 1000, total: 0n },
-    ];
+    const line = (product: PublicShopProductDto, qty: number) => ({
+      key: product.id,
+      product,
+      options: [],
+      unitPrice: product.price,
+      qty,
+      total: 0n,
+    });
+    const lines = [line(wine, 4000), line(LIST[1], 1000)];
     expect(cartMinAge(lines)).toBe(18);
     expect(pickupOnlyLines(lines).map((l) => l.product.id)).toEqual(['w']);
   });
