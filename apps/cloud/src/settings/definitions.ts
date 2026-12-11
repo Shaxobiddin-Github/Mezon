@@ -18,6 +18,7 @@ import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-
 import { PAYME_SETTINGS } from '../payments/payme-merchant.js';
 import { STAFF_WORK_SETTINGS } from '../platform/staff-settings.js';
 import { ratingSettingDefinitions } from '../ratings/rating-settings.js';
+import { returnSettingDefinitions } from '../returns/return-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
 import { shopSettingDefinitions } from '../shop-settings.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
@@ -193,6 +194,7 @@ export function createSettingsRegistry(): SettingsRegistry {
       ...antifraudSettingDefinitions(),
       ...financeSettingDefinitions(),
       ...ratingSettingDefinitions(),
+      ...returnSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
     .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS);

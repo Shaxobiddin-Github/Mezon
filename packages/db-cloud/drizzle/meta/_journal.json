@@ -281,6 +281,13 @@
       "when": 1796807554802,
       "tag": "0039_delivery_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796984020052,
+      "tag": "0040_delivery_returns",
+      "breakpoints": true
     }
   ]
 }

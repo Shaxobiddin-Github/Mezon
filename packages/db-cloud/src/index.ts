@@ -317,6 +317,18 @@ export {
   type RatingTotals,
 } from './rating-store.js';
 export {
+  CloudReturnStore,
+  type CreateReturnParams,
+  type ReturnDecision,
+  type ReturnKind,
+  type ReturnPatch,
+  type ReturnPayer,
+  type ReturnRequesterKind,
+  type ReturnResult,
+  type ReturnRow,
+  type ReturnStatus,
+} from './return-store.js';
+export {
   CloudSettingsStore,
   type RegionNameRow,
   type RegionParentRow,
