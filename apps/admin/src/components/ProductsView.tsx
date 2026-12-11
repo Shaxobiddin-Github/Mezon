@@ -18,6 +18,7 @@ import {
   unitLabel,
 } from '../utils/format.js';
 import { preparePhoto } from '../utils/photo.js';
+import { BranchPricesEditor } from './BranchPricesEditor.js';
 
 const UNITS = ['dona', 'kg', 'g', 'litr', 'metr', 'm2', 'qadoq'] as const;
 
@@ -444,7 +445,10 @@ export const ProductsView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<{ id: string; kind: 'price' | 'photo' | 'edit' } | null>(null);
+  const [open, setOpen] = useState<{
+    id: string;
+    kind: 'price' | 'photo' | 'edit' | 'branches';
+  } | null>(null);
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [details, setDetails] = useState<Record<string, ProductDetail>>({});
   const [categories, setCategories] = useState<CatalogCategory[]>([]);
@@ -509,7 +513,7 @@ export const ProductsView: React.FC = () => {
     }
   };
 
-  const toggle = (id: string, kind: 'price' | 'photo' | 'edit') =>
+  const toggle = (id: string, kind: 'price' | 'photo' | 'edit' | 'branches') =>
     setOpen(open !== null && open.id === id && open.kind === kind ? null : { id, kind });
 
   const load = async (reset: boolean) => {
@@ -626,6 +630,14 @@ export const ProductsView: React.FC = () => {
                 <button
                   type="button"
                   className="text-xs font-semibold text-indigo-600"
+                  data-testid="branch-prices-open"
+                  onClick={() => toggle(p.id, 'branches')}
+                >
+                  {t('admin.branchPrices.open')}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-600"
                   data-testid="product-edit"
                   onClick={() => toggle(p.id, 'edit')}
                 >
@@ -655,6 +667,9 @@ export const ProductsView: React.FC = () => {
                   })
                 }
               />
+            )}
+            {open?.id === p.id && open.kind === 'branches' && (
+              <BranchPricesEditor productId={p.id} onClose={() => setOpen(null)} />
             )}
             {open?.id === p.id && open.kind === 'edit' && (
               <ProductForm

@@ -15,6 +15,10 @@ import type {
   ListCategoriesResponseDto,
   ListPriceChangesResponseDto,
   ListPriceTiersResponseDto,
+  ListStoreOverridesResponseDto,
+  SetStoreOverrideRequestDto,
+  SetStoreOverrideResponseDto,
+  StoreOverrideDto,
   ListProductsQueryDto,
   ListProductsResponseDto,
   PriceChangeSummaryDto,
@@ -41,6 +45,7 @@ import type {
   StoredCategoryRecord,
   StoredPriceChangeRecord,
   StoredPriceTierRecord,
+  StoredStoreOverrideRecord,
   StoredProductBarcodeRecord,
   StoredProductRecord,
   StoredProductVariantRecord,
@@ -116,6 +121,17 @@ function toBarcodeDto(bc: StoredProductBarcodeRecord): ProductBarcodeSummaryDto 
     format: bc.format,
     createdAtMs: bc.createdAtMs.toString(),
     updatedAtMs: bc.updatedAtMs.toString(),
+  };
+}
+
+function toStoreOverrideDto(o: StoredStoreOverrideRecord): StoreOverrideDto {
+  return {
+    id: o.id,
+    storeId: o.storeId,
+    productId: o.productId,
+    variantId: o.variantId,
+    salePrice: o.salePrice === null ? null : moneyToTiyin(o.salePrice).toString(),
+    isAvailable: o.isAvailable,
   };
 }
 
@@ -296,6 +312,26 @@ export class HubCatalogService {
   }
 
   /** C21 product photos. */
+  /** This kassa's branch prices and availability (all products, or only the given ones). */
+  async listStoreOverrides(productIds?: readonly UuidV7[]): Promise<ListStoreOverridesResponseDto> {
+    const rows = await this.store.listStoreOverrides(productIds);
+    return { overrides: rows.map(toStoreOverrideDto) };
+  }
+
+  /** Sets or clears this branch's own price / availability for a product or a variant. */
+  async setStoreOverride(
+    productId: UuidV7,
+    input: SetStoreOverrideRequestDto,
+  ): Promise<SetStoreOverrideResponseDto> {
+    const row = await this.store.setStoreOverride({
+      productId,
+      variantId: input.variantId ?? null,
+      salePrice: input.salePrice === null ? null : moneyFromTiyin(BigInt(input.salePrice)),
+      isAvailable: input.isAvailable,
+    });
+    return { override: row === null ? null : toStoreOverrideDto(row) };
+  }
+
   async listImageStamps(productIds?: readonly UuidV7[]): Promise<ProductImageStampsResponseDto> {
     const rows = await this.store.listProductImageStamps(productIds);
     return {

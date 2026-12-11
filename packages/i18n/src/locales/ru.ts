@@ -2172,4 +2172,12 @@ export const RU_MESSAGES: Readonly<Record<I18nKey, string>> = {
   'admin.settings.badNumber': 'Неверное число',
   'admin.settings.badJson': 'Значение записано неверно',
   'shop.public.belowMinimum': 'Минимальный заказ: {amount}',
+  'admin.branchPrices.open': 'Филиалы',
+  'admin.branchPrices.hint':
+    'Если цена филиала пуста, берётся основная цена товара. Без отметки «В продаже» товар не показывается в онлайн-магазине этого филиала.',
+  'admin.branchPrices.branch': 'Филиал',
+  'admin.branchPrices.base': 'Основная цена',
+  'admin.branchPrices.price': 'Цена филиала',
+  'admin.branchPrices.onSale': 'В продаже',
+  'admin.branchPrices.same': 'Основная цена',
 };

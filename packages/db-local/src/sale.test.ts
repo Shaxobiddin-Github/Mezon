@@ -1446,6 +1446,10 @@ describe('@mezon/db-local - T1.4 completeSale atomic TX, receipts, stock policy,
       conn.sqlite.exec(
         'CREATE TABLE product_price_tiers (id text PRIMARY KEY, organization_id text, device_id text, hlc text, created_at_ms integer, updated_at_ms integer, deleted_at_ms integer, product_id text, min_qty integer, unit_price integer)',
       );
+      // Same for branch prices `store_product_overrides` (today's cart code reads it); dropped below.
+      conn.sqlite.exec(
+        'CREATE TABLE store_product_overrides (id text PRIMARY KEY, organization_id text, device_id text, hlc text, created_at_ms integer, updated_at_ms integer, deleted_at_ms integer, target_store_id text, product_id text, variant_id text, sale_price integer, is_available integer)',
+      );
 
       const authStore = await createSqliteHubAuthStore({ connection: conn, clock, random });
       const setup = await authStore.completeSetup({
@@ -1696,6 +1700,7 @@ describe('@mezon/db-local - T1.4 completeSale atomic TX, receipts, stock policy,
       conn.sqlite.exec('DROP TABLE local_audit_log');
       conn.sqlite.exec('ALTER TABLE local_carts DROP COLUMN terminal_id');
       conn.sqlite.exec('DROP TABLE product_price_tiers');
+      conn.sqlite.exec('DROP TABLE store_product_overrides');
       for (const col of ['loyalty_enabled', 'loyalty_earn_bp', 'loyalty_max_redeem_bp']) {
         conn.sqlite.exec(`ALTER TABLE local_hub_config DROP COLUMN ${col}`);
       }

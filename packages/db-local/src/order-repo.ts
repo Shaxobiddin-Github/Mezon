@@ -79,6 +79,7 @@ import {
   sales,
   users,
 } from './schema/index.js';
+import { effectiveStorePrice, readStoreOverridesSync } from './store-price.js';
 import { getActiveShiftDrawerBalanceSync, requireOpenShiftSessionSync } from './shift-repo.js';
 import type { StockMoveWarningRecord } from './stock-repo.js';
 import { type SqliteUnitOfWork, runConnectionReadOnly } from './uow.js';
@@ -655,7 +656,10 @@ export class SqliteOrderStore {
             throw new DomainError('PRODUCT_NOT_FOUND', `Product "${pid}" was not found`);
           }
           let itemName = prod.name;
-          let unitPrice = prod.salePrice;
+          const overrides = readStoreOverridesSync(session.db, ctx.organizationId, ctx.storeId, [
+            prod.id,
+          ]);
+          let unitPrice = effectiveStorePrice(overrides, prod);
           if (vid !== null) {
             const variant = session.db
               .select()
@@ -674,7 +678,7 @@ export class SqliteOrderStore {
               throw new DomainError('VARIANT_NOT_FOUND', `Variant "${vid}" was not found`);
             }
             itemName = `${prod.name} (${variant.name})`;
-            unitPrice = variant.salePrice ?? prod.salePrice;
+            unitPrice = effectiveStorePrice(overrides, prod, variant);
           }
           resolvedDraftLines.push({
             id: session.nextId(),

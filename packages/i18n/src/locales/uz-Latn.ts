@@ -2183,6 +2183,14 @@ export const UZ_LATN_MESSAGES = {
   'admin.settings.badNumber': 'Son notoʻgʻri',
   'admin.settings.badJson': 'Qiymat notoʻgʻri yozilgan',
   'shop.public.belowMinimum': 'Eng kam buyurtma: {amount}',
+  'admin.branchPrices.open': 'Filiallar',
+  'admin.branchPrices.hint':
+    'Filial narxi boʻsh boʻlsa, mahsulotning asosiy narxi olinadi. «Sotuvda» belgisi olib tashlansa, mahsulot shu filialning onlayn doʻkonida koʻrinmaydi.',
+  'admin.branchPrices.branch': 'Filial',
+  'admin.branchPrices.base': 'Asosiy narx',
+  'admin.branchPrices.price': 'Filial narxi',
+  'admin.branchPrices.onSale': 'Sotuvda',
+  'admin.branchPrices.same': 'Asosiy narx',
 } as const;
 
 export type I18nKey = keyof typeof UZ_LATN_MESSAGES;

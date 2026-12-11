@@ -409,6 +409,27 @@ export class AdminApiClient {
     });
   }
 
+  /** A product's own price, its variants and every branch override. */
+  async getBranchPrices(productId: string): Promise<BranchPrices> {
+    return this.request(`/api/v1/admin/products/${encodeURIComponent(productId)}/branch-prices`);
+  }
+
+  /** Sets (price null + on sale = clears) a branch's price and availability. */
+  async setBranchPrice(
+    productId: string,
+    storeId: string,
+    body: { variantId: string | null; salePrice: string | null; isAvailable: boolean },
+  ): Promise<{ override: BranchOverride | null }> {
+    return this.request(
+      `/api/v1/admin/products/${encodeURIComponent(productId)}/branch-prices/${encodeURIComponent(storeId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+  }
+
   /** The merchant's own settings; with a branch, the values in force there. */
   async getMerchantSettings(storeId?: string | null): Promise<{ settings: MerchantSetting[] }> {
     const q = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
@@ -528,6 +549,21 @@ export interface CabinetDevice {
   readonly appVersion: string;
   readonly status: string;
   readonly lastSeenAtMs: string;
+}
+
+export interface BranchOverride {
+  readonly id: string;
+  readonly storeId: string;
+  readonly variantId: string | null;
+  readonly salePrice: string | null;
+  readonly isAvailable: boolean;
+}
+
+export interface BranchPrices {
+  readonly productId: string;
+  readonly salePrice: string;
+  readonly variants: readonly { id: string; name: string; salePrice: string | null }[];
+  readonly overrides: readonly BranchOverride[];
 }
 
 /** One merchant setting as the cabinet shows it (see the cloud's merchant settings routes). */

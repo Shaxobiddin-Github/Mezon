@@ -443,6 +443,39 @@ export const ScanBarcodeResponseSchema = z.strictObject({
 export type ScanBarcodeResponseDto = z.infer<typeof ScanBarcodeResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// Branch prices and availability (store_product_overrides)
+// ---------------------------------------------------------------------------
+
+/** A branch's own price (tiyin, null = organization price) and online availability. */
+export const StoreOverrideSchema = z.strictObject({
+  id: UuidV7Schema,
+  storeId: UuidV7Schema,
+  productId: UuidV7Schema,
+  variantId: UuidV7Schema.nullable(),
+  salePrice: BigIntStringSchema.nullable(),
+  isAvailable: z.boolean(),
+});
+export type StoreOverrideDto = z.infer<typeof StoreOverrideSchema>;
+
+export const ListStoreOverridesResponseSchema = z.strictObject({
+  overrides: z.array(StoreOverrideSchema),
+});
+export type ListStoreOverridesResponseDto = z.infer<typeof ListStoreOverridesResponseSchema>;
+
+/** Price null + available true removes the branch's override (organization values apply). */
+export const SetStoreOverrideRequestSchema = z.strictObject({
+  variantId: UuidV7Schema.nullable().optional(),
+  salePrice: BigIntStringSchema.nullable(),
+  isAvailable: z.boolean(),
+});
+export type SetStoreOverrideRequestDto = z.infer<typeof SetStoreOverrideRequestSchema>;
+
+export const SetStoreOverrideResponseSchema = z.strictObject({
+  override: StoreOverrideSchema.nullable(),
+});
+export type SetStoreOverrideResponseDto = z.infer<typeof SetStoreOverrideResponseSchema>;
+
+// ---------------------------------------------------------------------------
 // C20: wholesale price tiers and favourite products
 // ---------------------------------------------------------------------------
 

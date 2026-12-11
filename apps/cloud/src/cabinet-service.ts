@@ -86,6 +86,37 @@ export function checkProductImage(mime: string, dataBase64: string): number {
   return bytes.length;
 }
 
+type SyncRow = Record<string, string | number | boolean | null>;
+
+export interface BranchOverrideView {
+  readonly id: string;
+  readonly storeId: string;
+  readonly variantId: string | null;
+  readonly salePrice: string | null;
+  readonly isAvailable: boolean;
+}
+
+export interface BranchPricesView {
+  readonly productId: string;
+  readonly salePrice: string;
+  readonly variants: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly salePrice: string | null;
+  }[];
+  readonly overrides: readonly BranchOverrideView[];
+}
+
+function toBranchOverride(r: SyncRow): BranchOverrideView {
+  return {
+    id: String(r.id),
+    storeId: String(r.targetStoreId),
+    variantId: r.variantId === null || r.variantId === undefined ? null : String(r.variantId),
+    salePrice: r.salePrice === null || r.salePrice === undefined ? null : String(r.salePrice),
+    isAvailable: r.isAvailable === true,
+  };
+}
+
 /** Upper bound for a price in tiyin (10 billion so'm): a typo guard, not a business rule. */
 export const MAX_PRICE_TIYIN = 1_000_000_000_000n;
 
@@ -489,5 +520,127 @@ export class CloudCabinetService {
       ],
       nowMs,
     );
+  }
+
+  /** Branch prices of a product: the product, its variants and every live branch override. */
+  async listBranchPrices(p: {
+    readonly organizationId: UuidV7;
+    readonly productId: UuidV7;
+  }): Promise<BranchPricesView> {
+    const org = p.organizationId;
+    const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    const [variants, overrides] = await Promise.all([
+      this.o.store.listVariantRows(org, p.productId),
+      this.o.store.listStoreOverrideRows(org, p.productId),
+    ]);
+    return {
+      productId: p.productId,
+      salePrice: String(product.salePrice),
+      variants: variants.map((v) => ({
+        id: String(v.id),
+        name: String(v.name),
+        salePrice: v.salePrice === null ? null : String(v.salePrice),
+      })),
+      overrides: overrides.map(toBranchOverride),
+    };
+  }
+
+  /**
+   * Sets a branch's own price and/or availability for a product or one of its variants. A null
+   * price with `isAvailable` true removes the override. Written as an ordinary sync event, so
+   * the branch's kassa receives it by the normal pull.
+   */
+  async setBranchPrice(p: {
+    readonly organizationId: UuidV7;
+    readonly cloudUserId: UuidV7;
+    readonly productId: UuidV7;
+    readonly storeId: UuidV7;
+    readonly variantId: UuidV7 | null;
+    readonly salePriceTiyin: bigint | null;
+    readonly isAvailable: boolean;
+  }): Promise<BranchOverrideView | null> {
+    if (
+      p.salePriceTiyin !== null &&
+      (p.salePriceTiyin < 0n || p.salePriceTiyin > MAX_PRICE_TIYIN)
+    ) {
+      throw new CabinetWriteError('VALIDATION', 'Price is out of range');
+    }
+    const org = p.organizationId;
+    await this.actor(org, p.cloudUserId);
+    const product = await this.o.store.loadOrgRow(org, 'products', p.productId);
+    if (product === null) throw new CabinetWriteError('NOT_FOUND', 'Product not found');
+    if (!(await this.o.store.storeBelongs(org, p.storeId))) {
+      throw new CabinetWriteError('NOT_FOUND', 'Branch not found');
+    }
+    if (p.variantId !== null) {
+      const variants = await this.o.store.listVariantRows(org, p.productId);
+      if (!variants.some((v) => v.id === p.variantId)) {
+        throw new CabinetWriteError('NOT_FOUND', 'Variant not found');
+      }
+    }
+    const live = (await this.o.store.listStoreOverrideRows(org, p.productId)).find(
+      (r) => r.targetStoreId === p.storeId && (r.variantId ?? null) === p.variantId,
+    );
+    const nowMs = this.o.clock.nowMs();
+    const now = String(nowMs);
+    const price = p.salePriceTiyin === null ? null : p.salePriceTiyin.toString();
+    const clear = price === null && p.isAvailable;
+    if (clear) {
+      if (live === undefined) return null;
+      await this.write(
+        org,
+        [
+          {
+            entity: 'store_product_overrides',
+            entityId: parseUuidV7(String(live.id)),
+            type: 'store_product_override.deleted',
+            payload: { ...live, updatedAtMs: now, deletedAtMs: now },
+          },
+        ],
+        nowMs,
+      );
+      return null;
+    }
+    let payload: SyncRow;
+    let type: string;
+    if (live !== undefined) {
+      const same =
+        (live.salePrice === null ? null : String(live.salePrice)) === price &&
+        live.isAvailable === p.isAvailable;
+      if (same) return toBranchOverride(live);
+      payload = { ...live, salePrice: price, isAvailable: p.isAvailable, updatedAtMs: now };
+      type = 'store_product_override.updated';
+    } else {
+      const id = this.o.idGen.nextId();
+      payload = {
+        id,
+        organizationId: org,
+        targetStoreId: p.storeId,
+        productId: p.productId,
+        variantId: p.variantId,
+        salePrice: price,
+        isAvailable: p.isAvailable,
+        deviceId: id, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+        updatedAtMs: now,
+        deletedAtMs: null,
+      };
+      type = 'store_product_override.created';
+    }
+    await this.write(
+      org,
+      [
+        {
+          entity: 'store_product_overrides',
+          entityId: parseUuidV7(String(payload.id)),
+          type,
+          payload,
+        },
+      ],
+      nowMs,
+    );
+    return toBranchOverride(payload);
   }
 }

@@ -553,4 +553,77 @@ describePg('@mezon/cloud - V2 online shop (public window, orders, cabinet)', () 
     pub = JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as typeof pub;
     expect(pub.shop).toMatchObject({ fulfilmentModes: ['pickup', 'delivery'], minOrderTotal: '0' });
   });
+  it('branch prices: the shop branch price and stop list reach the window and the order', async () => {
+    const h = await auth('kab_a@guzar.uz');
+    const storeOf = async (org: UuidV7) =>
+      withPgTenantContext(adminConn.pool, org, async (_tx, c) => {
+        const r = await c.query<{ id: string }>(
+          'SELECT id FROM cloud_stores WHERE organization_id = $1 ORDER BY created_at_ms LIMIT 1',
+          [org],
+        );
+        return r.rows[0].id;
+      });
+    const storeA = await storeOf(orgA);
+    const storeB = await storeOf(orgB);
+    const url = `/api/v1/admin/products/${productA}/branch-prices`;
+    const price = async () =>
+      (
+        JSON.parse((await call('GET', '/api/v1/public/shops/non-uyi')).payload) as {
+          products: { id: string; price: string }[];
+        }
+      ).products.find((p) => p.id === productA)?.price;
+    expect(await price()).toBe('1000000');
+
+    expect(
+      (await call('PUT', `${url}/${storeB}`, { salePrice: '1', isAvailable: true }, h)).statusCode,
+    ).toBe(404);
+    expect(
+      (await call('PUT', `${url}/${storeA}`, { salePrice: '-5', isAvailable: true }, h)).statusCode,
+    ).toBe(400);
+
+    const set = await call(
+      'PUT',
+      `${url}/${storeA}`,
+      { salePrice: '900000', isAvailable: true },
+      h,
+    );
+    expect(set.statusCode, set.payload).toBe(200);
+    expect(JSON.parse(set.payload)).toMatchObject({
+      override: { storeId: storeA, salePrice: '900000' },
+    });
+    const view = JSON.parse((await call('GET', url, undefined, h)).payload) as {
+      salePrice: string;
+      overrides: unknown[];
+    };
+    expect(view).toMatchObject({ salePrice: '1000000', overrides: [{ salePrice: '900000' }] });
+    expect(await price()).toBe('900000');
+    // Another client address: the order endpoint is rate-limited per address.
+    const placeFrom = (payload: unknown) =>
+      server.inject({
+        method: 'POST',
+        url: '/api/v1/public/shops/non-uyi/orders',
+        payload: payload as Record<string, unknown>,
+        remoteAddress: '10.20.30.40',
+      });
+    const placed = await placeFrom(order([{ productId: productA, qty: '2000' }]));
+    expect(placed.statusCode, placed.payload).toBe(201);
+    expect(JSON.parse(placed.payload)).toMatchObject({ order: { total: '1800000' } });
+
+    // Stop list: off sale at the branch, so hidden and not orderable.
+    const off = await call(
+      'PUT',
+      `${url}/${storeA}`,
+      { salePrice: '900000', isAvailable: false },
+      h,
+    );
+    expect(off.statusCode, off.payload).toBe(200);
+    expect(await price()).toBeUndefined();
+    const refused = await placeFrom(order([{ productId: productA, qty: '1000' }]));
+    expect(refused.statusCode).toBe(409);
+
+    // Clearing brings the organization price back.
+    const clear = await call('PUT', `${url}/${storeA}`, { salePrice: null, isAvailable: true }, h);
+    expect(JSON.parse(clear.payload)).toEqual({ override: null });
+    expect(await price()).toBe('1000000');
+  });
 });
