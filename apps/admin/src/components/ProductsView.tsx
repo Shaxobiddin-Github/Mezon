@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import type { AdminProductItemDto } from '@mezon/contracts';
 import { t } from '@mezon/i18n';
-import { type PriceChange, adminApi } from '../api-client.js';
+import {
+  AdminApiError,
+  type CatalogCategory,
+  type PriceChange,
+  type ProductDetail,
+  type ProductFormBody,
+  adminApi,
+} from '../api-client.js';
 import {
   describeApiError,
   formatDateTime,
@@ -12,6 +19,204 @@ import {
 } from '../utils/format.js';
 import { preparePhoto } from '../utils/photo.js';
 import { BranchPricesEditor } from './BranchPricesEditor.js';
+
+const UNITS = ['dona', 'kg', 'g', 'litr', 'metr', 'm2', 'qadoq'] as const;
+
+/** A failed catalog write, in words the owner can act on. */
+function describeWriteError(err: unknown): string {
+  if (err instanceof AdminApiError && err.status === 409) return t('admin.products.form.conflict');
+  if (err instanceof AdminApiError && err.status === 400) return t('admin.products.form.invalid');
+  return describeApiError(err);
+}
+
+/**
+ * Product form: a new product, or the editable fields of an existing one. Lets a business without
+ * a kassa keep its whole catalog in the cabinet.
+ */
+const ProductForm: React.FC<{
+  readonly product: AdminProductItemDto | null;
+  readonly detail: ProductDetail | null;
+  readonly categories: readonly CatalogCategory[];
+  readonly onSaved: () => void;
+  readonly onClose: () => void;
+}> = ({ product, detail, categories, onSaved, onClose }) => {
+  const isNew = product === null;
+  const [name, setName] = useState(detail?.name ?? product?.name ?? '');
+  const [price, setPrice] = useState(
+    product === null ? '' : formatTiyinForInput(product.priceTiyin),
+  );
+  const [unit, setUnit] = useState(detail?.unit ?? product?.unit ?? 'dona');
+  const [category, setCategory] = useState(detail?.categoryName ?? '');
+  const [sku, setSku] = useState(detail?.sku ?? '');
+  const [barcode, setBarcode] = useState('');
+  const [unlimited, setUnlimited] = useState(detail?.unlimited ?? true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const save = async () => {
+    if (name.trim().length === 0) {
+      setMessage(t('admin.products.form.nameRequired'));
+      return;
+    }
+    const tiyin = parseSomToTiyin(price);
+    if (tiyin === null) {
+      setMessage(t('admin.products.invalidPrice'));
+      return;
+    }
+    if (BigInt(tiyin) === 0n && !window.confirm(t('admin.products.confirmFree'))) return;
+    const body: ProductFormBody = {
+      name: name.trim(),
+      unit,
+      categoryName: category.trim(),
+      sku: sku.trim() === '' ? null : sku.trim(),
+      unlimited,
+    };
+    // Variant prices are changed at the kassa; the price field is left out for such a product.
+    if (detail?.hasVariants !== true) body.price = tiyin;
+    if (isNew && barcode.trim() !== '') body.barcodes = [barcode.trim()];
+    setSaving(true);
+    setMessage(null);
+    try {
+      if (isNew) await adminApi.createProduct(body);
+      else await adminApi.updateProduct(product.id, body);
+      onSaved();
+    } catch (err) {
+      setMessage(describeWriteError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const field = 'block mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm';
+  return (
+    <div
+      className="bg-slate-50 border-t border-slate-200 px-4 py-3 space-y-3"
+      data-testid="product-form"
+    >
+      <p className="text-sm font-semibold text-slate-800">
+        {isNew ? t('admin.products.form.titleNew') : t('admin.products.form.titleEdit')}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-slate-600 sm:col-span-2">
+          {t('admin.products.form.name')}
+          <input
+            className={field}
+            maxLength={200}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            data-testid="product-name"
+          />
+        </label>
+        <label className="text-xs text-slate-600">
+          {t('admin.products.form.price')}
+          <input
+            className={field}
+            inputMode="decimal"
+            value={price}
+            disabled={detail?.hasVariants === true}
+            onChange={(e) => setPrice(e.target.value)}
+            data-testid="product-price"
+          />
+        </label>
+        <label className="text-xs text-slate-600">
+          {t('admin.products.form.unit')}
+          <select className={field} value={unit} onChange={(e) => setUnit(e.target.value)}>
+            {UNITS.map((u) => (
+              <option key={u} value={u}>
+                {unitLabel(u)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-slate-600">
+          {t('admin.products.form.category')}
+          <input
+            className={field}
+            list="catalog-categories"
+            maxLength={120}
+            placeholder={t('admin.products.form.categoryHint')}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          />
+          <datalist id="catalog-categories">
+            {categories.map((c) => (
+              <option key={c.id} value={c.name} />
+            ))}
+          </datalist>
+        </label>
+        <label className="text-xs text-slate-600">
+          {t('admin.products.form.sku')}
+          <input
+            className={field}
+            maxLength={64}
+            value={sku}
+            onChange={(e) => setSku(e.target.value)}
+          />
+        </label>
+        {isNew && (
+          <label className="text-xs text-slate-600">
+            {t('admin.products.form.barcode')}
+            <input
+              className={field}
+              maxLength={128}
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+            />
+          </label>
+        )}
+        <label className="flex items-start gap-2 text-sm text-slate-700 sm:col-span-2">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={unlimited}
+            onChange={(e) => setUnlimited(e.target.checked)}
+            data-testid="product-unlimited"
+          />
+          <span>
+            {t('admin.products.form.unlimited')}
+            <span className="block text-xs text-slate-500">
+              {t('admin.products.form.unlimitedHint')}
+            </span>
+          </span>
+        </label>
+      </div>
+      {detail?.hasVariants === true && (
+        <p className="text-xs text-amber-700">{t('admin.products.form.variants')}</p>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void save()}
+          className="btn btn-primary"
+          data-testid="product-save"
+        >
+          {t('admin.products.save')}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+        >
+          {t('admin.products.cancel')}
+        </button>
+      </div>
+      {message && <p className="text-xs text-red-600">{message}</p>}
+    </div>
+  );
+};
+
+/** Tiyin as so'm for an input field (`1250050` → `12500.5`), without float math. */
+function formatTiyinForInput(tiyin: string): string {
+  try {
+    const v = BigInt(tiyin);
+    const whole = (v / 100n).toString();
+    const frac = (v % 100n).toString().padStart(2, '0').replace(/0+$/, '');
+    return frac === '' ? whole : `${whole}.${frac}`;
+  } catch {
+    return '';
+  }
+}
 
 /** T2.7b: one product's price editor and price history (who, when, why). */
 const PriceEditor: React.FC<{
@@ -240,10 +445,57 @@ export const ProductsView: React.FC = () => {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState<{ id: string; kind: 'price' | 'photo' | 'branches' } | null>(
-    null,
-  );
+  const [open, setOpen] = useState<{
+    id: string;
+    kind: 'price' | 'photo' | 'edit' | 'branches';
+  } | null>(null);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [details, setDetails] = useState<Record<string, ProductDetail>>({});
+  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadDetails = async (ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    try {
+      const res = await adminApi.getProductDetails(ids);
+      setDetails((prev) => {
+        const next = { ...prev };
+        for (const d of res.items) next[d.productId] = d;
+        return next;
+      });
+    } catch {
+      // the list works without them; the form falls back to the list's fields
+    }
+  };
+
+  const loadCategories = async () => {
+    try {
+      setCategories((await adminApi.getCategories()).categories);
+    } catch {
+      setCategories([]);
+    }
+  };
+
+  const remove = async (p: AdminProductItemDto) => {
+    if (!window.confirm(t('admin.products.confirmDelete', { name: p.name }))) return;
+    setError(null);
+    try {
+      await adminApi.deleteProduct(p.id);
+      setItems((prev) => prev.filter((x) => x.id !== p.id));
+      setNotice(t('admin.products.deleted'));
+    } catch (err) {
+      setError(describeWriteError(err));
+    }
+  };
+
+  const afterSave = (msgKey: 'admin.products.form.created' | 'admin.products.form.saved') => {
+    setAdding(false);
+    setOpen(null);
+    setNotice(t(msgKey));
+    void loadCategories();
+    void load(true);
+  };
 
   const loadPhotos = async (ids: readonly string[]) => {
     if (ids.length === 0) return;
@@ -261,7 +513,7 @@ export const ProductsView: React.FC = () => {
     }
   };
 
-  const toggle = (id: string, kind: 'price' | 'photo' | 'branches') =>
+  const toggle = (id: string, kind: 'price' | 'photo' | 'edit' | 'branches') =>
     setOpen(open !== null && open.id === id && open.kind === kind ? null : { id, kind });
 
   const load = async (reset: boolean) => {
@@ -276,6 +528,7 @@ export const ProductsView: React.FC = () => {
       setItems((prev) => (reset ? res.items : [...prev, ...res.items]));
       setNextCursor(res.nextCursor);
       void loadPhotos(res.items.map((x) => x.id));
+      void loadDetails(res.items.map((x) => x.id));
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -287,12 +540,41 @@ export const ProductsView: React.FC = () => {
     void load(true);
   }, [search]);
 
+  useEffect(() => {
+    void loadCategories();
+  }, []);
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="page-title">{t('admin.products.title')}</h1>
-        <p className="page-subtitle">{t('admin.products.subtitle')}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="page-title">{t('admin.products.title')}</h1>
+          <p className="page-subtitle">{t('admin.products.subtitle')}</p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="product-add"
+          onClick={() => {
+            setAdding(!adding);
+            setNotice(null);
+          }}
+        >
+          {t('admin.products.add')}
+        </button>
       </div>
+      {adding && (
+        <div className="card">
+          <ProductForm
+            product={null}
+            detail={null}
+            categories={categories}
+            onClose={() => setAdding(false)}
+            onSaved={() => afterSave('admin.products.form.created')}
+          />
+        </div>
+      )}
+      {notice && <p className="text-sm text-emerald-700">{notice}</p>}
       <input
         className="w-full sm:w-80 rounded border border-slate-300 px-3 py-2 text-sm"
         placeholder={t('admin.products.search')}
@@ -321,8 +603,10 @@ export const ProductsView: React.FC = () => {
                 <div className="min-w-0">
                   <p className="font-medium text-slate-900 truncate">{p.name}</p>
                   <p className="text-xs text-slate-500">
-                    {t('admin.products.col.stock')}: {formatQty(p.currentStockMilli)}{' '}
-                    {unitLabel(p.unit)}
+                    {details[p.id]?.categoryName ? `${details[p.id].categoryName} · ` : ''}
+                    {details[p.id]?.unlimited === true
+                      ? t('admin.products.stockUnlimited')
+                      : `${t('admin.products.col.stock')}: ${formatQty(p.currentStockMilli)} ${unitLabel(p.unit)}`}
                   </p>
                 </div>
               </div>
@@ -351,6 +635,22 @@ export const ProductsView: React.FC = () => {
                 >
                   {t('admin.branchPrices.open')}
                 </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-indigo-600"
+                  data-testid="product-edit"
+                  onClick={() => toggle(p.id, 'edit')}
+                >
+                  {t('admin.products.edit')}
+                </button>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-red-600"
+                  data-testid="product-delete"
+                  onClick={() => void remove(p)}
+                >
+                  {t('admin.products.delete')}
+                </button>
               </div>
             </div>
             {open?.id === p.id && open.kind === 'photo' && (
@@ -370,6 +670,15 @@ export const ProductsView: React.FC = () => {
             )}
             {open?.id === p.id && open.kind === 'branches' && (
               <BranchPricesEditor productId={p.id} onClose={() => setOpen(null)} />
+            )}
+            {open?.id === p.id && open.kind === 'edit' && (
+              <ProductForm
+                product={p}
+                detail={details[p.id] ?? null}
+                categories={categories}
+                onClose={() => setOpen(null)}
+                onSaved={() => afterSave('admin.products.form.saved')}
+              />
             )}
             {open?.id === p.id && open.kind === 'price' && (
               <PriceEditor

@@ -995,3 +995,7 @@ export {
 export * from './platform-common.js';
 export * from './identity.js';
 export * from './business.js';
+// Phase 1 driver registration and approval. Additive.
+export * from './drivers.js';
+export * from './legal.js';
+export * from './account-deletion.js';

@@ -35,6 +35,20 @@ export function syncPayloadKeys(tableName: string): readonly string[] {
   return [...columnMap(tableName).values()];
 }
 
+/** The fields of a product the cabinet can edit. */
+export interface CabinetProductDetail {
+  readonly productId: string;
+  readonly name: string;
+  readonly unit: string;
+  readonly sku: string | null;
+  readonly categoryId: string | null;
+  readonly categoryName: string | null;
+  /** True when stock is not counted (a dish, a service): always available. */
+  readonly unlimited: boolean;
+  readonly hasVariants: boolean;
+  readonly barcodes: readonly string[];
+}
+
 export interface CabinetActor {
   readonly cloudUserId: UuidV7;
   readonly role: 'owner' | 'manager';
@@ -105,6 +119,119 @@ export class CloudCabinetStore {
         [organizationId, storeId],
       );
       return (res.rowCount ?? 0) > 0;
+    });
+  }
+
+  /** Categories of the organization, by name (the cabinet's product form). */
+  async listCategories(
+    organizationId: UuidV7,
+  ): Promise<{ id: string; name: string; parentId: string | null }[]> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{ id: string; name: string; parent_id: string | null }>(
+        `SELECT id::text AS id, name, parent_id::text AS parent_id FROM categories
+          WHERE organization_id = $1 AND deleted_at_ms IS NULL
+          ORDER BY sort_order, name_search, id`,
+        [organizationId],
+      );
+      return res.rows.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id }));
+    });
+  }
+
+  /** Id of the live top-level category with this search key, or null. */
+  async findRootCategoryId(organizationId: UuidV7, nameSearch: string): Promise<UuidV7 | null> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{ id: string }>(
+        `SELECT id::text AS id FROM categories
+          WHERE organization_id = $1 AND name_search = $2 AND parent_id IS NULL
+            AND deleted_at_ms IS NULL`,
+        [organizationId, nameSearch],
+      );
+      return res.rows[0] ? parseUuidV7(res.rows[0].id) : null;
+    });
+  }
+
+  /** Is this SKU used by another live product of the organization? */
+  async isSkuTaken(organizationId: UuidV7, sku: string, exceptId: UuidV7 | null): Promise<boolean> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query(
+        `SELECT 1 FROM products
+          WHERE organization_id = $1 AND sku = $2 AND deleted_at_ms IS NULL
+            AND ($3::uuid IS NULL OR id <> $3::uuid) LIMIT 1`,
+        [organizationId, sku, exceptId],
+      );
+      return res.rows.length > 0;
+    });
+  }
+
+  /** Is this barcode already registered in the organization? */
+  async isBarcodeTaken(organizationId: UuidV7, barcode: string): Promise<boolean> {
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query(
+        `SELECT 1 FROM product_barcodes
+          WHERE organization_id = $1 AND barcode = $2 AND deleted_at_ms IS NULL LIMIT 1`,
+        [organizationId, barcode],
+      );
+      return res.rows.length > 0;
+    });
+  }
+
+  /** Live barcode rows of a product as sync payloads (to tombstone them with the product). */
+  async loadProductBarcodeRows(
+    organizationId: UuidV7,
+    productId: UuidV7,
+  ): Promise<SyncRowPayload[]> {
+    const map = columnMap('product_barcodes');
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<Record<string, unknown>>(
+        `SELECT * FROM product_barcodes
+          WHERE organization_id = $1 AND product_id = $2 AND deleted_at_ms IS NULL
+          ORDER BY created_at_ms, id`,
+        [organizationId, productId],
+      );
+      return res.rows.map((r) => toPayload(map, r));
+    });
+  }
+
+  /** What the cabinet's product form edits, for the given products (a page of the list). */
+  async listProductDetails(
+    organizationId: UuidV7,
+    productIds: readonly UuidV7[],
+  ): Promise<CabinetProductDetail[]> {
+    if (productIds.length === 0) return [];
+    return withPgTenantContext(this.pool, organizationId, async (_tx, client) => {
+      const res = await client.query<{
+        id: string;
+        name: string;
+        unit: string;
+        sku: string | null;
+        category_id: string | null;
+        category_name: string | null;
+        unlimited: boolean;
+        has_variants: boolean;
+        barcodes: string[];
+      }>(
+        `SELECT p.id::text AS id, p.name, p.unit, p.sku, p.category_id::text AS category_id,
+                c.name AS category_name, p.unlimited, p.has_variants,
+                COALESCE((SELECT array_agg(b.barcode ORDER BY b.created_at_ms, b.id)
+                            FROM product_barcodes b
+                           WHERE b.organization_id = p.organization_id AND b.product_id = p.id
+                             AND b.deleted_at_ms IS NULL), '{}') AS barcodes
+           FROM products p
+           LEFT JOIN categories c ON c.organization_id = p.organization_id AND c.id = p.category_id
+          WHERE p.organization_id = $1 AND p.id = ANY($2::uuid[]) AND p.deleted_at_ms IS NULL`,
+        [organizationId, productIds],
+      );
+      return res.rows.map((r) => ({
+        productId: r.id,
+        name: r.name,
+        unit: r.unit,
+        sku: r.sku,
+        categoryId: r.category_id,
+        categoryName: r.category_name,
+        unlimited: r.unlimited,
+        hasVariants: r.has_variants,
+        barcodes: r.barcodes,
+      }));
     });
   }
 
@@ -381,6 +508,153 @@ export function priceChangeCommands(p: {
         hlc: '', // replaced by the writer
         createdAtMs: now,
       },
+    },
+  ];
+}
+
+/** A new top-level category, as the kassa would create it. */
+export function categoryCreateCommand(p: {
+  readonly organizationId: UuidV7;
+  readonly categoryId: UuidV7;
+  readonly name: string;
+  readonly nameSearch: string;
+  readonly nowMs: bigint | number;
+}): CabinetCommand {
+  const now = String(p.nowMs);
+  return {
+    entity: 'categories',
+    entityId: p.categoryId,
+    type: 'category.created',
+    payload: {
+      id: p.categoryId,
+      organizationId: p.organizationId,
+      name: p.name,
+      nameSearch: p.nameSearch,
+      parentId: null,
+      sortOrder: 0,
+      deviceId: p.categoryId, // replaced by the writer
+      hlc: '', // replaced by the writer
+      createdAtMs: now,
+      updatedAtMs: now,
+      deletedAtMs: null,
+    },
+  };
+}
+
+/**
+ * A product created in the cabinet: the same three events a kassa writes (product, its barcodes,
+ * the initial price fact). Fiscal fields stay empty; they are filled where the catalog's tax
+ * fields are edited.
+ */
+export function productCreateCommands(p: {
+  readonly organizationId: UuidV7;
+  readonly productId: UuidV7;
+  readonly categoryId: UuidV7 | null;
+  readonly sku: string | null;
+  readonly skuSearch: string | null;
+  readonly name: string;
+  readonly nameSearch: string;
+  readonly unit: string;
+  readonly unlimited: boolean;
+  readonly salePriceTiyin: bigint;
+  readonly barcodes: readonly {
+    readonly id: UuidV7;
+    readonly barcode: string;
+    readonly format: string;
+  }[];
+  readonly changedByUserId: UuidV7;
+  readonly priceChangeId: UuidV7;
+  readonly nowMs: bigint | number;
+}): CabinetCommand[] {
+  const now = String(p.nowMs);
+  const price = p.salePriceTiyin.toString();
+  return [
+    {
+      entity: 'products',
+      entityId: p.productId,
+      type: 'product.created',
+      payload: {
+        id: p.productId,
+        organizationId: p.organizationId,
+        categoryId: p.categoryId,
+        sku: p.sku,
+        skuSearch: p.skuSearch,
+        name: p.name,
+        nameSearch: p.nameSearch,
+        unit: p.unit,
+        unlimited: p.unlimited,
+        minStock: null,
+        hasVariants: false,
+        trackBatches: false,
+        salePrice: price,
+        mxik: null,
+        packageCode: null,
+        vatRateBp: 0,
+        deviceId: p.productId, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+        updatedAtMs: now,
+        deletedAtMs: null,
+      },
+    },
+    ...p.barcodes.map((b): CabinetCommand => ({
+      entity: 'product_barcodes',
+      entityId: b.id,
+      type: 'product_barcode.created',
+      payload: {
+        id: b.id,
+        organizationId: p.organizationId,
+        productId: p.productId,
+        variantId: null,
+        barcode: b.barcode,
+        format: b.format,
+        deviceId: b.id, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+        updatedAtMs: now,
+        deletedAtMs: null,
+      },
+    })),
+    {
+      entity: 'price_changes',
+      entityId: p.priceChangeId,
+      type: 'price_change.recorded',
+      payload: {
+        id: p.priceChangeId,
+        organizationId: p.organizationId,
+        productId: p.productId,
+        variantId: null,
+        oldPrice: null,
+        newPrice: price,
+        changedByUserId: p.changedByUserId,
+        reason: 'initial_price',
+        deviceId: p.priceChangeId, // replaced by the writer
+        hlc: '', // replaced by the writer
+        createdAtMs: now,
+      },
+    },
+  ];
+}
+
+/** A product removed in the cabinet: its barcodes and the product itself are tombstoned. */
+export function productDeleteCommands(p: {
+  readonly product: SyncRowPayload;
+  readonly barcodes: readonly SyncRowPayload[];
+  readonly nowMs: bigint | number;
+}): CabinetCommand[] {
+  const now = String(p.nowMs);
+  return [
+    ...p.barcodes.map((b): CabinetCommand => ({
+      entity: 'product_barcodes',
+      entityId: parseUuidV7(String(b.id)),
+      type: 'product_barcode.deleted',
+      payload: { ...b, updatedAtMs: now, deletedAtMs: now },
+    })),
+    {
+      entity: 'products',
+      entityId: parseUuidV7(String(p.product.id)),
+      type: 'product.deleted',
+      payload: { ...p.product, updatedAtMs: now, deletedAtMs: now },
     },
   ];
 }
