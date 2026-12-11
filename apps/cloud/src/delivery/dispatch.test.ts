@@ -396,4 +396,62 @@ describePg('@mezon/cloud - courier search in PostgreSQL', { timeout: 30_000 }, (
     await dispatch.start(placed);
     expect(await sentTo(placed.id)).toEqual([D1]);
   });
+
+  it('puts offline a courier who leaves three offers in a row unanswered', async () => {
+    for (const accountId of [OWN, D1, D2, D3]) {
+      await dispatch.setPresence({ accountId, status: 'offline', transport: 'car' });
+    }
+    const SILENT = '01940000-0000-7000-8000-0000000000d9';
+    const accepted = async () => {
+      const placed = await place();
+      await orders.move({
+        organizationId: ORG as UuidV7,
+        orderId: placed.id,
+        to: 'accepted',
+        actor: merchant,
+      });
+      await dispatch.start(placed);
+      return placed;
+    };
+    const cancel = (orderId: string) =>
+      orders.move({
+        organizationId: ORG as UuidV7,
+        orderId,
+        to: 'cancelled',
+        actor: merchant,
+        cancelReason: 'out_of_stock',
+      });
+    // Three orders in a row: each offer waits out its window and runs out unanswered.
+    for (let missed = 1; missed <= 3; missed += 1) {
+      await online(SILENT, 40.101);
+      const order = await accepted();
+      // Still asked while fewer than three were missed.
+      expect(await sentTo(order.id)).toEqual([SILENT]);
+      now += 61_000n;
+      await dispatch.tick();
+      await cancel(order.id);
+    }
+    // The third one ran out too: the driver is not at the phone, and is asked no more.
+    const second = await accepted();
+    expect(await sentTo(second.id)).toEqual([]);
+    await cancel(second.id);
+
+    // Coming back online starts a clean count.
+    await online(SILENT, 40.101);
+    expect(await dispatch.putUnresponsiveOffline()).toEqual([]);
+    const third = await accepted();
+    expect(await sentTo(third.id)).toEqual([SILENT]);
+    // A refusal is the driver's right and an answer: it never counts as silence.
+    await dispatch.decline(SILENT, third.id);
+    expect(await dispatch.putUnresponsiveOffline()).toEqual([]);
+
+    // The number is a setting; zero switches the rule off.
+    await settings.set({
+      key: 'delivery.discipline.missed_offers_offline',
+      scope: { kind: 'platform', id: null },
+      value: 0,
+      actor,
+    });
+    expect(await dispatch.putUnresponsiveOffline()).toEqual([]);
+  });
 });

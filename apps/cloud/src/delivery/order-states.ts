@@ -13,10 +13,11 @@ const EDGES: Record<
     accepted: ['merchant', 'system'],
     cancelled: ['customer', 'operator', 'merchant', 'system'],
   },
-  accepted: { preparing: ['merchant'], cancelled: ['customer', 'operator', 'merchant'] },
-  preparing: { ready: ['merchant'], cancelled: ['customer', 'operator', 'merchant'] },
-  // From here the goods exist and a courier is on the way: only a dispatcher cancels.
-  ready: { on_the_way: ['courier', 'merchant'], cancelled: [] },
+  // The system cancels past `new` only when no courier could be found (specification 6.2).
+  accepted: { preparing: ['merchant'], cancelled: ['customer', 'operator', 'merchant', 'system'] },
+  preparing: { ready: ['merchant'], cancelled: ['customer', 'operator', 'merchant', 'system'] },
+  // From here the goods exist and a courier is on the way: only a dispatcher cancels by hand.
+  ready: { on_the_way: ['courier', 'merchant'], cancelled: ['system'] },
   // On the road an order cannot be cancelled; a refusal at the door is "returned".
   on_the_way: { delivered: ['courier', 'merchant'], returned: ['courier', 'merchant'] },
   delivered: { closed: ['merchant'] },

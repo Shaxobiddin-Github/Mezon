@@ -10,6 +10,7 @@ import {
   CustomerMutationResponseSchema,
   DeliverOrderResponseSchema,
   ListOrdersResponseSchema,
+  ListSalesResponseSchema,
   LoginResponseSchema,
   OpenAdvancesResponseSchema,
   OpenShiftResponseSchema,
@@ -547,6 +548,19 @@ describe('@mezon/hub - T1.10 Customer Orders, Frozen O3 Evaluation, Advances (O4
         { m: 'cash', a: '3000000' },
       ]);
       expect(JSON.stringify(delivered)).not.toContain('costValue');
+
+      // C39 regression: the receipts list must keep working once an order's sale (paid partly by
+      // `advance`) exists; it used to fail with 400 "Invalid payment method: advance".
+      const salesRes = await hub.app.inject({
+        method: 'GET',
+        url: '/sales',
+        headers: authHeaders(cashBLogin.token),
+      });
+      expect(salesRes.statusCode).toBe(200);
+      const listedSale = ListSalesResponseSchema.parse(salesRes.json()).sales.find(
+        (x) => x.id === delivered.sale.id,
+      );
+      expect(listedSale?.paymentMethods.slice().sort()).toEqual(['advance', 'cash']);
 
       // O4: Open advances now 0
       const openAdv2 = OpenAdvancesResponseSchema.parse(

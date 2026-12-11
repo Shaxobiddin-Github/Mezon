@@ -1,16 +1,29 @@
 import { z } from 'zod';
+import { ADDRESS_SECRETS, addressSettingDefinitions } from '../addresses/address-settings.js';
+import { CATALOG_CONTROL_SETTINGS } from '../catalog/catalog-control.js';
+import { antifraudSettingDefinitions } from '../antifraud/antifraud-settings.js';
 import { subscriptionSettingDefinitions } from '../billing/subscription-settings.js';
+import { driverSettingDefinitions } from '../drivers/driver-settings.js';
 import { dispatchSettingDefinitions } from '../delivery/dispatch-settings.js';
 import { ledgerSettingDefinitions } from '../delivery/ledger.js';
+import { chatSettingDefinitions } from '../chat/chat-settings.js';
+import { financeSettingDefinitions } from '../finance/finance.js';
 import { deliveryOrderSettingDefinitions } from '../delivery/order-settings.js';
 import { deliveryPricingSettingDefinitions } from '../delivery/pricing.js';
+import { ACCOUNT_DELETION_SETTINGS } from '../identity/account-deletion-service.js';
 import { FISCAL_SECRETS, fiscalSettingDefinitions } from '../fiscal/fiscal-settings.js';
 import { DEFAULT_IDENTITY_POLICY, type IdentityPolicy } from '../identity/policy.js';
+import { LEGAL_SETTINGS } from '../legal/legal-settings.js';
 import { MESSAGE_TEMPLATES, MESSAGING_SETTINGS } from '../messaging/templates.js';
 import { PAYMENT_SECRETS, paymentSettingDefinitions } from '../payments/payment-settings.js';
 import { PAYME_SETTINGS } from '../payments/payme-merchant.js';
+import { STAFF_WORK_SETTINGS } from '../platform/staff-settings.js';
+import { ratingSettingDefinitions } from '../ratings/rating-settings.js';
+import { returnSettingDefinitions } from '../returns/return-settings.js';
 import { EVENT_SETTINGS } from '../runtime/events.js';
+import { shopSettingDefinitions } from '../shop-settings.js';
 import { APP_VERSION_SETTINGS, MODULE_SETTINGS } from '../runtime/modules.js';
+import { TICKET_SETTINGS } from '../tickets/ticket-settings.js';
 import { type SettingDefinition, SettingsRegistry, defineSetting } from './registry.js';
 import type { SettingContext, SettingsService } from './settings-service.js';
 
@@ -126,6 +139,15 @@ export const IDENTITY_SETTINGS = {
     defaultValue: [...DEFAULT_IDENTITY_POLICY.allowedPhonePrefixes],
     scopes: [],
   }),
+  /** Used by `accounts:migrate` when it gives an existing owner their role in the new account. */
+  migratedOwnerSecondFactorGraceDays: defineSetting({
+    key: 'identity.second_factor.migrated_owner_grace_days',
+    group: IDENTITY_GROUP,
+    title: "Ko'chirilgan egalarga ikkinchi omilni yoqish uchun beriladigan muddat (kun)",
+    schema: z.number().int().min(0).max(365),
+    defaultValue: 14,
+    scopes: [],
+  }),
 } as const;
 
 /** Provider credentials that can be entered before the matching adapter is switched on. */
@@ -150,21 +172,34 @@ export function createSettingsRegistry(): SettingsRegistry {
   return new SettingsRegistry()
     .register(
       ...all(IDENTITY_SETTINGS),
+      ...all(CATALOG_CONTROL_SETTINGS),
+      ...all(ACCOUNT_DELETION_SETTINGS),
       ...all(MODULE_SETTINGS),
       ...Object.values(APP_VERSION_SETTINGS).flatMap(all),
       ...all(EVENT_SETTINGS),
       ...all(MESSAGING_SETTINGS),
+      ...all(TICKET_SETTINGS),
+      ...all(LEGAL_SETTINGS),
+      ...all(STAFF_WORK_SETTINGS),
       ...subscriptionSettingDefinitions(),
       ...paymentSettingDefinitions(),
+      ...addressSettingDefinitions(),
+      ...driverSettingDefinitions(),
       ...fiscalSettingDefinitions(),
       PAYME_SETTINGS.allowedIps,
       ...deliveryPricingSettingDefinitions(),
       ...deliveryOrderSettingDefinitions(),
       ...dispatchSettingDefinitions(),
       ...ledgerSettingDefinitions(),
+      ...(shopSettingDefinitions as readonly SettingDefinition<unknown>[]),
+      ...chatSettingDefinitions(),
+      ...antifraudSettingDefinitions(),
+      ...financeSettingDefinitions(),
+      ...ratingSettingDefinitions(),
+      ...returnSettingDefinitions(),
       ...Object.values(MESSAGE_TEMPLATES).map((t) => t.setting as SettingDefinition<unknown>),
     )
-    .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...FISCAL_SECRETS);
+    .registerSecret(...PLATFORM_SECRETS, ...PAYMENT_SECRETS, ...ADDRESS_SECRETS, ...FISCAL_SECRETS);
 }
 
 /**
