@@ -52,6 +52,27 @@ describe('@mezon/cloud - settings: secret box and registry', () => {
     expect(() => new SettingsRegistry().register({ ...def, key: 'NoDots' })).toThrow(/Bad/);
     expect(createSettingsRegistry().listSettings().length).toBeGreaterThan(10);
   });
+
+  it('a merchant setting needs the organization or store scope and is listed for the cabinet', () => {
+    const def = defineSetting({
+      key: 'test.merchant',
+      group: 'Test',
+      title: 'Test',
+      schema: z.boolean(),
+      defaultValue: true,
+      scopes: ['region'],
+      merchantEditable: true,
+    });
+    expect(() => new SettingsRegistry().register(def)).toThrow(/merchant/);
+    const ok = new SettingsRegistry().register({ ...def, scopes: ['store'] });
+    expect(ok.listMerchantSettings().map((d) => d.key)).toEqual(['test.merchant']);
+    const keys = createSettingsRegistry()
+      .listMerchantSettings()
+      .map((d) => d.key);
+    expect(keys).toEqual(
+      expect.arrayContaining(['shop.fulfilment.modes', 'shop.orders.min_total_tiyin']),
+    );
+  });
 });
 
 class RecordingSender implements LoginCodeSender {

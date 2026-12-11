@@ -1,6 +1,6 @@
 {
-  "id": "d0857a8e-62ea-46b9-8d30-dfba6e77cbbf",
-  "prevId": "7938001e-f39b-440e-878b-eaad3c3ffece",
+  "id": "6b5db82f-9a89-493e-80b4-4eb090823674",
+  "prevId": "078d72ee-5995-4b85-ad18-d74ece861ee3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -957,9 +957,7 @@
           "name": "branch_profiles_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1172,9 +1170,7 @@
           "name": "cloud_device_pairing_codes_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1305,9 +1301,7 @@
           "name": "cloud_device_tokens_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1433,9 +1427,7 @@
           "name": "cloud_devices_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1521,9 +1513,7 @@
           "name": "cloud_hlc_state_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1653,9 +1643,7 @@
           "name": "cloud_licences_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1815,9 +1803,7 @@
           "name": "cloud_organizations_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -1915,9 +1901,7 @@
           "name": "cloud_platform_invoices_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2030,9 +2014,7 @@
           "name": "cloud_refresh_tokens_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2142,9 +2124,7 @@
           "name": "cloud_shop_order_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2320,9 +2300,7 @@
           "name": "cloud_shop_orders_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2420,9 +2398,7 @@
           "name": "cloud_shop_products_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2555,9 +2531,7 @@
           "name": "cloud_shops_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2651,9 +2625,7 @@
           "name": "cloud_store_sync_positions_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2740,9 +2712,7 @@
           "name": "cloud_stores_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -2964,9 +2934,7 @@
           "name": "cloud_sync_events_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -3152,9 +3120,7 @@
           "name": "cloud_sync_parked_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -3276,9 +3242,7 @@
           "name": "cloud_telegram_deliveries_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -3395,9 +3359,7 @@
           "name": "cloud_telegram_link_codes_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -3555,9 +3517,7 @@
           "name": "cloud_telegram_links_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -3680,1482 +3640,13 @@
           "name": "cloud_users_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
       },
       "checkConstraints": {},
       "isRLSEnabled": true
-    },
-    "public.courier_presence": {
-      "name": "courier_presence",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "employer_organization_id": {
-          "name": "employer_organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'offline'"
-        },
-        "transport": {
-          "name": "transport",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'car'"
-        },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lon": {
-          "name": "lon",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "location_at_ms": {
-          "name": "location_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idle_since_ms": {
-          "name": "idle_since_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "uidx_courier_presence_account": {
-          "name": "uidx_courier_presence_account",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_courier_presence_status": {
-          "name": "idx_courier_presence_status",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "location_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_courier_presence_status": {
-          "name": "chk_courier_presence_status",
-          "value": "\"courier_presence\".\"status\" IN ('online', 'resting', 'offline')"
-        },
-        "chk_courier_presence_transport": {
-          "name": "chk_courier_presence_transport",
-          "value": "\"courier_presence\".\"transport\" IN ('foot', 'bike', 'car')"
-        },
-        "chk_courier_presence_point": {
-          "name": "chk_courier_presence_point",
-          "value": "(\"courier_presence\".\"lat\" IS NULL) = (\"courier_presence\".\"lon\" IS NULL) AND (\"courier_presence\".\"lat\" IS NULL OR (\"courier_presence\".\"lat\" BETWEEN -90 AND 90 AND \"courier_presence\".\"lon\" BETWEEN -180 AND 180))"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.delivery_dispatches": {
-      "name": "delivery_dispatches",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_organization_id": {
-          "name": "order_organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'searching'"
-        },
-        "plan_json": {
-          "name": "plan_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stage_index": {
-          "name": "stage_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "stage_queue_json": {
-          "name": "stage_queue_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stage_cursor": {
-          "name": "stage_cursor",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "started_at_ms": {
-          "name": "started_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "next_check_at_ms": {
-          "name": "next_check_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "assigned_courier_account_id": {
-          "name": "assigned_courier_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at_ms": {
-          "name": "ended_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uidx_delivery_dispatches_order": {
-          "name": "uidx_delivery_dispatches_order",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_dispatches_due": {
-          "name": "idx_delivery_dispatches_due",
-          "columns": [
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_check_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_dispatches_courier": {
-          "name": "idx_delivery_dispatches_courier",
-          "columns": [
-            {
-              "expression": "assigned_courier_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_delivery_dispatches_state": {
-          "name": "chk_delivery_dispatches_state",
-          "value": "\"delivery_dispatches\".\"state\" IN ('searching', 'assigned', 'exhausted', 'finished', 'cancelled')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.delivery_offers": {
-      "name": "delivery_offers",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dispatch_id": {
-          "name": "dispatch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "courier_account_id": {
-          "name": "courier_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stage_index": {
-          "name": "stage_index",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'sent'"
-        },
-        "sent_at_ms": {
-          "name": "sent_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at_ms": {
-          "name": "expires_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "responded_at_ms": {
-          "name": "responded_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uidx_delivery_offers_once": {
-          "name": "uidx_delivery_offers_once",
-          "columns": [
-            {
-              "expression": "dispatch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "courier_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "stage_index",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_offers_courier": {
-          "name": "idx_delivery_offers_courier",
-          "columns": [
-            {
-              "expression": "courier_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expires_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_delivery_offers_status": {
-          "name": "chk_delivery_offers_status",
-          "value": "\"delivery_offers\".\"status\" IN ('sent', 'accepted', 'declined', 'expired', 'superseded')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.delivery_order_transitions": {
-      "name": "delivery_order_transitions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_status": {
-          "name": "from_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_status": {
-          "name": "to_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_kind": {
-          "name": "actor_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lon": {
-          "name": "lon",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "occurred_at_ms": {
-          "name": "occurred_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "idx_delivery_order_transitions_order": {
-          "name": "idx_delivery_order_transitions_order",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "delivery_order_transitions_tenant_isolation": {
-          "name": "delivery_order_transitions_tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
-          "using": "\"organization_id\" = mezon_current_organization_id()",
-          "withCheck": "\"organization_id\" = mezon_current_organization_id()"
-        }
-      },
-      "checkConstraints": {
-        "chk_delivery_order_transitions_to": {
-          "name": "chk_delivery_order_transitions_to",
-          "value": "\"delivery_order_transitions\".\"to_status\" IN ('new', 'accepted', 'preparing', 'ready', 'on_the_way', 'delivered', 'returned', 'closed', 'cancelled')"
-        },
-        "chk_delivery_order_transitions_from": {
-          "name": "chk_delivery_order_transitions_from",
-          "value": "\"delivery_order_transitions\".\"from_status\" IS NULL OR \"delivery_order_transitions\".\"from_status\" IN ('new', 'accepted', 'preparing', 'ready', 'on_the_way', 'delivered', 'returned', 'closed', 'cancelled')"
-        },
-        "chk_delivery_order_transitions_actor": {
-          "name": "chk_delivery_order_transitions_actor",
-          "value": "\"delivery_order_transitions\".\"actor_kind\" IN ('customer', 'merchant', 'courier', 'operator', 'dispatcher', 'system')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.delivery_orders": {
-      "name": "delivery_orders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "store_id": {
-          "name": "store_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "region_id": {
-          "name": "region_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'goods'"
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'new'"
-        },
-        "status_changed_at_ms": {
-          "name": "status_changed_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deadline_at_ms": {
-          "name": "deadline_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "shop_order_id": {
-          "name": "shop_order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_account_id": {
-          "name": "customer_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_name": {
-          "name": "customer_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_phone": {
-          "name": "customer_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pickup_lat": {
-          "name": "pickup_lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pickup_lon": {
-          "name": "pickup_lon",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drop_address": {
-          "name": "drop_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drop_landmark": {
-          "name": "drop_landmark",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drop_lat": {
-          "name": "drop_lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drop_lon": {
-          "name": "drop_lon",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "goods_total_tiyin": {
-          "name": "goods_total_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivery_fee_tiyin": {
-          "name": "delivery_fee_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_delivery_fee_tiyin": {
-          "name": "customer_delivery_fee_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "distance_m": {
-          "name": "distance_m",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "weight_g": {
-          "name": "weight_g",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_method": {
-          "name": "payment_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'cash'"
-        },
-        "courier_account_id": {
-          "name": "courier_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "courier_kind": {
-          "name": "courier_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "prep_minutes": {
-          "name": "prep_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_delivery_orders_org_status": {
-          "name": "idx_delivery_orders_org_status",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_orders_store_time": {
-          "name": "idx_delivery_orders_store_time",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "store_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_orders_courier": {
-          "name": "idx_delivery_orders_courier",
-          "columns": [
-            {
-              "expression": "courier_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_orders_deadline": {
-          "name": "idx_delivery_orders_deadline",
-          "columns": [
-            {
-              "expression": "deadline_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "delivery_orders_tenant_isolation": {
-          "name": "delivery_orders_tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
-          "using": "\"organization_id\" = mezon_current_organization_id()",
-          "withCheck": "\"organization_id\" = mezon_current_organization_id()"
-        }
-      },
-      "checkConstraints": {
-        "chk_delivery_orders_status": {
-          "name": "chk_delivery_orders_status",
-          "value": "\"delivery_orders\".\"status\" IN ('new', 'accepted', 'preparing', 'ready', 'on_the_way', 'delivered', 'returned', 'closed', 'cancelled')"
-        },
-        "chk_delivery_orders_source": {
-          "name": "chk_delivery_orders_source",
-          "value": "\"delivery_orders\".\"source\" IN ('customer', 'operator', 'cashier')"
-        },
-        "chk_delivery_orders_kind": {
-          "name": "chk_delivery_orders_kind",
-          "value": "\"delivery_orders\".\"kind\" ~ '^[a-z][a-z0-9_]{1,39}$'"
-        },
-        "chk_delivery_orders_payment": {
-          "name": "chk_delivery_orders_payment",
-          "value": "\"delivery_orders\".\"payment_method\" IN ('cash', 'payme', 'click')"
-        },
-        "chk_delivery_orders_courier_kind": {
-          "name": "chk_delivery_orders_courier_kind",
-          "value": "\"delivery_orders\".\"courier_kind\" IS NULL OR \"delivery_orders\".\"courier_kind\" IN ('platform', 'own')"
-        },
-        "chk_delivery_orders_money": {
-          "name": "chk_delivery_orders_money",
-          "value": "\"delivery_orders\".\"goods_total_tiyin\" >= 0 AND \"delivery_orders\".\"delivery_fee_tiyin\" >= 0 AND \"delivery_orders\".\"customer_delivery_fee_tiyin\" >= 0 AND \"delivery_orders\".\"customer_delivery_fee_tiyin\" <= \"delivery_orders\".\"delivery_fee_tiyin\""
-        },
-        "chk_delivery_orders_drop_point": {
-          "name": "chk_delivery_orders_drop_point",
-          "value": "(\"delivery_orders\".\"drop_lat\" IS NULL) = (\"delivery_orders\".\"drop_lon\" IS NULL) AND (\"delivery_orders\".\"drop_lat\" IS NULL OR (\"delivery_orders\".\"drop_lat\" BETWEEN -90 AND 90 AND \"delivery_orders\".\"drop_lon\" BETWEEN -180 AND 180))"
-        },
-        "chk_delivery_orders_cancel_reason": {
-          "name": "chk_delivery_orders_cancel_reason",
-          "value": "(\"delivery_orders\".\"status\" = 'cancelled') = (\"delivery_orders\".\"cancel_reason\" IS NOT NULL)"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.delivery_returns": {
-      "name": "delivery_returns",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "region_id": {
-          "name": "region_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'requested'"
-        },
-        "requested_by_kind": {
-          "name": "requested_by_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by_id": {
-          "name": "requested_by_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "customer_note": {
-          "name": "customer_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "photo_refs": {
-          "name": "photo_refs",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "goods_refund_tiyin": {
-          "name": "goods_refund_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivery_refund_tiyin": {
-          "name": "delivery_refund_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payer": {
-          "name": "payer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "merchant_decision": {
-          "name": "merchant_decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merchant_decided_by": {
-          "name": "merchant_decided_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merchant_decided_at_ms": {
-          "name": "merchant_decided_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "merchant_note": {
-          "name": "merchant_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by_kind": {
-          "name": "decided_by_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at_ms": {
-          "name": "decided_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decision_note": {
-          "name": "decision_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_delivery_returns_org_status": {
-          "name": "idx_delivery_returns_org_status",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_delivery_returns_status": {
-          "name": "idx_delivery_returns_status",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at_ms",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uidx_delivery_returns_one_live": {
-          "name": "uidx_delivery_returns_one_live",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"delivery_returns\".\"status\" <> 'rejected'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "delivery_returns_tenant_isolation": {
-          "name": "delivery_returns_tenant_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
-          "using": "\"organization_id\" = mezon_current_organization_id()",
-          "withCheck": "\"organization_id\" = mezon_current_organization_id()"
-        }
-      },
-      "checkConstraints": {
-        "chk_delivery_returns_kind": {
-          "name": "chk_delivery_returns_kind",
-          "value": "\"delivery_returns\".\"kind\" IN ('refund', 'exchange')"
-        },
-        "chk_delivery_returns_reason": {
-          "name": "chk_delivery_returns_reason",
-          "value": "\"delivery_returns\".\"reason\" ~ '^[a-z][a-z0-9_]{1,39}$'"
-        },
-        "chk_delivery_returns_status": {
-          "name": "chk_delivery_returns_status",
-          "value": "\"delivery_returns\".\"status\" IN ('requested', 'merchant_approved', 'merchant_rejected', 'approved', 'rejected')"
-        },
-        "chk_delivery_returns_requested_by": {
-          "name": "chk_delivery_returns_requested_by",
-          "value": "\"delivery_returns\".\"requested_by_kind\" IN ('customer', 'merchant', 'courier', 'operator', 'dispatcher')"
-        },
-        "chk_delivery_returns_payer": {
-          "name": "chk_delivery_returns_payer",
-          "value": "\"delivery_returns\".\"payer\" IN ('merchant', 'courier', 'risk_fund')"
-        },
-        "chk_delivery_returns_money": {
-          "name": "chk_delivery_returns_money",
-          "value": "\"delivery_returns\".\"goods_refund_tiyin\" >= 0 AND \"delivery_returns\".\"delivery_refund_tiyin\" >= 0"
-        },
-        "chk_delivery_returns_merchant_decision": {
-          "name": "chk_delivery_returns_merchant_decision",
-          "value": "\"delivery_returns\".\"merchant_decision\" IS NULL OR \"delivery_returns\".\"merchant_decision\" IN ('approved', 'rejected')"
-        },
-        "chk_delivery_returns_decided": {
-          "name": "chk_delivery_returns_decided",
-          "value": "(\"delivery_returns\".\"status\" IN ('approved', 'rejected')) = (\"delivery_returns\".\"decided_at_ms\" IS NOT NULL)"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.ledger_day_closings": {
-      "name": "ledger_day_closings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "courier_account_id": {
-          "name": "courier_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "business_day": {
-          "name": "business_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "collected_tiyin": {
-          "name": "collected_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "paid_to_merchants_tiyin": {
-          "name": "paid_to_merchants_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "handed_over_tiyin": {
-          "name": "handed_over_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kept_tiyin": {
-          "name": "kept_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform_fees_tiyin": {
-          "name": "platform_fees_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "closed_by": {
-          "name": "closed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "closed_at_ms": {
-          "name": "closed_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "uidx_ledger_day_closings_once": {
-          "name": "uidx_ledger_day_closings_once",
-          "columns": [
-            {
-              "expression": "courier_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "business_day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_ledger_day_closings_zero": {
-          "name": "chk_ledger_day_closings_zero",
-          "value": "\"ledger_day_closings\".\"collected_tiyin\" - \"ledger_day_closings\".\"paid_to_merchants_tiyin\" - \"ledger_day_closings\".\"handed_over_tiyin\" - \"ledger_day_closings\".\"kept_tiyin\" = 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ledger_entries": {
-      "name": "ledger_entries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "posting_key": {
-          "name": "posting_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_no": {
-          "name": "line_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "order_id": {
-          "name": "order_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "account": {
-          "name": "account",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "amount_tiyin": {
-          "name": "amount_tiyin",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "business_day": {
-          "name": "business_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at_ms": {
-          "name": "occurred_at_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "memo": {
-          "name": "memo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uidx_ledger_entries_posting_line": {
-          "name": "uidx_ledger_entries_posting_line",
-          "columns": [
-            {
-              "expression": "posting_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "line_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_ledger_entries_owner_day": {
-          "name": "idx_ledger_entries_owner_day",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "business_day",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "account",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_ledger_entries_order": {
-          "name": "idx_ledger_entries_order",
-          "columns": [
-            {
-              "expression": "order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_ledger_entries_amount": {
-          "name": "chk_ledger_entries_amount",
-          "value": "\"ledger_entries\".\"amount_tiyin\" <> 0"
-        },
-        "chk_ledger_entries_day": {
-          "name": "chk_ledger_entries_day",
-          "value": "\"ledger_entries\".\"business_day\" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
-        },
-        "chk_ledger_entries_account": {
-          "name": "chk_ledger_entries_account",
-          "value": "\"ledger_entries\".\"account\" IN ('customer', 'courier_cash', 'courier_balance', 'merchant_cash', 'merchant_account', 'platform_income', 'risk_fund', 'office_cash', 'bank')"
-        }
-      },
-      "isRLSEnabled": false
     },
     "public.merchant_profiles": {
       "name": "merchant_profiles",
@@ -5230,9 +3721,7 @@
           "name": "merchant_profiles_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -5305,6 +3794,13 @@
           "notNull": true,
           "default": "'active'"
         },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'superadmin'"
+        },
         "failed_login_attempts": {
           "name": "failed_login_attempts",
           "type": "integer",
@@ -5354,6 +3850,10 @@
         "chk_platform_admins_status": {
           "name": "chk_platform_admins_status",
           "value": "\"platform_admins\".\"status\" IN ('active', 'disabled')"
+        },
+        "chk_platform_admins_role": {
+          "name": "chk_platform_admins_role",
+          "value": "\"platform_admins\".\"role\" IN ('superadmin', 'support', 'viewer')"
         }
       },
       "isRLSEnabled": false
@@ -6094,7 +4594,139 @@
         },
         "chk_platform_settings_scope": {
           "name": "chk_platform_settings_scope",
-          "value": "\"platform_settings\".\"scope_kind\" IN ('platform', 'region', 'organization') AND (\"platform_settings\".\"scope_kind\" = 'platform') = (\"platform_settings\".\"scope_id\" IS NULL)"
+          "value": "\"platform_settings\".\"scope_kind\" IN ('platform', 'region', 'organization', 'store') AND (\"platform_settings\".\"scope_kind\" = 'platform') = (\"platform_settings\".\"scope_id\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.platform_shifts": {
+      "name": "platform_shifts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at_ms": {
+          "name": "created_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at_ms": {
+          "name": "updated_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at_ms": {
+          "name": "started_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ended_at_ms": {
+          "name": "ended_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_by": {
+          "name": "ended_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "break_started_at_ms": {
+          "name": "break_started_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "break_total_ms": {
+          "name": "break_total_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "break_count": {
+          "name": "break_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_activity_at_ms": {
+          "name": "last_activity_at_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idle_marks": {
+          "name": "idle_marks",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "idle_total_ms": {
+          "name": "idle_total_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        }
+      },
+      "indexes": {
+        "idx_platform_shifts_started": {
+          "name": "idx_platform_shifts_started",
+          "columns": [
+            {
+              "expression": "started_at_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uidx_platform_shifts_open": {
+          "name": "uidx_platform_shifts_open",
+          "columns": [
+            {
+              "expression": "admin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"platform_shifts\".\"ended_at_ms\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_platform_shifts_ended_by": {
+          "name": "chk_platform_shifts_ended_by",
+          "value": "\"platform_shifts\".\"ended_by\" IS NULL OR \"platform_shifts\".\"ended_by\" IN ('self', 'superadmin')"
         }
       },
       "isRLSEnabled": false
@@ -6234,12 +4866,8 @@
           "name": "batches_product_id_products_id_fk",
           "tableFrom": "batches",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -6247,12 +4875,8 @@
           "name": "batches_variant_id_product_variants_id_fk",
           "tableFrom": "batches",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -6264,9 +4888,7 @@
           "name": "batches_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -6530,12 +5152,8 @@
           "name": "cash_moves_payment_id_payments_id_fk",
           "tableFrom": "cash_moves",
           "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["payment_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -6543,12 +5161,8 @@
           "name": "cash_moves_created_by_user_id_users_id_fk",
           "tableFrom": "cash_moves",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -6560,9 +5174,7 @@
           "name": "cash_moves_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -6738,12 +5350,8 @@
           "name": "categories_parent_id_categories_id_fk",
           "tableFrom": "categories",
           "tableTo": "categories",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -6755,9 +5363,7 @@
           "name": "categories_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -7042,12 +5648,8 @@
           "name": "customer_ledger_customer_id_customers_id_fk",
           "tableFrom": "customer_ledger",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7055,12 +5657,8 @@
           "name": "customer_ledger_sale_id_sales_id_fk",
           "tableFrom": "customer_ledger",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7068,12 +5666,8 @@
           "name": "customer_ledger_cash_move_id_cash_moves_id_fk",
           "tableFrom": "customer_ledger",
           "tableTo": "cash_moves",
-          "columnsFrom": [
-            "cash_move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cash_move_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7081,12 +5675,8 @@
           "name": "customer_ledger_created_by_user_id_users_id_fk",
           "tableFrom": "customer_ledger",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7094,12 +5684,8 @@
           "name": "customer_ledger_override_approved_by_user_id_users_id_fk",
           "tableFrom": "customer_ledger",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -7111,9 +5697,7 @@
           "name": "customer_ledger_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -7343,9 +5927,7 @@
           "name": "customers_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -7640,12 +6222,8 @@
           "name": "day_closes_closed_by_user_id_users_id_fk",
           "tableFrom": "day_closes",
           "tableTo": "users",
-          "columnsFrom": [
-            "closed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["closed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -7657,9 +6235,7 @@
           "name": "day_closes_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -7945,12 +6521,8 @@
           "name": "fiscal_docs_sale_id_sales_id_fk",
           "tableFrom": "fiscal_docs",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7958,12 +6530,8 @@
           "name": "fiscal_docs_return_id_returns_id_fk",
           "tableFrom": "fiscal_docs",
           "tableTo": "returns",
-          "columnsFrom": [
-            "return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7971,12 +6539,8 @@
           "name": "fiscal_docs_shift_id_shifts_id_fk",
           "tableFrom": "fiscal_docs",
           "tableTo": "shifts",
-          "columnsFrom": [
-            "shift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -7984,12 +6548,8 @@
           "name": "fiscal_docs_depends_on_doc_id_fiscal_docs_id_fk",
           "tableFrom": "fiscal_docs",
           "tableTo": "fiscal_docs",
-          "columnsFrom": [
-            "depends_on_doc_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["depends_on_doc_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8001,9 +6561,7 @@
           "name": "fiscal_docs_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -8229,12 +6787,8 @@
           "name": "goods_receiving_lines_receiving_id_goods_receivings_id_fk",
           "tableFrom": "goods_receiving_lines",
           "tableTo": "goods_receivings",
-          "columnsFrom": [
-            "receiving_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8242,12 +6796,8 @@
           "name": "goods_receiving_lines_product_id_products_id_fk",
           "tableFrom": "goods_receiving_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8255,12 +6805,8 @@
           "name": "goods_receiving_lines_variant_id_product_variants_id_fk",
           "tableFrom": "goods_receiving_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8268,12 +6814,8 @@
           "name": "goods_receiving_lines_stock_move_id_stock_moves_id_fk",
           "tableFrom": "goods_receiving_lines",
           "tableTo": "stock_moves",
-          "columnsFrom": [
-            "stock_move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["stock_move_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8281,12 +6823,8 @@
           "name": "goods_receiving_lines_batch_id_batches_id_fk",
           "tableFrom": "goods_receiving_lines",
           "tableTo": "batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8298,9 +6836,7 @@
           "name": "goods_receiving_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -8534,12 +7070,8 @@
           "name": "goods_receivings_supplier_id_suppliers_id_fk",
           "tableFrom": "goods_receivings",
           "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8547,12 +7079,8 @@
           "name": "goods_receivings_posted_by_user_id_users_id_fk",
           "tableFrom": "goods_receivings",
           "tableTo": "users",
-          "columnsFrom": [
-            "posted_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["posted_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8564,9 +7092,7 @@
           "name": "goods_receivings_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -8739,12 +7265,8 @@
           "name": "inventory_count_lines_count_id_inventory_counts_id_fk",
           "tableFrom": "inventory_count_lines",
           "tableTo": "inventory_counts",
-          "columnsFrom": [
-            "count_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["count_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8752,12 +7274,8 @@
           "name": "inventory_count_lines_product_id_products_id_fk",
           "tableFrom": "inventory_count_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8765,12 +7283,8 @@
           "name": "inventory_count_lines_variant_id_product_variants_id_fk",
           "tableFrom": "inventory_count_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8782,9 +7296,7 @@
           "name": "inventory_count_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -8919,12 +7431,8 @@
           "name": "inventory_counts_started_by_user_id_users_id_fk",
           "tableFrom": "inventory_counts",
           "tableTo": "users",
-          "columnsFrom": [
-            "started_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["started_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8932,12 +7440,8 @@
           "name": "inventory_counts_finalized_by_user_id_users_id_fk",
           "tableFrom": "inventory_counts",
           "tableTo": "users",
-          "columnsFrom": [
-            "finalized_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["finalized_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8949,9 +7453,7 @@
           "name": "inventory_counts_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -9099,12 +7601,8 @@
           "name": "loyalty_ledger_customer_id_customers_id_fk",
           "tableFrom": "loyalty_ledger",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9112,12 +7610,8 @@
           "name": "loyalty_ledger_sale_id_sales_id_fk",
           "tableFrom": "loyalty_ledger",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9125,12 +7619,8 @@
           "name": "loyalty_ledger_return_id_returns_id_fk",
           "tableFrom": "loyalty_ledger",
           "tableTo": "returns",
-          "columnsFrom": [
-            "return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9138,12 +7628,8 @@
           "name": "loyalty_ledger_created_by_user_id_users_id_fk",
           "tableFrom": "loyalty_ledger",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9155,9 +7641,7 @@
           "name": "loyalty_ledger_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -9413,12 +7897,8 @@
           "name": "order_lines_order_id_orders_id_fk",
           "tableFrom": "order_lines",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9426,12 +7906,8 @@
           "name": "order_lines_product_id_products_id_fk",
           "tableFrom": "order_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9439,12 +7915,8 @@
           "name": "order_lines_variant_id_product_variants_id_fk",
           "tableFrom": "order_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9456,9 +7928,7 @@
           "name": "order_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -9759,12 +8229,8 @@
           "name": "order_payments_order_id_orders_id_fk",
           "tableFrom": "order_payments",
           "tableTo": "orders",
-          "columnsFrom": [
-            "order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["order_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9772,12 +8238,8 @@
           "name": "order_payments_shift_id_shifts_id_fk",
           "tableFrom": "order_payments",
           "tableTo": "shifts",
-          "columnsFrom": [
-            "shift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9785,12 +8247,8 @@
           "name": "order_payments_shift_cashier_session_id_shift_cashier_sessions_id_fk",
           "tableFrom": "order_payments",
           "tableTo": "shift_cashier_sessions",
-          "columnsFrom": [
-            "shift_cashier_session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_cashier_session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9798,12 +8256,8 @@
           "name": "order_payments_created_by_user_id_users_id_fk",
           "tableFrom": "order_payments",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9811,12 +8265,8 @@
           "name": "order_payments_override_approved_by_user_id_users_id_fk",
           "tableFrom": "order_payments",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9828,9 +8278,7 @@
           "name": "order_payments_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -10361,12 +8809,8 @@
           "name": "orders_customer_id_customers_id_fk",
           "tableFrom": "orders",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10374,12 +8818,8 @@
           "name": "orders_override_approved_by_user_id_users_id_fk",
           "tableFrom": "orders",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10387,12 +8827,8 @@
           "name": "orders_created_by_user_id_users_id_fk",
           "tableFrom": "orders",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10400,12 +8836,8 @@
           "name": "orders_delivered_sale_id_sales_id_fk",
           "tableFrom": "orders",
           "tableTo": "sales",
-          "columnsFrom": [
-            "delivered_sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["delivered_sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10413,12 +8845,8 @@
           "name": "orders_cancelled_by_user_id_users_id_fk",
           "tableFrom": "orders",
           "tableTo": "users",
-          "columnsFrom": [
-            "cancelled_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cancelled_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -10430,9 +8858,7 @@
           "name": "orders_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -10600,12 +9026,8 @@
           "name": "organization_tax_profiles_updated_by_user_id_users_id_fk",
           "tableFrom": "organization_tax_profiles",
           "tableTo": "users",
-          "columnsFrom": [
-            "updated_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["updated_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -10617,9 +9039,7 @@
           "name": "organization_tax_profiles_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -10785,12 +9205,8 @@
           "name": "payments_sale_id_sales_id_fk",
           "tableFrom": "payments",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -10802,9 +9218,7 @@
           "name": "payments_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -10934,12 +9348,8 @@
           "name": "price_changes_product_id_products_id_fk",
           "tableFrom": "price_changes",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10947,12 +9357,8 @@
           "name": "price_changes_variant_id_product_variants_id_fk",
           "tableFrom": "price_changes",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -10960,12 +9366,8 @@
           "name": "price_changes_changed_by_user_id_users_id_fk",
           "tableFrom": "price_changes",
           "tableTo": "users",
-          "columnsFrom": [
-            "changed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["changed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -10977,9 +9379,7 @@
           "name": "price_changes_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -11144,12 +9544,8 @@
           "name": "product_barcodes_product_id_products_id_fk",
           "tableFrom": "product_barcodes",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -11157,12 +9553,8 @@
           "name": "product_barcodes_variant_id_product_variants_id_fk",
           "tableFrom": "product_barcodes",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11174,9 +9566,7 @@
           "name": "product_barcodes_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -11297,12 +9687,8 @@
           "name": "product_images_product_id_products_id_fk",
           "tableFrom": "product_images",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11314,9 +9700,7 @@
           "name": "product_images_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -11437,12 +9821,8 @@
           "name": "product_price_tiers_product_id_products_id_fk",
           "tableFrom": "product_price_tiers",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11454,9 +9834,7 @@
           "name": "product_price_tiers_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -11617,12 +9995,8 @@
           "name": "product_variants_product_id_products_id_fk",
           "tableFrom": "product_variants",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11634,9 +10008,7 @@
           "name": "product_variants_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -11931,12 +10303,8 @@
           "name": "products_category_id_categories_id_fk",
           "tableFrom": "products",
           "tableTo": "categories",
-          "columnsFrom": [
-            "category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11948,9 +10316,7 @@
           "name": "products_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -12159,12 +10525,8 @@
           "name": "promotions_target_product_id_products_id_fk",
           "tableFrom": "promotions",
           "tableTo": "products",
-          "columnsFrom": [
-            "target_product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["target_product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12172,12 +10534,8 @@
           "name": "promotions_target_category_id_categories_id_fk",
           "tableFrom": "promotions",
           "tableTo": "categories",
-          "columnsFrom": [
-            "target_category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["target_category_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -12189,9 +10547,7 @@
           "name": "promotions_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -12435,12 +10791,8 @@
           "name": "receiving_cost_confirmations_receiving_id_goods_receivings_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "goods_receivings",
-          "columnsFrom": [
-            "receiving_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12448,12 +10800,8 @@
           "name": "receiving_cost_confirmations_receiving_line_id_goods_receiving_lines_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "goods_receiving_lines",
-          "columnsFrom": [
-            "receiving_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12461,12 +10809,8 @@
           "name": "receiving_cost_confirmations_supplier_id_suppliers_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12474,12 +10818,8 @@
           "name": "receiving_cost_confirmations_product_id_products_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12487,12 +10827,8 @@
           "name": "receiving_cost_confirmations_variant_id_product_variants_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12500,12 +10836,8 @@
           "name": "receiving_cost_confirmations_batch_id_batches_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12513,12 +10845,8 @@
           "name": "receiving_cost_confirmations_confirmed_by_user_id_users_id_fk",
           "tableFrom": "receiving_cost_confirmations",
           "tableTo": "users",
-          "columnsFrom": [
-            "confirmed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["confirmed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -12530,9 +10858,7 @@
           "name": "receiving_cost_confirmations_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -12802,12 +11128,8 @@
           "name": "return_lines_return_id_returns_id_fk",
           "tableFrom": "return_lines",
           "tableTo": "returns",
-          "columnsFrom": [
-            "return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12815,12 +11137,8 @@
           "name": "return_lines_sale_id_sales_id_fk",
           "tableFrom": "return_lines",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12828,12 +11146,8 @@
           "name": "return_lines_sale_line_id_sale_lines_id_fk",
           "tableFrom": "return_lines",
           "tableTo": "sale_lines",
-          "columnsFrom": [
-            "sale_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12841,12 +11155,8 @@
           "name": "return_lines_product_id_products_id_fk",
           "tableFrom": "return_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -12854,12 +11164,8 @@
           "name": "return_lines_variant_id_product_variants_id_fk",
           "tableFrom": "return_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -12871,9 +11177,7 @@
           "name": "return_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -13034,12 +11338,8 @@
           "name": "return_payments_return_id_returns_id_fk",
           "tableFrom": "return_payments",
           "tableTo": "returns",
-          "columnsFrom": [
-            "return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -13047,12 +11347,8 @@
           "name": "return_payments_sale_id_sales_id_fk",
           "tableFrom": "return_payments",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -13064,9 +11360,7 @@
           "name": "return_payments_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -13380,12 +11674,8 @@
           "name": "returns_sale_id_sales_id_fk",
           "tableFrom": "returns",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -13393,12 +11683,8 @@
           "name": "returns_processed_by_user_id_users_id_fk",
           "tableFrom": "returns",
           "tableTo": "users",
-          "columnsFrom": [
-            "processed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["processed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -13406,12 +11692,8 @@
           "name": "returns_override_approved_by_user_id_users_id_fk",
           "tableFrom": "returns",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -13423,9 +11705,7 @@
           "name": "returns_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -13708,12 +11988,8 @@
           "name": "sale_lines_sale_id_sales_id_fk",
           "tableFrom": "sale_lines",
           "tableTo": "sales",
-          "columnsFrom": [
-            "sale_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sale_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -13721,12 +11997,8 @@
           "name": "sale_lines_product_id_products_id_fk",
           "tableFrom": "sale_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -13734,12 +12006,8 @@
           "name": "sale_lines_variant_id_product_variants_id_fk",
           "tableFrom": "sale_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -13751,9 +12019,7 @@
           "name": "sale_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -14240,12 +12506,8 @@
           "name": "sales_cashier_user_id_users_id_fk",
           "tableFrom": "sales",
           "tableTo": "users",
-          "columnsFrom": [
-            "cashier_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cashier_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14253,12 +12515,8 @@
           "name": "sales_completed_by_user_id_users_id_fk",
           "tableFrom": "sales",
           "tableTo": "users",
-          "columnsFrom": [
-            "completed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["completed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14266,12 +12524,8 @@
           "name": "sales_override_approved_by_user_id_users_id_fk",
           "tableFrom": "sales",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14279,12 +12533,8 @@
           "name": "sales_voided_by_user_id_users_id_fk",
           "tableFrom": "sales",
           "tableTo": "users",
-          "columnsFrom": [
-            "voided_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["voided_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -14296,9 +12546,7 @@
           "name": "sales_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -14589,12 +12837,8 @@
           "name": "shift_cashier_sessions_shift_id_shifts_id_fk",
           "tableFrom": "shift_cashier_sessions",
           "tableTo": "shifts",
-          "columnsFrom": [
-            "shift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14602,12 +12846,8 @@
           "name": "shift_cashier_sessions_cashier_user_id_users_id_fk",
           "tableFrom": "shift_cashier_sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "cashier_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cashier_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14615,12 +12855,8 @@
           "name": "shift_cashier_sessions_override_approved_by_user_id_users_id_fk",
           "tableFrom": "shift_cashier_sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14628,12 +12864,8 @@
           "name": "shift_cashier_sessions_handed_off_by_user_id_users_id_fk",
           "tableFrom": "shift_cashier_sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "handed_off_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["handed_off_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -14645,9 +12877,7 @@
           "name": "shift_cashier_sessions_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -14833,12 +13063,8 @@
           "name": "shift_closure_cashiers_shift_closure_id_shift_closures_id_fk",
           "tableFrom": "shift_closure_cashiers",
           "tableTo": "shift_closures",
-          "columnsFrom": [
-            "shift_closure_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_closure_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14846,12 +13072,8 @@
           "name": "shift_closure_cashiers_session_id_shift_cashier_sessions_id_fk",
           "tableFrom": "shift_closure_cashiers",
           "tableTo": "shift_cashier_sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -14859,12 +13081,8 @@
           "name": "shift_closure_cashiers_cashier_user_id_users_id_fk",
           "tableFrom": "shift_closure_cashiers",
           "tableTo": "users",
-          "columnsFrom": [
-            "cashier_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cashier_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -14876,9 +13094,7 @@
           "name": "shift_closure_cashiers_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -14994,12 +13210,8 @@
           "name": "shift_closure_method_totals_shift_closure_id_shift_closures_id_fk",
           "tableFrom": "shift_closure_method_totals",
           "tableTo": "shift_closures",
-          "columnsFrom": [
-            "shift_closure_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_closure_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -15011,9 +13223,7 @@
           "name": "shift_closure_method_totals_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -15275,12 +13485,8 @@
           "name": "shift_closures_shift_id_shifts_id_fk",
           "tableFrom": "shift_closures",
           "tableTo": "shifts",
-          "columnsFrom": [
-            "shift_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shift_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -15288,12 +13494,8 @@
           "name": "shift_closures_closed_by_user_id_users_id_fk",
           "tableFrom": "shift_closures",
           "tableTo": "users",
-          "columnsFrom": [
-            "closed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["closed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -15301,12 +13503,8 @@
           "name": "shift_closures_override_approved_by_user_id_users_id_fk",
           "tableFrom": "shift_closures",
           "tableTo": "users",
-          "columnsFrom": [
-            "override_approved_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["override_approved_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -15318,9 +13516,7 @@
           "name": "shift_closures_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -15686,12 +13882,8 @@
           "name": "shifts_opened_by_user_id_users_id_fk",
           "tableFrom": "shifts",
           "tableTo": "users",
-          "columnsFrom": [
-            "opened_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["opened_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -15699,12 +13891,8 @@
           "name": "shifts_closed_by_user_id_users_id_fk",
           "tableFrom": "shifts",
           "tableTo": "users",
-          "columnsFrom": [
-            "closed_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["closed_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -15716,9 +13904,7 @@
           "name": "shifts_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -15980,12 +14166,8 @@
           "name": "stock_moves_product_id_products_id_fk",
           "tableFrom": "stock_moves",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -15993,12 +14175,8 @@
           "name": "stock_moves_variant_id_product_variants_id_fk",
           "tableFrom": "stock_moves",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16006,12 +14184,8 @@
           "name": "stock_moves_batch_id_batches_id_fk",
           "tableFrom": "stock_moves",
           "tableTo": "batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16019,12 +14193,8 @@
           "name": "stock_moves_created_by_user_id_users_id_fk",
           "tableFrom": "stock_moves",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -16036,9 +14206,7 @@
           "name": "stock_moves_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -16298,12 +14466,8 @@
           "name": "supplier_ledger_supplier_id_suppliers_id_fk",
           "tableFrom": "supplier_ledger",
           "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16311,12 +14475,8 @@
           "name": "supplier_ledger_receiving_id_goods_receivings_id_fk",
           "tableFrom": "supplier_ledger",
           "tableTo": "goods_receivings",
-          "columnsFrom": [
-            "receiving_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16324,12 +14484,8 @@
           "name": "supplier_ledger_supplier_return_id_supplier_returns_id_fk",
           "tableFrom": "supplier_ledger",
           "tableTo": "supplier_returns",
-          "columnsFrom": [
-            "supplier_return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16337,12 +14493,8 @@
           "name": "supplier_ledger_cash_move_id_cash_moves_id_fk",
           "tableFrom": "supplier_ledger",
           "tableTo": "cash_moves",
-          "columnsFrom": [
-            "cash_move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cash_move_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16350,12 +14502,8 @@
           "name": "supplier_ledger_created_by_user_id_users_id_fk",
           "tableFrom": "supplier_ledger",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -16367,9 +14515,7 @@
           "name": "supplier_ledger_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -16563,12 +14709,8 @@
           "name": "supplier_return_lines_supplier_return_id_supplier_returns_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "supplier_returns",
-          "columnsFrom": [
-            "supplier_return_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_return_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16576,12 +14718,8 @@
           "name": "supplier_return_lines_receiving_line_id_goods_receiving_lines_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "goods_receiving_lines",
-          "columnsFrom": [
-            "receiving_line_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_line_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16589,12 +14727,8 @@
           "name": "supplier_return_lines_product_id_products_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["product_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16602,12 +14736,8 @@
           "name": "supplier_return_lines_variant_id_product_variants_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "product_variants",
-          "columnsFrom": [
-            "variant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["variant_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16615,12 +14745,8 @@
           "name": "supplier_return_lines_batch_id_batches_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "batches",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16628,12 +14754,8 @@
           "name": "supplier_return_lines_stock_move_id_stock_moves_id_fk",
           "tableFrom": "supplier_return_lines",
           "tableTo": "stock_moves",
-          "columnsFrom": [
-            "stock_move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["stock_move_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -16645,9 +14767,7 @@
           "name": "supplier_return_lines_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -16837,12 +14957,8 @@
           "name": "supplier_returns_receiving_id_goods_receivings_id_fk",
           "tableFrom": "supplier_returns",
           "tableTo": "goods_receivings",
-          "columnsFrom": [
-            "receiving_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["receiving_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16850,12 +14966,8 @@
           "name": "supplier_returns_supplier_id_suppliers_id_fk",
           "tableFrom": "supplier_returns",
           "tableTo": "suppliers",
-          "columnsFrom": [
-            "supplier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["supplier_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -16863,12 +14975,8 @@
           "name": "supplier_returns_created_by_user_id_users_id_fk",
           "tableFrom": "supplier_returns",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -16880,9 +14988,7 @@
           "name": "supplier_returns_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -17099,9 +15205,7 @@
           "name": "suppliers_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }
@@ -17256,9 +15360,7 @@
           "name": "users_tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "mezon_app"
-          ],
+          "to": ["mezon_app"],
           "using": "\"organization_id\" = mezon_current_organization_id()",
           "withCheck": "\"organization_id\" = mezon_current_organization_id()"
         }

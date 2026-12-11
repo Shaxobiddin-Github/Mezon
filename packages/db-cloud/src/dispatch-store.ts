@@ -179,6 +179,31 @@ export class CloudDispatchStore {
     );
   }
 
+  /**
+   * Puts offline every online courier whose last `missed` offers since coming online (or since
+   * the last finished order) all ran out unanswered. A refusal is an answer and breaks the row.
+   * Returns the accounts that were put offline; they switch themselves back on.
+   */
+  async putUnresponsiveOffline(missed: number, nowMs: UnixMs): Promise<string[]> {
+    if (missed <= 0) return [];
+    const res = await this.pool.query<{ account_id: string }>(
+      `UPDATE courier_presence p
+          SET status = 'offline', updated_at_ms = $2
+        WHERE p.status = 'online'
+          AND (SELECT count(*) FILTER (WHERE x.status = 'expired')
+                 FROM (SELECT o.status FROM delivery_offers o
+                        WHERE o.courier_account_id = p.account_id
+                          AND o.sent_at_ms >= p.idle_since_ms
+                          -- An offer still open, or closed by the order itself, says nothing.
+                          AND o.status NOT IN ('sent', 'superseded')
+                        ORDER BY o.sent_at_ms DESC, o.id DESC
+                        LIMIT $1) x) >= $1
+        RETURNING p.account_id`,
+      [missed, nowMs],
+    );
+    return res.rows.map((r) => r.account_id);
+  }
+
   /** Couriers who are online with a point newer than `freshAfterMs`. */
   async listOnlineCouriers(freshAfterMs: UnixMs): Promise<CourierCandidateRow[]> {
     const res = await this.pool.query<{
@@ -244,6 +269,28 @@ export class CloudDispatchStore {
       [nowMs, limit],
     );
     return res.rows.map((r) => r.order_id);
+  }
+
+  /** Searches that still have no courier and started at or before the given moment, oldest first. */
+  async listUnserved(
+    startedAtOrBeforeMs: UnixMs,
+    limit: number,
+  ): Promise<{ orderId: string; orderOrganizationId: string; startedAtMs: bigint }[]> {
+    const res = await this.pool.query<{
+      order_id: string;
+      order_organization_id: string;
+      started_at_ms: string;
+    }>(
+      `SELECT order_id, order_organization_id, started_at_ms FROM delivery_dispatches
+        WHERE state IN ('searching', 'exhausted') AND started_at_ms <= $1
+        ORDER BY started_at_ms LIMIT $2`,
+      [startedAtOrBeforeMs, limit],
+    );
+    return res.rows.map((r) => ({
+      orderId: r.order_id,
+      orderOrganizationId: r.order_organization_id,
+      startedAtMs: BigInt(r.started_at_ms),
+    }));
   }
 
   async listOffers(orderId: string): Promise<OfferRow[]> {

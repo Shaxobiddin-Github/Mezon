@@ -20,6 +20,11 @@ const QuoteRequestSchema = z.strictObject({
   organizationId: z.string().uuid().optional(),
   weightG: z.number().int().min(0).max(10_000_000).optional(),
   errand: z.boolean().optional(),
+  /** Order kind and courier transport pick the tariff. */
+  kind: z.string().min(1).max(40).optional(),
+  vehicleKind: z.string().min(1).max(40).optional(),
+  floor: z.number().int().min(0).max(200).optional(),
+  urgent: z.boolean().optional(),
 });
 
 /**
@@ -60,6 +65,11 @@ export function registerDeliveryRoutes(
         distanceM: estimateRoadMeters(straightM, rules.roadFactorPermille),
         weightG: body.weightG,
         errand: body.errand,
+        kind: body.kind ?? 'goods',
+        vehicleKind: body.vehicleKind,
+        floor: body.floor,
+        urgent: body.urgent,
+        nowMs: Number(o.clock.nowMs()),
       },
       rules,
     );

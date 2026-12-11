@@ -3,7 +3,11 @@ import type { CloudCabinetStore, CloudDeviceStore } from '@mezon/db-cloud';
 import { DomainError, type UnixMs, type UuidV7, parseUuidV7 } from '@mezon/domain';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { CabinetWriteError, type CloudCabinetService } from './cabinet-service.js';
+import {
+  type CabinetProductInput,
+  CabinetWriteError,
+  type CloudCabinetService,
+} from './cabinet-service.js';
 
 const PriceBody = z.strictObject({
   /** New sale price in tiyin, decimal string. */
@@ -15,6 +19,27 @@ const ImageBody = z.strictObject({
   mime: z.enum(['image/jpeg', 'image/webp', 'image/png']),
   dataBase64: z.string().min(16).max(220_000),
 });
+
+const Money = z.string().regex(/^(0|[1-9]\d{0,14})$/);
+const ProductFields = {
+  name: z.string().max(400),
+  unit: z.string().max(16),
+  /** Sale price in tiyin, decimal string. */
+  price: Money,
+  sku: z.string().max(200).nullable(),
+  categoryId: z.string().nullable(),
+  categoryName: z.string().max(400),
+  unlimited: z.boolean(),
+};
+const ProductCreateBody = z.strictObject({
+  ...ProductFields,
+  sku: ProductFields.sku.optional(),
+  categoryId: ProductFields.categoryId.optional(),
+  categoryName: ProductFields.categoryName.optional(),
+  unlimited: ProductFields.unlimited.optional(),
+  barcodes: z.array(z.string().max(200)).max(10).optional(),
+});
+const ProductUpdateBody = z.strictObject(ProductFields).partial();
 
 /** At most this many products per photo request (a page of the cabinet's list is 30). */
 const MAX_IMAGE_IDS = 40;
@@ -46,6 +71,15 @@ export function registerCabinetRoutes(
     } catch {
       return null;
     }
+  };
+
+  const sendWriteError = (reply: FastifyReply, err: unknown) => {
+    if (err instanceof CabinetWriteError) {
+      return reply
+        .code(STATUS[err.code])
+        .send({ error: err.code, code: err.code, message: err.message });
+    }
+    throw err;
   };
 
   app.post<{ Params: { id: string } }>(
@@ -98,6 +132,122 @@ export function registerCabinetRoutes(
     },
   );
 
+  // Catalog editing in the cabinet, for a business without a kassa (or one that prefers it).
+  const toInput = (
+    b: z.infer<typeof ProductUpdateBody> & { barcodes?: string[] },
+  ): CabinetProductInput | null => {
+    let categoryId: UuidV7 | null | undefined;
+    if (b.categoryId === undefined || b.categoryId === null) categoryId = b.categoryId;
+    else {
+      categoryId = idParam(b.categoryId);
+      if (categoryId === null) return null;
+    }
+    return {
+      ...(b.name !== undefined ? { name: b.name } : {}),
+      ...(b.unit !== undefined ? { unit: b.unit } : {}),
+      ...(b.price !== undefined ? { priceTiyin: BigInt(b.price) } : {}),
+      ...(b.sku !== undefined ? { sku: b.sku } : {}),
+      ...(categoryId !== undefined ? { categoryId } : {}),
+      ...(b.categoryName !== undefined ? { categoryName: b.categoryName } : {}),
+      ...(b.unlimited !== undefined ? { unlimited: b.unlimited } : {}),
+      ...(b.barcodes !== undefined ? { barcodes: b.barcodes } : {}),
+    };
+  };
+
+  app.get('/api/v1/admin/categories', { preHandler: [o.requireAdminAuth] }, async (req, reply) => {
+    return reply.code(200).send({ categories: await o.store.listCategories(req.user!.org) });
+  });
+
+  app.post('/api/v1/admin/products', { preHandler: [o.requireAdminAuth] }, async (req, reply) => {
+    const user = req.user!;
+    const body = ProductCreateBody.safeParse(req.body);
+    const input = body.success ? toInput(body.data) : null;
+    if (input === null) {
+      return reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+    }
+    try {
+      const res = await o.service.createProduct({
+        organizationId: user.org,
+        cloudUserId: user.sub,
+        input,
+      });
+      req.log.info(
+        { event: 'cabinet.product_created', productId: res.productId, userId: user.sub },
+        'Product created',
+      );
+      return await reply.code(201).send(res);
+    } catch (err) {
+      return sendWriteError(reply, err);
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      const body = ProductUpdateBody.safeParse(req.body);
+      const input = body.success ? toInput(body.data) : null;
+      if (productId === null || input === null) {
+        return reply.code(400).send({ error: 'Validation Error', code: 'VALIDATION_ERROR' });
+      }
+      try {
+        const res = await o.service.updateProduct({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+          input,
+        });
+        req.log.info(
+          { event: 'cabinet.product_updated', productId, userId: user.sub, changed: res.changed },
+          'Product updated',
+        );
+        return await reply.code(200).send({ productId, ...res });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/products/:id',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const user = req.user!;
+      const productId = idParam(req.params.id);
+      if (productId === null) return reply.code(400).send({ error: 'Validation Error' });
+      try {
+        await o.service.deleteProduct({
+          organizationId: user.org,
+          cloudUserId: user.sub,
+          productId,
+        });
+      } catch (err) {
+        return sendWriteError(reply, err);
+      }
+      req.log.info({ event: 'cabinet.product_deleted', productId, userId: user.sub }, 'Deleted');
+      return reply.code(200).send({ productId, deleted: true });
+    },
+  );
+
+  /** Editable fields (category, barcodes, stock counting) of a page of the product list. */
+  app.get<{ Querystring: { ids?: string } }>(
+    '/api/v1/admin/products/details',
+    { preHandler: [o.requireAdminAuth] },
+    async (req, reply) => {
+      const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',') : [];
+      const ids: UuidV7[] = [];
+      for (const part of raw) {
+        const id = idParam(part.trim());
+        if (id === null) return reply.code(400).send({ error: 'Validation Error' });
+        ids.push(id);
+      }
+      if (ids.length > MAX_IMAGE_IDS) return reply.code(400).send({ error: 'Validation Error' });
+      return reply.code(200).send({ items: await o.store.listProductDetails(req.user!.org, ids) });
+    },
+  );
+
   // C29: product photos in the cabinet (owner / manager change them; any admin user sees them).
   app.get<{ Querystring: { ids?: string } }>(
     '/api/v1/admin/products/images',
@@ -114,15 +264,6 @@ export function registerCabinetRoutes(
       return reply.code(200).send({ images: await o.store.listProductImages(req.user!.org, ids) });
     },
   );
-
-  const sendWriteError = (reply: FastifyReply, err: unknown) => {
-    if (err instanceof CabinetWriteError) {
-      return reply
-        .code(STATUS[err.code])
-        .send({ error: err.code, code: err.code, message: err.message });
-    }
-    throw err;
-  };
 
   app.put<{ Params: { id: string } }>(
     '/api/v1/admin/products/:id/image',

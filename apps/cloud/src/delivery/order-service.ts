@@ -12,7 +12,11 @@ import type {
 import { type UnixMs, type UuidV7, unixMsFromBigInt, unixMsToBigInt } from '@mezon/domain';
 import { resolveModules } from '../runtime/modules.js';
 import type { SettingsService } from '../settings/settings-service.js';
-import { type DeliveryOrderRules, loadDeliveryOrderRules } from './order-settings.js';
+import {
+  DELIVERY_ORDER_SETTINGS,
+  type DeliveryOrderRules,
+  loadDeliveryOrderRules,
+} from './order-settings.js';
 import { checkMove } from './order-states.js';
 import {
   type GeoPoint,
@@ -56,6 +60,9 @@ export interface PlaceDeliveryOrderInput {
   readonly goodsTotalTiyin: bigint;
   readonly weightG?: number | null;
   readonly errand?: boolean;
+  /** The floor the goods are carried up to, and a rush order: both may carry a surcharge. */
+  readonly floor?: number | null;
+  readonly urgent?: boolean;
   /** The merchant offers free delivery for this order. */
   readonly merchantPays?: boolean;
   /** A price a dispatcher named, for an address without a map point or beyond the last tier. */
@@ -117,7 +124,12 @@ export class DeliveryOrderService {
       readonly store: CloudDeliveryStore;
       readonly settings: SettingsService;
       readonly clock: { nowMs(): UnixMs };
-      /** Told about every completed move, after it is committed (the courier search listens). */
+      /** Says whether an online payment for the order has been completed. */
+      readonly isPaid?: (organizationId: UuidV7, orderId: string) => Promise<boolean>;
+      /**
+       * Told about a placed order and about every completed move, after it is committed (the
+       * courier search and the cash journal listen).
+       */
       readonly onMoved?: (order: DeliveryOrderRow) => Promise<void>;
     },
   ) {}
@@ -132,6 +144,7 @@ export class DeliveryOrderService {
       loadDeliveryPricingRules(this.o.settings, context),
     ]);
 
+    const nowMs = this.o.clock.nowMs();
     let distanceM: number | null = null;
     let feeTiyin: bigint | null = null;
     let customerFeeTiyin: bigint | null = null;
@@ -146,6 +159,10 @@ export class DeliveryOrderService {
           errand: input.errand,
           byOperator: input.source === 'operator',
           merchantPays: input.merchantPays,
+          kind: input.kind ?? 'goods',
+          floor: input.floor,
+          urgent: input.urgent,
+          nowMs: Number(nowMs),
         },
         pricing,
       );
@@ -165,8 +182,7 @@ export class DeliveryOrderService {
       customerFeeTiyin = input.merchantPays === true ? 0n : named;
     }
 
-    const nowMs = this.o.clock.nowMs();
-    return this.o.store.createOrder({
+    const placed = await this.o.store.createOrder({
       organizationId: input.organizationId,
       storeId: input.storeId,
       regionId: input.regionId ?? null,
@@ -200,6 +216,8 @@ export class DeliveryOrderService {
       },
       nowMs,
     });
+    await this.o.onMoved?.(placed);
+    return placed;
   }
 
   async move(input: MoveDeliveryOrderInput): Promise<DeliveryOrderRow> {
@@ -209,6 +227,16 @@ export class DeliveryOrderService {
       regionId: current.regionId,
       organizationId: input.organizationId,
     });
+    if (current.paymentMethod !== 'cash' && this.o.isPaid) {
+      // An order paid online does not move on until the money has arrived.
+      const before = await this.o.settings.get(DELIVERY_ORDER_SETTINGS.onlinePaymentBefore, {
+        regionId: current.regionId,
+        organizationId: input.organizationId,
+      });
+      if (before === input.to && !(await this.o.isPaid(input.organizationId, current.id))) {
+        throw new DeliveryOrderError('PAYMENT_REQUIRED', current);
+      }
+    }
     const nowMs = this.o.clock.nowMs();
     const note = input.note?.trim() ? input.note.trim() : null;
     const cancelReason = input.to === 'cancelled' ? (input.cancelReason ?? null) : null;
@@ -268,6 +296,46 @@ export class DeliveryOrderService {
     if (!result.ok) throw new DeliveryOrderError(result.code, result.order);
     await this.o.onMoved?.(result.order);
     return result.order;
+  }
+
+  /**
+   * Cancels the orders nobody accepted in time (specification 3: the system cancels and the
+   * customer is told). Called by a timer; safe to call as often as one likes: an order that was
+   * accepted in the meantime is refused on its locked row and left alone. Returns the cancelled.
+   */
+  async cancelUnaccepted(limit = 100): Promise<DeliveryOrderRow[]> {
+    const due = await this.o.store.listPastDeadline('new', this.o.clock.nowMs(), limit);
+    const cancelled: DeliveryOrderRow[] = [];
+    for (const { organizationId, orderId } of due) {
+      const order = await this.o.store.getOrder(organizationId, orderId);
+      if (!order) continue;
+      const rules = await loadDeliveryOrderRules(this.o.settings, {
+        regionId: order.regionId,
+        organizationId,
+      });
+      try {
+        cancelled.push(
+          await this.move({
+            organizationId,
+            orderId,
+            to: 'cancelled',
+            actor: { kind: 'system', id: null },
+            cancelReason: rules.autoCancelReason,
+          }),
+        );
+      } catch (err) {
+        // Accepted or cancelled a moment ago: nothing to do. Anything else is a real failure.
+        if (!(err instanceof DeliveryOrderError)) throw err;
+      }
+    }
+    return cancelled;
+  }
+
+  async list(
+    organizationId: UuidV7,
+    filter: Parameters<CloudDeliveryStore['listOrders']>[1],
+  ): Promise<DeliveryOrderRow[]> {
+    return this.o.store.listOrders(organizationId, filter);
   }
 
   async get(organizationId: UuidV7, orderId: string): Promise<DeliveryOrderRow | null> {

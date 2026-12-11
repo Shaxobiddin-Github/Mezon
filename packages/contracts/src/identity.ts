@@ -66,6 +66,11 @@ export const VerifyLoginCodeRequestSchema = z.strictObject({
   deviceId: DeviceIdSchema,
   platform: ClientPlatformSchema,
   deviceName: z.string().trim().min(1).max(80).optional(),
+  /**
+   * Legal document versions the person accepted on the sign-in screen (ids from
+   * `GET /api/v1/legal/documents`). Optional: ignored while the consent mechanism is off.
+   */
+  acceptedLegalVersionIds: z.array(z.string().uuid()).max(20).optional(),
 });
 export type VerifyLoginCodeRequestDto = z.infer<typeof VerifyLoginCodeRequestSchema>;
 
@@ -153,6 +158,11 @@ export const VerifyLoginCodeResponseSchema = z.object({
   /** The role used last time; the client opens it directly when it is still active. */
   lastMembershipId: z.string().uuid().nullable(),
   isNewAccount: z.boolean(),
+  /**
+   * Present when the consent mechanism is on: true means a legal document is still waiting for
+   * this account's acceptance (ask `GET /api/v1/legal/consents` and show the consent screen).
+   */
+  legalConsentRequired: z.boolean().optional(),
 });
 export type VerifyLoginCodeResponseDto = z.infer<typeof VerifyLoginCodeResponseSchema>;
 
