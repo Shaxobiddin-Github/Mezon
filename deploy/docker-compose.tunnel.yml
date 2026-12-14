@@ -16,7 +16,7 @@ services:
       CLOUD_DOMAIN: http://${CLOUD_DOMAIN}
 
   cloudflared:
-    image: cloudflare/cloudflared:2024.12.2
+    image: cloudflare/cloudflared:2026.12.0
     container_name: mezon-cloudflared
     restart: unless-stopped
     command: ['tunnel', '--no-autoupdate', 'run']
