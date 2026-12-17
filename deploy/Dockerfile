@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The whole workspace is copied into the builder (see .dockerignore) and the cloud API and the admin
 # cabinet are built there. The runtime images take only what they run.
-FROM node:24-alpine AS builder
+FROM node:25-alpine AS builder
 
 WORKDIR /app
 
@@ -19,7 +19,7 @@ RUN pnpm exec turbo run build --filter=@mezon/cloud... --filter=@mezon/admin...
 RUN pnpm --filter=@mezon/cloud deploy --prod --legacy /prod/cloud
 
 # Cloud API runtime
-FROM node:24-alpine AS runner
+FROM node:25-alpine AS runner
 
 WORKDIR /app
 
